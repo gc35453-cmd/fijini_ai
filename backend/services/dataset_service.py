@@ -1,0 +1,83 @@
+import json
+import logging
+import pandas as pd
+from typing import Dict, Any, List
+from sqlalchemy.orm import Session
+from backend import models
+
+log = logging.getLogger(__name__)
+
+def _feature_row_from_match(m: models.Partido, stats_local: Dict[str, Any], stats_visitante: Dict[str, Any]) -> Dict[str, Any]:
+    """Convierte un partido en una fila del dataset usando stats_local y stats_visitante."""
+    gl = stats_local.get("goals", 0)
+    gv = stats_visitante.get("goals", 0)
+
+    row = {
+        "goles_local": gl,
+        "goles_visitante": gv,
+        "tiros_local": stats_local.get("shots_on_goal", 0),
+        "tiros_visitante": stats_visitante.get("shots_on_goal", 0),
+        "posesion_local": stats_local.get("ball_possession", 50),
+        "posesion_visitante": stats_visitante.get("ball_possession", 50),
+        "amarillas_local": stats_local.get("yellow_cards", 0),
+        "amarillas_visitante": stats_visitante.get("yellow_cards", 0),
+        "es_local": 1,
+        "liga": m.liga or "desconocida",
+        "resultado": _encode_resultado(gl, gv)
+    }
+    return row
+
+
+def _encode_resultado(gl: int, gv: int) -> int:
+    """Codifica el resultado: 0=local gana, 1=empate, 2=visitante gana."""
+    if gl > gv:
+        return 0
+    elif gl == gv:
+        return 1
+    else:
+        return 2
+
+
+def construir_dataset_csv(db: Session, csv_path: str, features_cfg_path: str) -> str:
+    """
+    Lee partidos y estadísticas desde DB, construye un dataframe y exporta CSV.
+    Adaptado para models.Partido con stats_local y stats_visitante (JSON en texto).
+    """
+    partidos = db.query(models.Partido).all()
+    rows: List[Dict[str, Any]] = []
+
+    for p in partidos:
+        try:
+            stats_local = json.loads(p.stats_local or "{}")
+            stats_visitante = json.loads(p.stats_visitante or "{}")
+
+            # Saltar partidos sin datos
+            if not stats_local or not stats_visitante:
+                continue
+
+            rows.append(_feature_row_from_match(p, stats_local, stats_visitante))
+
+        except Exception as e:
+            log.warning(f"Partido {p.id} omitido: {e}")
+
+    if not rows:
+        raise RuntimeError("No hay datos suficientes para construir el dataset.")
+
+    df = pd.DataFrame(rows)
+
+    # (Opcional) balanceo simple por clase
+    min_class = df["resultado"].value_counts().min()
+    df_bal = pd.concat([
+        df[df["resultado"] == 0].sample(min_class, replace=False, random_state=42),
+        df[df["resultado"] == 1].sample(min_class, replace=False, random_state=42),
+        df[df["resultado"] == 2].sample(min_class, replace=False, random_state=42),
+    ])
+
+    # Guardar lista de features (sin el target)
+    features = [c for c in df_bal.columns if c != "resultado"]
+    with open(features_cfg_path, "w", encoding="utf-8") as f:
+        json.dump({"features": features}, f, ensure_ascii=False, indent=2)
+
+    df_bal.to_csv(csv_path, index=False)
+    log.info(f"✅ Dataset generado con {len(df_bal)} registros.")
+    return csv_path

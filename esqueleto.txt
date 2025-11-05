@@ -1,0 +1,60 @@
+Fijini_ai_web/
+│
+├── backend/
+│   ├── __pycache__/                
+│   ├── __init__.py
+│   ├── main.py                     
+│   ├── database.py                 
+│   ├── models.py                   
+│   ├── schemas.py                  
+│   ├── utils.py                    
+│   ├── routers/
+│   │   ├── analisis.py             
+│   │   ├── system.py               
+│   │   ├── usuarios.py
+│   │   ├── partidos.py
+│   │   ├── apuestas.py
+│   │   ├── estadisticas.py
+│   │   └── __pycache__/            
+│   ├── services/
+│       ├── analisis_service.py     
+│       └── __pycache__/            
+│
+├── database/
+│   └── fijini.db                   
+│
+├── frontend/                        
+│   ├── assets/
+│   │   ├── iconos/
+│   │   └── logo.png
+│   ├── css/
+│   │   └── style.css
+│   ├── js/
+│   │   ├── index.html
+│   │   ├── login.html
+│   │   └── partido.html
+│
+├── nginx/
+│   ├── nginx.conf                 
+│   └── ssl/                        
+│
+├── scripts/
+│   ├── __pycache__/
+│   ├── init_db.py                   
+│   └── update_db.py
+│
+├── tests/
+│   ├── test_ai_engine.py
+│   ├── tests_db.py
+│   └── tests_endpoints.py
+│
+├── venv_FIJI_ai/                   
+│
+├── .env.example                   
+├── .gitignore                      
+├── changelog.md                    
+├── docker-compose.yml            
+├── fijini.log                     
+├── README.md                      
+├── requirements.txt                
+└── setup.sh                        

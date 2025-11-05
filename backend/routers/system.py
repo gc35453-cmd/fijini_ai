@@ -1,0 +1,186 @@
+# backend/routers/system.py
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+from datetime import datetime
+import logging
+
+from backend.database import get_db
+from backend import models
+
+router = APIRouter(prefix="/system", tags=["System"])
+logger = logging.getLogger(__name__)
+
+# ----------------------------------------------------------
+# 🏥 GET /system/health - Health Check
+# ----------------------------------------------------------
+
+@router.get("/health")
+def health_check(db: Session = Depends(get_db)):
+    """
+    Verifica que todos los sistemas estén operativos.
+    
+    Returns:
+        Diccionario con estado de cada componente:
+        - status: "ok" o "degraded"
+        - version: Versión del sistema
+        - database: Estado de la BD
+        - ai_engine: Estado del motor IA
+        - timestamp: Marca de tiempo ISO
+        
+    Example Response:
+        {
+            "status": "ok",
+            "version": "1.0.0",
+            "database": "connected",
+            "ai_engine": "operational",
+            "timestamp": "2025-11-02T15:30:00.123456"
+        }
+    """
+    # Test conexión a base de datos
+    try:
+        # Intentar una query simple
+        db.execute("SELECT 1")
+        db_status = "connected"
+        db_error = None
+    except Exception as e:
+        db_status = "error"
+        db_error = str(e)
+        logger.error(f"Database health check failed: {e}")
+    
+    # Verificar tabla de análisis existe
+    try:
+        count = db.query(models.AnalisisIA).count()
+        ai_engine_status = "operational"
+        ai_engine_info = f"{count} análisis en sistema"
+    except Exception as e:
+        ai_engine_status = "error"
+        ai_engine_info = str(e)
+        logger.error(f"AI Engine health check failed: {e}")
+    
+    # Determinar estado general
+    overall_status = "ok" if (db_status == "connected" and ai_engine_status == "operational") else "degraded"
+    
+    response = {
+        "status": overall_status,
+        "version": "1.0.0",
+        "database": {
+            "status": db_status,
+            "info": ai_engine_info if db_status == "connected" else db_error
+        },
+        "ai_engine": {
+            "status": ai_engine_status,
+            "info": ai_engine_info
+        },
+        "timestamp": datetime.now().isoformat()
+    }
+    
+    return response
+
+
+# ----------------------------------------------------------
+# 📊 GET /system/info - Información del sistema
+# ----------------------------------------------------------
+
+@router.get("/info")
+def system_info(db: Session = Depends(get_db)):
+    """
+    Obtiene información general del sistema.
+    
+    Returns:
+        Información sobre tablas, registros y configuración
+    """
+    try:
+        # Contar registros en tablas principales
+        total_analisis = db.query(models.AnalisisIA).count()
+        
+        # Intentar contar otras tablas (si existen)
+        try:
+            total_partidos = db.query(models.Partido).count()
+        except:
+            total_partidos = 0
+        
+        try:
+            total_usuarios = db.query(models.Usuario).count()
+        except:
+            total_usuarios = 0
+        
+        # Análisis más reciente
+        ultimo_analisis = db.query(models.AnalisisIA)\
+            .order_by(models.AnalisisIA.fecha_analisis.desc())\
+            .first()
+        
+        ultimo_analisis_info = None
+        if ultimo_analisis:
+            ultimo_analisis_info = {
+                "fecha": ultimo_analisis.fecha_analisis.isoformat(),
+                "partido": f"{ultimo_analisis.equipo_local} vs {ultimo_analisis.equipo_visitante}"
+            }
+        
+        return {
+            "sistema": "Fijini.ai",
+            "version": "1.0.0",
+            "descripcion": "IA predictiva para análisis deportivo",
+            "estadisticas": {
+                "analisis_realizados": total_analisis,
+                "partidos_registrados": total_partidos,
+                "usuarios": total_usuarios
+            },
+            "ultimo_analisis": ultimo_analisis_info,
+            "timestamp": datetime.now().isoformat()
+        }
+    
+    except Exception as e:
+        logger.error(f"Error obteniendo info del sistema: {e}")
+        return {
+            "error": "No se pudo obtener información del sistema",
+            "detalle": str(e)
+        }
+
+
+# ----------------------------------------------------------
+# 🔧 GET /system/db/tables - Lista de tablas
+# ----------------------------------------------------------
+
+@router.get("/db/tables")
+def list_tables(db: Session = Depends(get_db)):
+    """
+    Lista todas las tablas de la base de datos.
+    
+    Returns:
+        Lista de tablas y sus registros
+    """
+    try:
+        # Para SQLite, consultar tabla de metadatos
+        result = db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
+        )
+        tables = [row[0] for row in result]
+        
+        # Contar registros por tabla
+        table_info = []
+        for table in tables:
+            try:
+                count_result = db.execute(f"SELECT COUNT(*) FROM {table}")
+                count = count_result.fetchone()[0]
+                table_info.append({
+                    "table": table,
+                    "registros": count
+                })
+            except:
+                table_info.append({
+                    "table": table,
+                    "registros": "N/A"
+                })
+        
+        return {
+            "total_tablas": len(tables),
+            "tablas": table_info
+        }
+    
+    except Exception as e:
+        logger.error(f"Error listando tablas: {e}")
+        return {
+            "error": "No se pudieron listar las tablas",
+            "detalle": str(e)
+        }

@@ -1,0 +1,86 @@
+# backend/main.py
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+import os
+import logging
+
+# Routers del proyecto
+from backend.routers import (
+    usuarios,
+    partidos,
+    apuestas,
+    estadisticas,
+    analisis,
+)
+
+# Routers opcionales (asegurate de crearlos antes de activar)
+try:
+    from backend.routers import ml_admin, system
+except ImportError:
+    ml_admin = None
+    system = None
+
+# Servicios opcionales (por ejemplo, reentrenamiento automático)
+try:
+    from backend.services.scheduler_service import start_scheduler
+except ImportError:
+    start_scheduler = None
+
+# Configurar logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[logging.StreamHandler()],
+)
+
+# Crear la instancia de la app FastAPI
+app = FastAPI(
+    title="Fijini.ai API",
+    description="Backend principal de Fijini.ai - motor de predicción y gestión de apuestas",
+    version="2.0.0",
+)
+
+# CORS (permite conexión desde frontend o local)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # ⚠️ En producción: reemplazar por dominio real
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Registrar routers principales
+app.include_router(usuarios.router)
+app.include_router(partidos.router)
+app.include_router(apuestas.router)
+app.include_router(estadisticas.router)
+app.include_router(analisis.router)
+
+# Registrar routers secundarios si existen
+if ml_admin:
+    app.include_router(ml_admin.router)
+if system:
+    app.include_router(system.router)
+
+# Ruta base
+@app.get("/")
+def root():
+    return {
+        "status": "ok",
+        "message": "Bienvenido a Fijini.ai API 🚀",
+        "version": "2.0.0"
+    }
+
+# Inicializar scheduler de ML si existe y está habilitado
+if start_scheduler and os.getenv("ML_ENABLED", "false").lower() == "true":
+    start_scheduler()
+
+# Punto de entrada manual (para ejecutar con python main.py)
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "backend.main:app",
+        host=os.getenv("HOST", "0.0.0.0"),
+        port=int(os.getenv("PORT", 8000)),
+        reload=True
+    )
