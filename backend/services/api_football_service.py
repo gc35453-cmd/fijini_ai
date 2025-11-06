@@ -1,22 +1,30 @@
 # backend/services/api_football_service.py
-import os, logging, requests
-from typing import Dict, Any, List, Optional
+import logging
+import os
+from typing import Any, Dict, List, Optional
+
+import requests
 
 API_KEY = os.getenv("API_FOOTBALL_KEY")
 BASE = os.getenv("API_FOOTBALL_BASE", "https://v3.football.api-sports.io")
 
-if not API_KEY or API_KEY.strip() in ("", "tu_api_key"):
-    raise RuntimeError("❌ API_FOOTBALL_KEY no configurada o inválida en .env")
-
-HEADERS = {
-    "x-apisports-key": API_KEY,
-    "x-rapidapi-host": "v3.football.api-sports.io"
-}
+HEADERS = {}
+if API_KEY and API_KEY.strip() not in {"", "tu_api_key"}:
+    HEADERS = {
+        "x-apisports-key": API_KEY,
+        "x-rapidapi-host": "v3.football.api-sports.io",
+    }
+else:
+    API_KEY = None
 
 log = logging.getLogger(__name__)
 
 def _get(endpoint: str, params: Dict[str, Any]) -> Dict[str, Any]:
     """Petición genérica a API-Football."""
+    if not API_KEY:
+        log.warning("API_FOOTBALL_KEY no configurada. Se usará modo simulado para %s.", endpoint)
+        return {"response": []}
+
     url = f"{BASE.rstrip('/')}/{endpoint}"
     r = requests.get(url, headers=HEADERS, params=params, timeout=20)
 

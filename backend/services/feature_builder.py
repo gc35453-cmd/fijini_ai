@@ -1,26 +1,29 @@
 # backend/services/feature_builder.py
-from typing import Dict, Any
+from typing import Any, Dict
 
-def features_from_stats(stats: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Convierte el dict de estadisticas del partido (tal como lo guardaste en DB)
-    a las features que usa el modelo. Asegurate de que las claves coincidan con
-    'features_config.json'.
-    """
-    if not stats:
-        raise ValueError("No hay estadísticas para construir features.")
 
-    # Asegurate de mapear exactamente los nombres usados en FEATURES_CONFIG:
+def _value(source: Dict[str, Any], *keys: str, default: float = 0.0) -> float:
+    for key in keys:
+        if key in source and isinstance(source[key], (int, float)):
+            return float(source[key])
+    return float(default)
+
+
+def features_from_stats(stats_local: Dict[str, Any], stats_visitante: Dict[str, Any]) -> Dict[str, Any]:
+    """Normaliza estadísticas locales y visitantes al formato requerido por el modelo."""
+
+    if not stats_local and not stats_visitante:
+        raise ValueError("No hay estadísticas suficientes para construir features.")
+
     return {
-        "goles_local": stats.get("goles_local", 0),
-        "goles_visitante": stats.get("goles_visitante", 0),
-        "tiros_local": stats.get("tiros_local", 0),
-        "tiros_visitante": stats.get("tiros_visitante", 0),
-        "posesion_local": stats.get("posesion_local", 50),
-        "posesion_visitante": stats.get("posesion_visitante", 50),
-        "amarillas_local": stats.get("amarillas_local", 0),
-        "amarillas_visitante": stats.get("amarillas_visitante", 0),
-        # contexto mínimo. Agregá más si tu modelo los espera:
-        "es_local": 1,
-        "liga": stats.get("liga", 0) if isinstance(stats.get("liga"), (int, float)) else 0,
+        "goles_local": _value(stats_local, "goles_promedio", "goles", default=0.0),
+        "goles_visitante": _value(stats_visitante, "goles_promedio", "goles", default=0.0),
+        "tiros_local": _value(stats_local, "tiros_promedio", "tiros", default=0.0),
+        "tiros_visitante": _value(stats_visitante, "tiros_promedio", "tiros", default=0.0),
+        "posesion_local": _value(stats_local, "posesion", default=50.0),
+        "posesion_visitante": _value(stats_visitante, "posesion", default=50.0),
+        "amarillas_local": _value(stats_local, "amarillas", "tarjetas_amarillas", default=0.0),
+        "amarillas_visitante": _value(stats_visitante, "amarillas", "tarjetas_amarillas", default=0.0),
+        "es_local": 1.0,
+        "liga": _value(stats_local, "liga_id", default=0.0),
     }

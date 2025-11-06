@@ -1,7 +1,9 @@
 # backend/schemas.py
-from pydantic import BaseModel, EmailStr, Field
+import re
 from datetime import datetime
-from typing import Optional, Any, List
+from typing import Any, List, Optional
+
+from pydantic import BaseModel, Field, field_validator
 
 # ===============================
 # MODELOS DE PARTIDOS
@@ -28,6 +30,8 @@ class PartidoAnalisisRequest(PartidoBase):
     api_tipo: Optional[str] = Field(default="football_data")
     iteraciones: Optional[int] = Field(default=5000)
     bankroll: Optional[float] = Field(default=1000.0)
+    stats_local: Optional[dict] = None
+    stats_visitante: Optional[dict] = None
 
 
 class PartidoPrediccion(BaseModel):
@@ -76,16 +80,25 @@ class PartidoResponse(PartidoBase):
 # MODELOS DE USUARIO
 # ===============================
 
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 class UsuarioBase(BaseModel):
-    email: EmailStr
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        if not EMAIL_REGEX.match(value):
+            raise ValueError("Formato de email inválido")
+        return value
 
 
 class UsuarioCreate(UsuarioBase):
     password: str
 
 
-class UsuarioLogin(BaseModel):
-    email: EmailStr
+class UsuarioLogin(UsuarioBase):
     password: str
 
 
@@ -129,3 +142,34 @@ class LogItem(BaseModel):
     level: str
     message: str
     timestamp: str
+
+
+class KellyInfo(BaseModel):
+    apuesta_sugerida: Optional[float] = None
+    amount: Optional[float] = None
+    ev: Optional[float] = None
+    recomendacion: Optional[str] = None
+
+
+class PartidoDetalle(BaseModel):
+    liga: Optional[str] = None
+    fecha_partido: Optional[datetime] = None
+    estadisticas: Optional[dict] = None
+
+
+class AnalisisDetalle(BaseModel):
+    id: int
+    partido_id: Optional[int] = None
+    equipo_local: str
+    equipo_visitante: str
+    fecha_analisis: datetime
+    probabilidad_local: float
+    probabilidad_empate: float
+    probabilidad_visitante: float
+    confianza: float
+    kelly_stake: Optional[float] = None
+    recomendacion: Optional[str] = None
+    partido_detalles: Optional[PartidoDetalle] = None
+
+    class Config:
+        from_attributes = True

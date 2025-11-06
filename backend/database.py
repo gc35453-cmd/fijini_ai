@@ -1,11 +1,13 @@
 # backend/database.py
+from __future__ import annotations
+
+import os
+import sqlite3
+from typing import Dict
+
 from sqlalchemy import create_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
-import sqlite3
-import os
-from sqlalchemy import Column, Integer, String, Float, DateTime, JSON
-from datetime import datetime
 
 # === RUTA ABSOLUTA SEGURA (válida sin importar desde dónde se ejecute) ===
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,7 +22,15 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
-def init_db():
+def _ensure_columns(cursor: sqlite3.Cursor, table: str, required: Dict[str, str]) -> None:
+    cursor.execute(f"PRAGMA table_info({table})")
+    existing = {row[1] for row in cursor.fetchall()}
+    for column, ddl in required.items():
+        if column not in existing:
+            cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def init_db() -> None:
     """Inicializa todas las tablas necesarias en fijini.db"""
     from backend import models  # importación diferida (evita bucles)
 
@@ -70,6 +80,25 @@ def init_db():
                    iteration INTEGER
                )"""
         )
+
+        _ensure_columns(
+            cursor,
+            "analisis",
+            {
+                "partido_id": "INTEGER",
+                "probabilidad_local": "REAL",
+                "probabilidad_empate": "REAL",
+                "probabilidad_visitante": "REAL",
+                "confianza": "REAL",
+                "kelly_stake": "REAL",
+                "recomendacion": "TEXT",
+                "stats_local": "TEXT",
+                "stats_visitante": "TEXT",
+                "kelly_json": "TEXT",
+                "fecha_analisis": "TEXT",
+            },
+        )
+
         conn.commit()
 
 
@@ -82,18 +111,3 @@ def get_db():
         db.close()
 
 
-class Analisis(Base):
-    __tablename__ = "analisis"
-
-    id = Column(Integer, primary_key=True, index=True)
-    equipo_local = Column(String, nullable=False)
-    equipo_visitante = Column(String, nullable=False)
-    prob_local = Column(Float)
-    prob_empate = Column(Float)
-    prob_visitante = Column(Float)
-    confianza = Column(Float)
-    recomendacion = Column(String)
-    stats_local = Column(JSON)
-    stats_visitante = Column(JSON)
-    kelly = Column(JSON)
-    fecha = Column(DateTime, default=datetime.utcnow)

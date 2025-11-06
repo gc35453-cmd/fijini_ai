@@ -15,6 +15,24 @@ from backend.database import get_db
 router = APIRouter(prefix="/analisis", tags=["Analisis"])
 logger = logging.getLogger(__name__)
 
+
+def _ensure_datetime(value: Optional[datetime]) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            pass
+    return datetime.utcnow()
+
+
+def _safe_float(value: Optional[float], default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
 # ----------------------------------------------------------
 # ✅ GET /analisis/{id} - Detalle completo (MEJORADO)
 # ----------------------------------------------------------
@@ -50,13 +68,13 @@ def obtener_analisis_detalle(
     partido = db.query(models.Partido)\
         .filter(models.Partido.id == analisis.partido_id)\
         .first()
-    
+
     # Construir detalles del partido de forma segura
     partido_detalles = None
     if partido:
         partido_detalles = {
             "liga": partido.liga,
-            "fecha_partido": partido.fecha,
+            "fecha_partido": _ensure_datetime(partido.fecha) if partido.fecha else None,
             "estadisticas": partido.estadisticas
         }
 
@@ -65,12 +83,12 @@ def obtener_analisis_detalle(
         "partido_id": analisis.partido_id,
         "equipo_local": analisis.equipo_local,
         "equipo_visitante": analisis.equipo_visitante,
-        "fecha_analisis": analisis.fecha_analisis,
+        "fecha_analisis": _ensure_datetime(analisis.fecha_analisis),
         "probabilidad_local": analisis.probabilidad_local,
         "probabilidad_empate": analisis.probabilidad_empate,
         "probabilidad_visitante": analisis.probabilidad_visitante,
         "confianza": analisis.confianza,
-        "kelly_stake": analisis.kelly_stake,
+        "kelly_stake": _safe_float(analisis.kelly_stake),
         "recomendacion": analisis.recomendacion,
         "partido_detalles": partido_detalles
     }
@@ -242,14 +260,14 @@ def exportar_analisis(
         for a in analisis_list:
             writer.writerow([
                 a.id,
-                a.fecha_analisis.strftime("%Y-%m-%d %H:%M:%S"),
+                _ensure_datetime(a.fecha_analisis).strftime("%Y-%m-%d %H:%M:%S"),
                 a.equipo_local,
                 a.equipo_visitante,
                 f"{a.probabilidad_local:.2%}",
                 f"{a.probabilidad_empate:.2%}",
                 f"{a.probabilidad_visitante:.2%}",
-                f"{a.confianza:.2%}",
-                f"{a.kelly_stake:.2%}",
+                f"{_safe_float(a.confianza):.2%}",
+                f"{_safe_float(a.kelly_stake):.2%}",
                 a.recomendacion
             ])
         
@@ -271,7 +289,7 @@ def exportar_analisis(
         data = [
             {
                 "id": a.id,
-                "fecha": a.fecha_analisis.isoformat(),
+                "fecha": _ensure_datetime(a.fecha_analisis).isoformat(),
                 "local": a.equipo_local,
                 "visitante": a.equipo_visitante,
                 "probabilidades": {
@@ -279,8 +297,8 @@ def exportar_analisis(
                     "empate": round(a.probabilidad_empate, 4),
                     "visitante": round(a.probabilidad_visitante, 4)
                 },
-                "confianza": round(a.confianza, 4),
-                "kelly_stake": round(a.kelly_stake, 4),
+                "confianza": round(_safe_float(a.confianza), 4),
+                "kelly_stake": round(_safe_float(a.kelly_stake), 4),
                 "recomendacion": a.recomendacion
             }
             for a in analisis_list
@@ -350,11 +368,11 @@ def estadisticas_globales(db: Session = Depends(get_db)):
         "total_analisis": total_analisis,
         "analisis_recientes": len(analisis_recientes),
         "confianza_promedio": round(
-            sum(a.confianza for a in analisis_recientes) / len(analisis_recientes),
+            sum(_safe_float(a.confianza) for a in analisis_recientes) / len(analisis_recientes),
             4
         ),
         "kelly_promedio": round(
-            sum(a.kelly_stake for a in analisis_recientes) / len(analisis_recientes),
+            sum(_safe_float(a.kelly_stake) for a in analisis_recientes) / len(analisis_recientes),
             4
         ),
         "recomendaciones": recomendaciones,
@@ -443,7 +461,7 @@ def obtener_historial(
         "analisis": [
             {
                 "id": a.id,
-                "fecha": a.fecha_analisis.isoformat(),
+                "fecha": _ensure_datetime(a.fecha_analisis).isoformat(),
                 "local": a.equipo_local,
                 "visitante": a.equipo_visitante,
                 "probabilidades": {
@@ -452,7 +470,7 @@ def obtener_historial(
                     "visitante": a.probabilidad_visitante
                 },
                 "confianza": a.confianza,
-                "kelly_stake": a.kelly_stake,
+                "kelly_stake": _safe_float(a.kelly_stake),
                 "recomendacion": a.recomendacion
             }
             for a in analisis_list

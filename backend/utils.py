@@ -4,9 +4,17 @@ from datetime import datetime
 import json
 import time
 from typing import Any, Optional
+
 import pandas as pd
+
+from backend.database import DATABASE_PATH
+
 # Configuración básica de logging (archivo fijini.log)
-logging.basicConfig(filename='fijini.log', level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logging.basicConfig(
+    filename="fijini.log",
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s",
+)
 
 def log_verbose(message: str, level: str = "INFO") -> str:
     """
@@ -19,7 +27,7 @@ def log_verbose(message: str, level: str = "INFO") -> str:
     
     # Opcional: Guarda en tabla logs de la DB si existe
     try:
-        with sqlite3.connect('../database/fijini.db') as conn:  # Ajusta ruta relativa
+        with sqlite3.connect(DATABASE_PATH) as conn:
             cursor = conn.cursor()
             cursor.execute("INSERT INTO logs (level, message, timestamp) VALUES (?, ?, ?)", (level, message, timestamp))
             conn.commit()
@@ -33,7 +41,7 @@ def get_cached_data(key: str, max_age: int = 86400) -> Optional[Any]:
     Obtiene datos del caché SQLite si no han expirado.
     """
     try:
-        with sqlite3.connect('../database/fijini.db') as conn:
+        with sqlite3.connect(DATABASE_PATH) as conn:
             cursor = conn.cursor()
             cursor.execute('SELECT data, timestamp FROM cache WHERE key = ?', (key,))
             result = cursor.fetchone()
@@ -48,7 +56,7 @@ def set_cached_data(key: str, data: Any) -> None:
     Guarda datos en el caché SQLite.
     """
     try:
-        with sqlite3.connect('../database/fijini.db') as conn:
+        with sqlite3.connect(DATABASE_PATH) as conn:
             cursor = conn.cursor()
             serialized_data = json.dumps(data)
             cursor.execute('INSERT OR REPLACE INTO cache (key, data, timestamp) VALUES (?, ?, ?)',
@@ -60,7 +68,7 @@ def set_cached_data(key: str, data: Any) -> None:
 # Helpers DB adicionales (save_bet, get_bet_history - mueve aquí si se usan en múltiples lugares)
 def save_bet(match_id: str, equipo1: str, equipo2: str, market: str, odds: float, probability: float,
              bet_size: float, result: str, reason: str, precision: float) -> None:
-    with sqlite3.connect('../database/fijini.db') as conn:
+    with sqlite3.connect(DATABASE_PATH) as conn:
         cursor = conn.cursor()
         roi = ((odds * bet_size) - bet_size) / bet_size if result == 'win' else -1.0
         cursor.execute('''INSERT INTO bets (match_id, equipo1, equipo2, fecha, market, odds, probability, bet_size, result, reason, precision, roi)
@@ -70,5 +78,5 @@ def save_bet(match_id: str, equipo1: str, equipo2: str, market: str, odds: float
         conn.commit()
 
 def get_bet_history() -> pd.DataFrame:
-    with sqlite3.connect('../database/fijini.db') as conn:
+    with sqlite3.connect(DATABASE_PATH) as conn:
         return pd.read_sql_query("SELECT * FROM bets", conn)
