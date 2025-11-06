@@ -50,7 +50,7 @@ def health_check(db: Session = Depends(get_db)):
     
     # Verificar tabla de análisis existe
     try:
-        count = db.query(models.AnalisisIA).count()
+        count = db.query(models.Analisis).count()
         ai_engine_status = "operational"
         ai_engine_info = f"{count} análisis en sistema"
     except Exception as e:
@@ -92,7 +92,7 @@ def system_info(db: Session = Depends(get_db)):
     """
     try:
         # Contar registros en tablas principales
-        total_analisis = db.query(models.AnalisisIA).count()
+        total_analisis = db.query(models.Analisis).count()
         
         # Intentar contar otras tablas (si existen)
         try:
@@ -106,15 +106,22 @@ def system_info(db: Session = Depends(get_db)):
             total_usuarios = 0
         
         # Análisis más reciente
-        ultimo_analisis = db.query(models.AnalisisIA)\
-            .order_by(models.AnalisisIA.fecha_analisis.desc())\
+        ultimo_analisis = db.query(models.Analisis)\
+            .order_by(models.Analisis.created_at.desc())\
             .first()
-        
+
         ultimo_analisis_info = None
         if ultimo_analisis:
+            partido = ultimo_analisis.partido
             ultimo_analisis_info = {
-                "fecha": ultimo_analisis.fecha_analisis.isoformat(),
-                "partido": f"{ultimo_analisis.equipo_local} vs {ultimo_analisis.equipo_visitante}"
+                "fecha": ultimo_analisis.created_at.isoformat()
+                if ultimo_analisis.created_at
+                else None,
+                "partido": (
+                    f"{partido.equipo_local} vs {partido.equipo_visitante}"
+                    if partido
+                    else None
+                ),
             }
         
         return {

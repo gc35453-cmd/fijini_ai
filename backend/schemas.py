@@ -1,5 +1,5 @@
 # backend/schemas.py
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, ConfigDict
 from datetime import datetime
 from typing import Optional, Any, List
 
@@ -57,6 +57,27 @@ class PartidoAnalisisResponse(BaseModel):
 
     class Config:
         from_attributes = True  # ORM compatible
+
+
+class AnalisisDetalle(BaseModel):
+    id: int
+    partido_id: Optional[int] = None
+    probabilidad_local: Optional[float] = None
+    probabilidad_empate: Optional[float] = None
+    probabilidad_visitante: Optional[float] = None
+    recomendacion: Optional[str] = None
+    kelly_stake: Optional[float] = None
+    created_at: Optional[datetime] = None
+    resultado_predicho: Optional[str] = None
+    probabilidades: Optional[dict] = None
+    cuotas: Optional[dict] = None
+    modelo_usado: Optional[str] = None
+    fecha_analisis: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+    class Config:
+        orm_mode = True
 # ===============================
 # RESPUESTA DE PARTIDO (para listados e historial)
 # ===============================

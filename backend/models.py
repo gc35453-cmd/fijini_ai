@@ -1,5 +1,7 @@
 # backend/models.py
-from sqlalchemy import Column, Integer, String, Text, DateTime, Float
+from sqlalchemy import Column, Integer, String, Text, DateTime, Float, ForeignKey
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
 from .database import Base
 import json
 
@@ -13,6 +15,12 @@ class Partido(Base):
     liga = Column(String)
     stats_local = Column(Text)
     stats_visitante = Column(Text)
+
+    analisis = relationship(
+        "Analisis",
+        back_populates="partido",
+        cascade="all, delete-orphan",
+    )
 
     def to_dict(self):
         return {
@@ -41,3 +49,18 @@ class Apuesta(Base):
     monto = Column(Float)
     tipo = Column(String)
     estado = Column(String)
+
+
+class Analisis(Base):
+    __tablename__ = "analisis"
+
+    id = Column(Integer, primary_key=True, index=True)
+    partido_id = Column(Integer, ForeignKey("partidos.id"), index=True)
+    probabilidad_local = Column(Float, nullable=True)
+    probabilidad_empate = Column(Float, nullable=True)
+    probabilidad_visitante = Column(Float, nullable=True)
+    recomendacion = Column(String, nullable=True)
+    kelly_stake = Column(Float, nullable=True)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+    partido = relationship("Partido", back_populates="analisis")
