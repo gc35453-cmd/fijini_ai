@@ -54,3 +54,25 @@ models/
 datasets/
 data/
 notebooks/
+
+# ==========================================
+# 🧠 FIJINI.AI ESPECÍFICO
+# ==========================================
+# Base de datos SQLite local
+database/fijini.db
+
+# Artefactos y logs del modelo
+ml_model/artifacts/
+ml_model/logs/
+ml_model/datasets/historical_data.csv
+
+# Logs globales
+fijini.log
+esqueleto.txt
+
+# Cache de Python adicional
+*.pyd
+*.spec
+
+# Configuraciones de Docker que no sean necesarias
+nginx/*.log
