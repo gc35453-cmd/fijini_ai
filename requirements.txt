@@ -1,180 +1,95 @@
-[#dependencia de la version vieja
-
-#fastapi 
-
-#uvicorn 
-
-#sqlalchemy
-
-#pydantic 
-
-#python-dotenv 
-
-#pyjwt 
-
-#passlib[bcrypt] 
-
-#pandas 
-
-#requests 
-
-#numpy 
-
-#scipy 
-
-#xgboost 
-
-#scikit-learn
-
-#pydantic[email]
-
-#bcrypt==4.1.2
-
-
-
-
-
-
-
-
-
-
-
-
-
 # =============================================================================
 # Fijini.ai - Requirements.txt
-# Python 3.9+
+# Compatible con Python 3.12.8
 # Actualizado: Noviembre 2025
 # =============================================================================
 
-# FastAPI y servidor ASGI
+# =============================================================================
+# CORE (Backend principal FastAPI + DB)
+# =============================================================================
 fastapi==0.104.1
 uvicorn[standard]==0.24.0
 python-multipart==0.0.6
-
-# Base de datos
 sqlalchemy==2.0.23
 alembic==1.12.1
-# NOTA: sqlite3 es parte del core de Python, NO instalar via pip
-
-# Validación y serialización
 pydantic==2.5.0
 pydantic-settings==2.1.0
-
-# Seguridad y autenticación
-bcrypt==4.1.1
-python-jose[cryptography]==3.3.0
-passlib[bcrypt]==1.7.4
 python-dotenv==1.0.0
-
-# HTTP y requests
-httpx==0.25.1
-requests==2.31.0
-
-# Manejo de fechas
 python-dateutil==2.8.2
-
-# Utilidades
 typing-extensions==4.8.0
 
 # =============================================================================
-# Dependencias de Desarrollo
+# SECURITY (Autenticación y encriptación)
 # =============================================================================
+bcrypt==4.1.1
+passlib[bcrypt]==1.7.4
+python-jose[cryptography]==3.3.0
 
-# Testing
+# =============================================================================
+# NETWORKING & HTTP
+# =============================================================================
+requests==2.31.0
+httpx==0.25.1
+
+# =============================================================================
+# MACHINE LEARNING (IA Fase 2 – actualmente en uso)
+# =============================================================================
+numpy==1.26.2
+pandas==2.1.3
+scikit-learn==1.3.2
+xgboost==2.0.2
+matplotlib==3.8.2
+seaborn==0.13.0
+scipy==1.11.3
+
+# =============================================================================
+# UTILS (tareas automáticas, logs, herramientas auxiliares)
+# =============================================================================
+apscheduler==3.11.1
+
+# =============================================================================
+# DEV (Testing, linting, documentación)
+# =============================================================================
 pytest==7.4.3
 pytest-asyncio==0.21.1
 pytest-cov==4.1.0
-
-# Formateo y linting
 black==23.11.0
 flake8==6.1.0
 isort==5.12.0
 mypy==1.7.1
-
-# Documentación
 mkdocs==1.5.3
 mkdocs-material==9.4.14
 
 # =============================================================================
-# Dependencias para ML (Fase 2 - Descomentar cuando sea necesario)
+# FUTURE / OPCIONAL (mantener comentado hasta integración)
 # =============================================================================
-
-# Machine Learning
-# numpy==1.26.2
-# pandas==2.1.3
-# scikit-learn==1.3.2
-# xgboost==2.0.2
 # lightgbm==4.1.0
-
-# Deep Learning (opcional)
 # torch==2.1.1
 # tensorflow==2.15.0
-
-# Análisis de datos
-# matplotlib==3.8.2
-# seaborn==0.13.0
 # plotly==5.18.0
-
-# Utilidades ML
-# sqlalchemy-utils==0.41.1  # Para migraciones avanzadas
-
-# =============================================================================
-# Dependencias para Scraping (Fase 2)
-# =============================================================================
-
-# Web scraping
 # beautifulsoup4==4.12.2
 # selenium==4.15.2
 # scrapy==2.11.0
 # lxml==4.9.3
-
-# =============================================================================
-# Dependencias para Producción
-# =============================================================================
-
-# Servidor de producción
-gunicorn==21.2.0
-
-# Monitoreo y logging
 # prometheus-client==0.19.0
 # sentry-sdk[fastapi]==1.38.0
-
-# Caché y colas
 # redis==5.0.1
 # celery==5.3.4
-
-# Base de datos en producción (PostgreSQL)
 # psycopg2-binary==2.9.9
 # asyncpg==0.29.0
+# sqlalchemy-utils==0.41.1
+# gunicorn==21.2.0
 
 # =============================================================================
-# Notas de instalación
+# NOTAS DE USO
 # =============================================================================
-#
-# Instalación básica:
+# Instalación base:
 #   pip install -r requirements.txt
 #
 # Instalación con dependencias de desarrollo:
-#   pip install pytest pytest-cov black flake8 isort mypy
+#   pip install -r requirements.txt --extra-index-url dev
 #
-# Instalación para ML (Fase 2):
-#   pip install numpy pandas scikit-learn xgboost
-#
-# Actualizar todas las dependencias:
-#   pip install --upgrade -r requirements.txt
-#
-# Generar archivo de dependencias instaladas:
-#   pip freeze > requirements-freeze.txt
-#
-# Verificar vulnerabilidades:
-#   pip-audit
+# Para reentrenar IA:
+#   pip install numpy pandas scikit-learn xgboost matplotlib seaborn
 #
 # =============================================================================
-
-#paquete apscheduler (que se usa para programar tareas automáticas)
-apscheduler==3.11.1
-#librerias de analisis y evaluacion ML
-matplotlib 
-seaborn
