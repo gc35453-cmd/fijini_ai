@@ -1,4 +1,6 @@
 # backend/main.py
+from datetime import datetime
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import os
@@ -12,6 +14,9 @@ from backend.routers import (
     estadisticas,
     analisis,
 )
+
+from backend import database
+from sqlalchemy import text
 
 # Routers opcionales (asegurate de crearlos antes de activar)
 try:
@@ -39,6 +44,9 @@ app = FastAPI(
     description="Backend principal de Fijini.ai - motor de predicción y gestión de apuestas",
     version="2.0.0",
 )
+
+# Inicializar base de datos en el arranque del módulo
+database.init_db()
 
 # CORS (permite conexión desde frontend o local)
 app.add_middleware(
@@ -69,6 +77,25 @@ def root():
         "status": "ok",
         "message": "Bienvenido a Fijini.ai API 🚀",
         "version": "2.0.0"
+    }
+
+
+@app.get("/health", tags=["System"])
+def health_check():
+    status = "ok"
+    db_status = "ok"
+    try:
+        with database.SessionLocal() as session:
+            session.execute(text("SELECT 1"))
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).error("Health check DB error: %s", exc)
+        status = "degraded"
+        db_status = f"error: {exc}"
+
+    return {
+        "status": status,
+        "database": db_status,
+        "timestamp": datetime.utcnow().isoformat(),
     }
 
 # Inicializar scheduler de ML si existe y está habilitado

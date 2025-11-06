@@ -13,6 +13,8 @@ import json
 import logging
 import sqlite3  # Para guardar simulaciones en DB
 from functools import lru_cache
+
+from backend.database import DATABASE_PATH
 from backend.utils import log_verbose, get_cached_data, set_cached_data  # Ajusta si está en utils.py
 from backend.services.model_service import predict_proba_from_dict
 load_dotenv()
@@ -263,8 +265,8 @@ def run_monte_carlo_simulation(team1_stats: Dict, team2_stats: Dict, api_data: O
     win_prob1 = np.mean(pred_goals1 > pred_goals2)
     draw_prob = np.mean(pred_goals1 == pred_goals2)
     win_prob2 = np.mean(pred_goals1 < pred_goals2)
-    
-    with sqlite3.connect('database/fijini.db') as conn:
+
+    with sqlite3.connect(DATABASE_PATH) as conn:
         cursor = conn.cursor()
         for i in range(n_sims):
             cursor.execute('INSERT INTO simulations (match_id, sim_goals1, sim_goals2, outcome, iteration) VALUES (?, ?, ?, ?, ?)',
@@ -299,10 +301,10 @@ def recommend_bet(prob_xgb: float, prob_monte: float, odds: Dict, bankroll: floa
     prob = (prob_xgb + prob_monte) / 2
     prob_adjusted = prob * (0.9 if is_classic else 1.0) * weather_factor
     kelly = calculate_kelly_detailed(prob_adjusted, odds.get('home_win', 2.1), bankroll)
-    
+
     return {
         'probability': prob_adjusted,
-        'bet_s ize': kelly['amount'],
+        'bet_size': kelly['amount'],
         'recommendation': kelly['recommendation'],
         'ev': kelly['ev'],
         'market': '1X2'
@@ -356,25 +358,48 @@ def analizar_partido(equipo_local: str, equipo_visitante: str, live: bool = Fals
 
 ML_ENABLED = os.getenv("ML_ENABLED", "false").lower() == "true"
 
-def analizar_partido_real(features_dict: dict) -> dict:
+def analizar_partido_real(features_dict: dict, contexto: Optional[Dict[str, Any]] = None) -> dict:
     """
     Usa el modelo XGBoost entrenado si está habilitado.
     """
-    if ML_ENABLED:
-        proba = predict_proba_from_dict(features_dict)
-        return {
-            "probabilidad_local": proba["local"],
-            "probabilidad_empate": proba["empate"],
-            "probabilidad_visitante": proba["visitante"],
-            "confianza": max(proba.values()),
-            "recomendacion": _recomendar(proba),
-        }
-    else:
-        # fallback → usar tu simulador actual
-        return analizar_partido(
-            equipo_local=features_dict.get("equipo_local", "Local"),
-            equipo_visitante=features_dict.get("equipo_visitante", "Visitante")
-        )
+    contexto = contexto or {}
+    equipo_local = contexto.get("equipo_local", features_dict.get("equipo_local", "Local"))
+    equipo_visitante = contexto.get("equipo_visitante", features_dict.get("equipo_visitante", "Visitante"))
+
+    resultado_base = analizar_partido(equipo_local=equipo_local, equipo_visitante=equipo_visitante)
+
+    if contexto.get("stats_local"):
+        resultado_base["stats_local"] = contexto["stats_local"]
+    if contexto.get("stats_visitante"):
+        resultado_base["stats_visitante"] = contexto["stats_visitante"]
+
+    try:
+        if ML_ENABLED:
+            proba = predict_proba_from_dict(features_dict)
+            resultado_base["prediccion"].update(
+                {
+                    "win_prob_local": proba["local"],
+                    "draw_prob": proba["empate"],
+                    "win_prob_visitante": proba["visitante"],
+                    "recomendacion": _recomendar(proba),
+                }
+            )
+            resultado_base["confianza"] = max(proba.values())
+            resultado_base.setdefault("kelly", {})
+            resultado_base["kelly"].setdefault("apuesta_sugerida", 0.0)
+            resultado_base["kelly"]["recomendacion"] = _recomendar(proba)
+    except FileNotFoundError as exc:
+        log_verbose(f"Modelo ML no encontrado. Usando modo simulación. Detalle: {exc}", "WARNING")
+    except Exception as exc:  # noqa: BLE001
+        log_verbose(f"Fallo al ejecutar el modelo ML. Usando fallback simulado. Detalle: {exc}", "ERROR")
+
+    timestamp = contexto.get("timestamp") or resultado_base.get("timestamp")
+    if isinstance(timestamp, datetime):
+        resultado_base["timestamp"] = timestamp.isoformat()
+    elif not timestamp:
+        resultado_base["timestamp"] = datetime.utcnow().isoformat()
+
+    return resultado_base
 
 def _recomendar(proba: dict) -> str:
     k = max(proba, key=proba.get)

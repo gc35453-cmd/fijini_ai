@@ -1,6 +1,7 @@
 # backend/routers/system.py
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from datetime import datetime
 import logging
@@ -10,6 +11,17 @@ from backend import models
 
 router = APIRouter(prefix="/system", tags=["System"])
 logger = logging.getLogger(__name__)
+
+
+def _ensure_datetime(value):
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            pass
+    return datetime.utcnow()
 
 # ----------------------------------------------------------
 # 🏥 GET /system/health - Health Check
@@ -40,7 +52,7 @@ def health_check(db: Session = Depends(get_db)):
     # Test conexión a base de datos
     try:
         # Intentar una query simple
-        db.execute("SELECT 1")
+        db.execute(text("SELECT 1"))
         db_status = "connected"
         db_error = None
     except Exception as e:
@@ -109,11 +121,11 @@ def system_info(db: Session = Depends(get_db)):
         ultimo_analisis = db.query(models.AnalisisIA)\
             .order_by(models.AnalisisIA.fecha_analisis.desc())\
             .first()
-        
+
         ultimo_analisis_info = None
         if ultimo_analisis:
             ultimo_analisis_info = {
-                "fecha": ultimo_analisis.fecha_analisis.isoformat(),
+                "fecha": _ensure_datetime(ultimo_analisis.fecha_analisis).isoformat(),
                 "partido": f"{ultimo_analisis.equipo_local} vs {ultimo_analisis.equipo_visitante}"
             }
         
