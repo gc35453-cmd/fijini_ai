@@ -93,3 +93,5 @@ mkdocs-material==9.4.14
 #   pip install numpy pandas scikit-learn xgboost matplotlib seaborn
 #
 # =============================================================================
+pydantic[email]
+PyJWT

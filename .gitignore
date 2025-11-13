@@ -1,16 +1,25 @@
-# 🧠 Fijini.ai - .gitignore actualizado
-
-# ==========================================
-# 🧰 ENTORNOS VIRTUALES Y CONFIGURACIÓN LOCAL
-# ==========================================
+# ============================
+# 🧰 ENTORNOS VIRTUALES
+# ============================
 venv/
 venv_FIJI_ai/
-.env
-*.db
 
-# ==========================================
-# 🧹 ARCHIVOS TEMPORALES Y DE CACHE
-# ==========================================
+# ============================
+# 🔐 ARCHIVOS SENSIBLES
+# ============================
+.env
+.env.*
+!.env.example
+*.key
+
+# ============================
+# 🧠 BASES DE DATOS
+# ============================
+database/*.db
+
+# ============================
+# 🌐 LOGS Y TEMPORALES
+# ============================
 __pycache__/
 *.pyc
 *.pyo
@@ -19,60 +28,36 @@ __pycache__/
 *.tmp
 *.bak
 
-# ==========================================
-# 📦 DEPENDENCIAS / COMPILADOS / BINARIOS
-# ==========================================
-*.so
-*.dll
-*.exe
-*.dylib
-*.egg-info/
-build/
-dist/
+# ============================
+# ⚙️ MODELOS Y DATA GENERADA
+# ============================
+ml_model/artifacts/*
+ml_model/logs/*
+ml_model/datasets/*
+!ml_model/*.py
 
-# ==========================================
-# ⚙️ CONFIGURACIÓN DE EDITORES / SISTEMA
-# ==========================================
+# ============================
+# 📁 DATASETS Y OTROS
+# ============================
+data/
+datasets/
+
+# ============================
+# 🔧 EDITORES / SISTEMA
+# ============================
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 
-# ==========================================
-# 🧪 ARCHIVOS DE TEST / REPORTES
-# ==========================================
+# ============================
+# 🧪 TESTING
+# ============================
 .coverage
 htmlcov/
 pytest_cache/
 
-# ==========================================
-# 🚀 ARCHIVOS DE DEPLOY (solo se sube lo necesario)
-# ==========================================
-# Ignoramos logs, modelos entrenados y data pesada
-logs/
-models/
-datasets/
-data/
-notebooks/
-
-# ==========================================
-# 🧠 FIJINI.AI ESPECÍFICO
-# ==========================================
-# Base de datos SQLite local
-database/fijini.db
-
-# Artefactos y logs del modelo
-ml_model/artifacts/
-ml_model/logs/
-ml_model/datasets/historical_data.csv
-
-# Logs globales
+# ============================
+# ❌ ARCHIVOS A IGNORAR DEL PROYECTO
+# ============================
 fijini.log
-esqueleto.txt
-
-# Cache de Python adicional
-*.pyd
-*.spec
-
-# Configuraciones de Docker que no sean necesarias
-nginx/*.log

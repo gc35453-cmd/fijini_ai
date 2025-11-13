@@ -15,7 +15,6 @@ from backend.database import get_db
 router = APIRouter(prefix="/analisis", tags=["Analisis"])
 logger = logging.getLogger(__name__)
 
-
 def _ensure_datetime(value: Optional[datetime]) -> datetime:
     if isinstance(value, datetime):
         return value
@@ -34,157 +33,12 @@ def _safe_float(value: Optional[float], default: float = 0.0) -> float:
         return float(default)
 
 # ----------------------------------------------------------
-# ✅ GET /analisis/{id} - Detalle completo (MEJORADO)
+# 📤 GET /analisis/exportar - Exportación CSV o JSON
 # ----------------------------------------------------------
 
-@router.get("/{analisis_id}", response_model=schemas.AnalisisDetalle)
-def obtener_analisis_detalle(
-    analisis_id: int,
-    db: Session = Depends(get_db)
-):
-    """
-    Obtiene el detalle completo de un análisis específico.
-    
-    Args:
-        analisis_id: ID único del análisis
-        
-    Returns:
-        Detalles completos del análisis incluyendo información del partido
-        
-    Raises:
-        HTTPException 404: Si el análisis no existe
-    """
-    analisis = db.query(models.AnalisisIA)\
-        .filter(models.AnalisisIA.id == analisis_id)\
-        .first()
-
-    if not analisis:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Análisis con ID {analisis_id} no encontrado"
-        )
-
-    # Buscar partido asociado (puede ser None si no existe relación)
-    partido = db.query(models.Partido)\
-        .filter(models.Partido.id == analisis.partido_id)\
-        .first()
-
-    # Construir detalles del partido de forma segura
-    partido_detalles = None
-    if partido:
-        partido_detalles = {
-            "liga": partido.liga,
-            "fecha_partido": _ensure_datetime(partido.fecha) if partido.fecha else None,
-            "estadisticas": partido.estadisticas
-        }
-
-    return {
-        "id": analisis.id,
-        "partido_id": analisis.partido_id,
-        "equipo_local": analisis.equipo_local,
-        "equipo_visitante": analisis.equipo_visitante,
-        "fecha_analisis": _ensure_datetime(analisis.fecha_analisis),
-        "probabilidad_local": analisis.probabilidad_local,
-        "probabilidad_empate": analisis.probabilidad_empate,
-        "probabilidad_visitante": analisis.probabilidad_visitante,
-        "confianza": analisis.confianza,
-        "kelly_stake": _safe_float(analisis.kelly_stake),
-        "recomendacion": analisis.recomendacion,
-        "partido_detalles": partido_detalles
-    }
-
-# ----------------------------------------------------------
-# 🗑️ DELETE /analisis/{id} - Eliminación individual
-# ----------------------------------------------------------
-
-@router.delete("/{analisis_id}", status_code=204)
-def eliminar_analisis(
-    analisis_id: int,
-    db: Session = Depends(get_db)
-):
-    """
-    Elimina un análisis específico del historial.
-    
-    Args:
-        analisis_id: ID del análisis a eliminar
-        
-    Returns:
-        204 No Content si se eliminó correctamente
-        
-    Raises:
-        HTTPException 404: Si el análisis no existe
-    """
-    analisis = db.query(models.AnalisisIA)\
-        .filter(models.AnalisisIA.id == analisis_id)\
-        .first()
-
-    if not analisis:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Análisis {analisis_id} no encontrado"
-        )
-
-    # Log para auditoría
-    logger.info(
-        f"Eliminando análisis {analisis_id}: "
-        f"{analisis.equipo_local} vs {analisis.equipo_visitante} "
-        f"(Fecha: {analisis.fecha_analisis})"
-    )
-
-    db.delete(analisis)
-    db.commit()
-    
-    return Response(status_code=204)
-
-# ----------------------------------------------------------
-# 🧹 DELETE /analisis/bulk - Eliminación múltiple (MEJORADO)
-# ----------------------------------------------------------
-
-@router.delete("/bulk", status_code=200)
-def eliminar_analisis_masivo(
-    ids: List[int],
-    db: Session = Depends(get_db)
-):
-    """
-    Elimina múltiples análisis de una vez.
-    
-    Args:
-        ids: Lista de IDs a eliminar
-        
-    Returns:
-        Diccionario con cantidad de registros eliminados
-        
-    Raises:
-        HTTPException 400: Si la lista de IDs está vacía
-    """
-    if not ids:
-        raise HTTPException(
-            status_code=400,
-            detail="Debes proporcionar al menos un ID para eliminar"
-        )
-    
-    # Ejecutar eliminación batch
-    deleted_count = db.query(models.AnalisisIA)\
-        .filter(models.AnalisisIA.id.in_(ids))\
-        .delete(synchronize_session=False)
-    
-    db.commit()
-    
-    logger.info(f"Eliminación masiva: {deleted_count} análisis eliminados de {len(ids)} solicitados")
-
-    return {
-        "eliminados": deleted_count,
-        "ids_solicitados": len(ids),
-        "ids": ids
-    }
-
-# ----------------------------------------------------------
-# 📤 GET /analisis/exportar - Exportación CSV o JSON (MEJORADO)
-# ----------------------------------------------------------
-
-@router.get("/exportar")
+@router.get("/exportar", response_model=schemas.AnalisisExportResponse)
 def exportar_analisis(
-    formato: str = Query("csv", regex="^(csv|json)$"),
+    formato: str = Query("csv", pattern="^(csv|json)$"),
     equipo: Optional[str] = None,
     fecha_desde: Optional[str] = None,
     fecha_hasta: Optional[str] = None,
@@ -192,20 +46,8 @@ def exportar_analisis(
 ):
     """
     Exporta el historial de análisis en formato CSV o JSON.
-    
-    Args:
-        formato: 'csv' o 'json' (default: csv)
-        equipo: Filtrar por nombre de equipo (búsqueda parcial)
-        fecha_desde: Fecha inicio en formato YYYY-MM-DD
-        fecha_hasta: Fecha fin en formato YYYY-MM-DD
-        
-    Returns:
-        Archivo CSV descargable o respuesta JSON
-        
-    Raises:
-        HTTPException 404: Si no hay análisis con los filtros proporcionados
+    Maneja valores None de forma segura para evitar errores.
     """
-    # Construir query con filtros
     query = db.query(models.AnalisisIA)
 
     if equipo:
@@ -234,10 +76,8 @@ def exportar_analisis(
                 detail="Formato de fecha_hasta inválido. Use YYYY-MM-DD"
             )
 
-    # Ejecutar query
     analisis_list = query.order_by(models.AnalisisIA.fecha_analisis.desc()).all()
 
-    # Validar que hay resultados
     if not analisis_list:
         raise HTTPException(
             status_code=404,
@@ -248,40 +88,34 @@ def exportar_analisis(
     if formato == "csv":
         output = io.StringIO()
         writer = csv.writer(output)
-        
-        # Headers
+
         writer.writerow([
             "ID", "Fecha", "Local", "Visitante",
             "Prob_Local", "Prob_Empate", "Prob_Visitante",
             "Confianza", "Kelly", "Recomendacion"
         ])
 
-        # Datos
         for a in analisis_list:
             writer.writerow([
                 a.id,
                 _ensure_datetime(a.fecha_analisis).strftime("%Y-%m-%d %H:%M:%S"),
                 a.equipo_local,
                 a.equipo_visitante,
-                f"{a.probabilidad_local:.2%}",
-                f"{a.probabilidad_empate:.2%}",
-                f"{a.probabilidad_visitante:.2%}",
+                f"{_safe_float(a.probabilidad_local):.2%}",
+                f"{_safe_float(a.probabilidad_empate):.2%}",
+                f"{_safe_float(a.probabilidad_visitante):.2%}",
                 f"{_safe_float(a.confianza):.2%}",
                 f"{_safe_float(a.kelly_stake):.2%}",
-                a.recomendacion
+                a.recomendacion or ""
             ])
-        
+
         output.seek(0)
-        
-        # Nombre de archivo con timestamp
         filename = f"fijini_analisis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-        
+
         return StreamingResponse(
             iter([output.getvalue()]),
             media_type="text/csv; charset=utf-8",
-            headers={
-                "Content-Disposition": f"attachment; filename={filename}"
-            }
+            headers={"Content-Disposition": f"attachment; filename={filename}"}
         )
 
     # --- Formato JSON ---
@@ -293,9 +127,9 @@ def exportar_analisis(
                 "local": a.equipo_local,
                 "visitante": a.equipo_visitante,
                 "probabilidades": {
-                    "local": round(a.probabilidad_local, 4),
-                    "empate": round(a.probabilidad_empate, 4),
-                    "visitante": round(a.probabilidad_visitante, 4)
+                    "local": round(_safe_float(a.probabilidad_local), 4),
+                    "empate": round(_safe_float(a.probabilidad_empate), 4),
+                    "visitante": round(_safe_float(a.probabilidad_visitante), 4)
                 },
                 "confianza": round(_safe_float(a.confianza), 4),
                 "kelly_stake": round(_safe_float(a.kelly_stake), 4),
@@ -303,7 +137,7 @@ def exportar_analisis(
             }
             for a in analisis_list
         ]
-        
+
         return JSONResponse(content={
             "total": len(data),
             "filtros": {
@@ -315,7 +149,87 @@ def exportar_analisis(
         })
 
 # ----------------------------------------------------------
-# 📊 GET /analisis/stats/resumen - Estadísticas globales (NUEVO)
+# 📜 GET /analisis/historial - Lista paginada
+# ----------------------------------------------------------
+
+@router.get("/historial", response_model=schemas.AnalisisHistorialResponse)
+def obtener_historial(
+    equipo: Optional[str] = None,
+    fecha_desde: Optional[str] = None,
+    fecha_hasta: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(10, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    """
+    Obtiene el historial de análisis con filtros y paginación.
+    Corrige posibles valores None para evitar errores de validación.
+    """
+    query = db.query(models.AnalisisIA)
+
+    if equipo:
+        query = query.filter(
+            (models.AnalisisIA.equipo_local.contains(equipo)) |
+            (models.AnalisisIA.equipo_visitante.contains(equipo))
+        )
+
+    if fecha_desde:
+        try:
+            fecha_desde_dt = datetime.strptime(fecha_desde, "%Y-%m-%d")
+            query = query.filter(models.AnalisisIA.fecha_analisis >= fecha_desde_dt)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="Formato de fecha_desde inválido. Use YYYY-MM-DD"
+            )
+
+    if fecha_hasta:
+        try:
+            fecha_hasta_dt = datetime.strptime(fecha_hasta, "%Y-%m-%d")
+            query = query.filter(models.AnalisisIA.fecha_analisis <= fecha_hasta_dt)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="Formato de fecha_hasta inválido. Use YYYY-MM-DD"
+            )
+
+    total = query.count()
+    offset = (page - 1) * page_size
+    total_pages = (total + page_size - 1) // page_size
+
+    analisis_list = query.order_by(models.AnalisisIA.fecha_analisis.desc()) \
+        .offset(offset) \
+        .limit(page_size) \
+        .all()
+
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "has_next": page < total_pages,
+        "has_prev": page > 1,
+        "analisis": [
+            {
+                "id": a.id,
+                "fecha": _ensure_datetime(a.fecha_analisis).isoformat(),
+                "local": a.equipo_local,
+                "visitante": a.equipo_visitante,
+                "probabilidades": {
+                    "local": _safe_float(a.probabilidad_local),
+                    "empate": _safe_float(a.probabilidad_empate),
+                    "visitante": _safe_float(a.probabilidad_visitante)
+                },
+                "confianza": _safe_float(a.confianza),
+                "kelly_stake": _safe_float(a.kelly_stake),
+                "recomendacion": a.recomendacion
+            }
+            for a in analisis_list
+        ]
+    }
+
+# ----------------------------------------------------------
+# 📊 GET /analisis/stats/resumen - Estadísticas globales
 # ----------------------------------------------------------
 
 @router.get("/stats/resumen")
@@ -383,96 +297,146 @@ def estadisticas_globales(db: Session = Depends(get_db)):
     }
 
 # ----------------------------------------------------------
-# 📜 GET /analisis/historial - Lista paginada (MEJORADO)
+# 🧹 DELETE /analisis/bulk - Eliminación múltiple
 # ----------------------------------------------------------
 
-@router.get("/historial")
-def obtener_historial(
-    equipo: Optional[str] = None,
-    fecha_desde: Optional[str] = None,
-    fecha_hasta: Optional[str] = None,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(10, ge=1, le=100),
+@router.delete("/bulk", status_code=200)
+def eliminar_analisis_masivo(
+    ids: List[int],
     db: Session = Depends(get_db)
 ):
     """
-    Obtiene el historial de análisis con filtros y paginación.
+    Elimina múltiples análisis de una vez.
     
     Args:
-        equipo: Filtrar por nombre de equipo
-        fecha_desde: Fecha inicio (YYYY-MM-DD)
-        fecha_hasta: Fecha fin (YYYY-MM-DD)
-        page: Número de página (default: 1)
-        page_size: Resultados por página (default: 10, max: 100)
+        ids: Lista de IDs a eliminar
         
     Returns:
-        Lista paginada de análisis con metadata
+        Diccionario con cantidad de registros eliminados
+        
+    Raises:
+        HTTPException 400: Si la lista de IDs está vacía
     """
-    # Construir query base
-    query = db.query(models.AnalisisIA)
-    
-    # Aplicar filtros
-    if equipo:
-        query = query.filter(
-            (models.AnalisisIA.equipo_local.contains(equipo)) |
-            (models.AnalisisIA.equipo_visitante.contains(equipo))
+    if not ids:
+        raise HTTPException(
+            status_code=400,
+            detail="Debes proporcionar al menos un ID para eliminar"
         )
     
-    if fecha_desde:
-        try:
-            fecha_desde_dt = datetime.strptime(fecha_desde, "%Y-%m-%d")
-            query = query.filter(models.AnalisisIA.fecha_analisis >= fecha_desde_dt)
-        except ValueError:
-            raise HTTPException(
-                status_code=400,
-                detail="Formato de fecha_desde inválido. Use YYYY-MM-DD"
-            )
+    # Ejecutar eliminación batch
+    deleted_count = db.query(models.AnalisisIA)\
+        .filter(models.AnalisisIA.id.in_(ids))\
+        .delete(synchronize_session=False)
     
-    if fecha_hasta:
-        try:
-            fecha_hasta_dt = datetime.strptime(fecha_hasta, "%Y-%m-%d")
-            query = query.filter(models.AnalisisIA.fecha_analisis <= fecha_hasta_dt)
-        except ValueError:
-            raise HTTPException(
-                status_code=400,
-                detail="Formato de fecha_hasta inválido. Use YYYY-MM-DD"
-            )
+    db.commit()
     
-    # Total de resultados
-    total = query.count()
-    
-    # Calcular paginación
-    offset = (page - 1) * page_size
-    total_pages = (total + page_size - 1) // page_size
-    
-    # Obtener resultados paginados
-    analisis_list = query.order_by(models.AnalisisIA.fecha_analisis.desc())\
-        .offset(offset)\
-        .limit(page_size)\
-        .all()
-    
+    logger.info(f"Eliminación masiva: {deleted_count} análisis eliminados de {len(ids)} solicitados")
+
     return {
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-        "total_pages": total_pages,
-        "has_next": page < total_pages,
-        "has_prev": page > 1,
-        "analisis": [
-            {
-                "id": a.id,
-                "fecha": _ensure_datetime(a.fecha_analisis).isoformat(),
-                "local": a.equipo_local,
-                "visitante": a.equipo_visitante,
-                "probabilidades": {
-                    "local": a.probabilidad_local,
-                    "empate": a.probabilidad_empate,
-                    "visitante": a.probabilidad_visitante
-                },
-                "confianza": a.confianza,
-                "kelly_stake": _safe_float(a.kelly_stake),
-                "recomendacion": a.recomendacion
-            }
-            for a in analisis_list
-        ]
+        "eliminados": deleted_count,
+        "ids_solicitados": len(ids),
+        "ids": ids
     }
+
+# ----------------------------------------------------------
+# ✅ GET /analisis/{id} - Detalle completo
+# ----------------------------------------------------------
+
+@router.get("/{analisis_id}", response_model=schemas.AnalisisDetalle)
+def obtener_analisis_detalle(
+    analisis_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Obtiene el detalle completo de un análisis específico.
+    
+    Args:
+        analisis_id: ID único del análisis
+        
+    Returns:
+        Detalles completos del análisis incluyendo información del partido
+        
+    Raises:
+        HTTPException 404: Si el análisis no existe
+    """
+    analisis = db.query(models.AnalisisIA)\
+        .filter(models.AnalisisIA.id == analisis_id)\
+        .first()
+
+    if not analisis:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Análisis con ID {analisis_id} no encontrado"
+        )
+
+    # Buscar partido asociado (puede ser None si no existe relación)
+    partido = db.query(models.Partido)\
+        .filter(models.Partido.id == analisis.partido_id)\
+        .first()
+
+    # Construir detalles del partido de forma segura
+    partido_detalles = None
+    if partido:
+        partido_detalles = {
+            "liga": partido.liga,
+            "fecha_partido": _ensure_datetime(partido.fecha) if partido.fecha else None,
+            "estadisticas": partido.estadisticas
+        }
+
+    return {
+        "id": analisis.id,
+        "partido_id": analisis.partido_id,
+        "equipo_local": analisis.equipo_local,
+        "equipo_visitante": analisis.equipo_visitante,
+        "fecha_analisis": _ensure_datetime(analisis.fecha_analisis),
+        "probabilidad_local": _safe_float(analisis.probabilidad_local),
+        "probabilidad_empate": _safe_float(analisis.probabilidad_empate),
+        "probabilidad_visitante": _safe_float(analisis.probabilidad_visitante),
+        "confianza": _safe_float(analisis.confianza),
+        "kelly_stake": _safe_float(analisis.kelly_stake),
+        "recomendacion": analisis.recomendacion,
+        "partido_detalles": partido_detalles
+    }
+
+# ----------------------------------------------------------
+# 🗑️ DELETE /analisis/{id} - Eliminación individual
+# ----------------------------------------------------------
+
+@router.delete("/{analisis_id}", status_code=204)
+def eliminar_analisis(
+    analisis_id: int,
+    db: Session = Depends(get_db)
+):
+    """
+    Elimina un análisis específico del historial.
+    
+    Args:
+        analisis_id: ID del análisis a eliminar
+        
+    Returns:
+        204 No Content si se eliminó correctamente
+        
+    Raises:
+        HTTPException 404: Si el análisis no existe
+    """
+    analisis = db.query(models.AnalisisIA)\
+        .filter(models.AnalisisIA.id == analisis_id)\
+        .first()
+
+    if not analisis:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Análisis {analisis_id} no encontrado"
+        )
+
+    # Log para auditoría
+    logger.info(
+        f"Eliminando análisis {analisis_id}: "
+        f"{analisis.equipo_local} vs {analisis.equipo_visitante} "
+        f"(Fecha: {analisis.fecha_analisis})"
+    )
+
+    db.delete(analisis)
+    db.commit()
+    
+    return Response(status_code=204)

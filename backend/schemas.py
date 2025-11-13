@@ -109,6 +109,18 @@ class UsuarioResponse(UsuarioBase):
     class Config:
         from_attributes = True
 
+class UsuarioOut(UsuarioBase):
+    """
+    Esquema de salida para mostrar los datos públicos del usuario
+    (por ejemplo en /usuarios/me).
+    """
+    id: int
+    is_active: bool = True  # opcional, útil si tu modelo lo usa
+
+    class Config:
+        from_attributes = True  # permite convertir objetos ORM
+
+
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -163,13 +175,52 @@ class AnalisisDetalle(BaseModel):
     equipo_local: str
     equipo_visitante: str
     fecha_analisis: datetime
-    probabilidad_local: float
-    probabilidad_empate: float
-    probabilidad_visitante: float
-    confianza: float
+    probabilidad_local: Optional[float] = None
+    probabilidad_empate: Optional[float] = None
+    probabilidad_visitante: Optional[float] = None
+    confianza: Optional[float] = None
     kelly_stake: Optional[float] = None
     recomendacion: Optional[str] = None
     partido_detalles: Optional[PartidoDetalle] = None
+
+    class Config:
+        from_attributes = True
+
+# ===============================
+# MODELOS DE SALIDA / HISTORIAL
+# ===============================
+
+class AnalisisItem(BaseModel):
+    id: int
+    fecha: datetime
+    local: str
+    visitante: str
+    probabilidades: dict
+    confianza: Optional[float] = None
+    kelly_stake: Optional[float] = None
+    recomendacion: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class AnalisisHistorialResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    has_next: bool
+    has_prev: bool
+    analisis: List[AnalisisItem]
+
+    class Config:
+        from_attributes = True
+
+
+class AnalisisExportResponse(BaseModel):
+    total: int
+    filtros: dict
+    analisis: List[AnalisisItem]
 
     class Config:
         from_attributes = True

@@ -1,3 +1,5 @@
+import sys, os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from backend.database import SessionLocal
 from backend.services.dataset_service import construir_dataset_csv
 
@@ -13,4 +15,4 @@ def main():
         db.close()
 
 if __name__ == "__main__":
-    main()
+    main() 
