@@ -1,6 +1,6 @@
 # backend/main.py
+#from backend.custom_docs import router as custom_docs_router 
 from datetime import datetime
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 import os
@@ -58,6 +58,7 @@ app.add_middleware(
 )
 
 # Registrar routers principales
+#app.include_router(custom_docs_router)
 app.include_router(usuarios.router)
 app.include_router(partidos.router)
 app.include_router(apuestas.router)

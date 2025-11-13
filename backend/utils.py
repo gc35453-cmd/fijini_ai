@@ -1,13 +1,20 @@
 import sqlite3
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import time
 from typing import Any, Optional
+import os
+import jwt
+from fastapi import HTTPException, status
 
 import pandas as pd
 
 from backend.database import DATABASE_PATH
+
+SECRET_KEY = os.getenv("SECRET_KEY", "fijini_secret_key")
+ALGORITHM = os.getenv("ALGORITHM", "HS256")
+
 
 # Configuración básica de logging (archivo fijini.log)
 logging.basicConfig(
@@ -80,3 +87,44 @@ def save_bet(match_id: str, equipo1: str, equipo2: str, market: str, odds: float
 def get_bet_history() -> pd.DataFrame:
     with sqlite3.connect(DATABASE_PATH) as conn:
         return pd.read_sql_query("SELECT * FROM bets", conn)
+
+# =============================================================================
+# AUTENTICACIÓN JWT (añadido para /usuarios/me y login)
+# =============================================================================
+# Clave secreta y algoritmo usados para crear y validar tokens
+
+def crear_token_jwt(data: dict, expires_delta: timedelta = timedelta(hours=1)):
+    """
+    Genera un token JWT a partir de un diccionario de datos (usualmente con 'sub': email).
+    """
+    to_encode = data.copy()
+    expire = datetime.utcnow() + expires_delta
+    to_encode.update({"exp": expire})
+    token = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return token
+
+
+def verificar_token_jwt(token: str):
+    """
+    Decodifica y valida un token JWT.
+    Devuelve el payload (datos internos) si es válido.
+    Lanza HTTP 401 si el token está expirado o es inválido.
+    """
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        if "sub" not in payload:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token inválido: falta 'sub'",
+            )
+        return payload
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="El token ha expirado",
+        )
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido o corrupto",
+        )

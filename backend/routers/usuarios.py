@@ -1,17 +1,19 @@
 # backend/routers/usuarios.py
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from backend import models, schemas, database
 from passlib.context import CryptContext
-import jwt
-import datetime
-import os
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from backend import database, models, schemas
+from backend.utils import verificar_token_jwt
+import jwt, datetime, os
 
+SECRET_KEY = os.getenv("SECRET_KEY", "fijini_secret_key")
+ALGORITHM = os.getenv("ALGORITHM", "HS256")
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="usuarios/login")
 router = APIRouter(prefix="/usuarios", tags=["Usuarios"])
-
-SECRET_KEY = os.getenv("JWT_SECRET", "fijini_secret_key")
-ALGORITHM = "HS256"
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
 
 # --- Utilidades internas ---
 def hash_password(password: str) -> str:
@@ -55,10 +57,68 @@ def registrar_usuario(usuario: schemas.UsuarioCreate, db: Session = Depends(data
     return nuevo_usuario
 
 @router.post("/login", response_model=schemas.TokenResponse)
-def login(usuario: schemas.UsuarioLogin, db: Session = Depends(database.get_db)):
-    db_user = db.query(models.Usuario).filter(models.Usuario.email == usuario.email).first()
-    if not db_user or not verify_password(usuario.password, db_user.hashed_password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas")
-    
+def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    db: Session = Depends(database.get_db)
+):
+    """
+    Autentica al usuario usando OAuth2PasswordRequestForm.
+    Swagger (Authorize) y clientes externos envían los datos como formulario.
+    """
+    # Buscar el usuario por email (Swagger usa 'username')
+    db_user = db.query(models.Usuario).filter(models.Usuario.email == form_data.username).first()
+    if not db_user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Correo no registrado")
+
+    # Verificar contraseña
+    if not verify_password(form_data.password, db_user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Contraseña incorrecta")
+
+    # Generar token
     access_token = create_access_token(data={"sub": db_user.email})
     return {"access_token": access_token, "token_type": "bearer"}
+
+# Dependencia que obtiene el usuario actual desde el token
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(database.get_db)
+):
+    """
+    Extrae el usuario actual desde el token Bearer enviado en el header Authorization.
+    """
+    payload = verificar_token_jwt(token)
+    usuario = db.query(models.Usuario).filter(models.Usuario.email == payload["sub"]).first()
+    if not usuario:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido o usuario no encontrado",
+        )
+    return usuario
+
+@router.get("/me", response_model=schemas.UsuarioOut, summary="Leer Usuario Actual", tags=["Usuarios"])
+def leer_usuario_actual(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(database.get_db)
+):
+    """
+    Devuelve la información del usuario actualmente autenticado.
+    Requiere un token JWT válido obtenido desde `/usuarios/login`.
+    """
+    payload = verificar_token_jwt(token)
+    if not payload:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido o expirado",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    email = payload.get("sub")
+    usuario = db.query(models.Usuario).filter(models.Usuario.email == email).first()
+
+    if not usuario:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Usuario no encontrado",
+        )
+
+    return usuario
