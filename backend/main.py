@@ -11,7 +11,7 @@ from backend.routers import (
     usuarios,
     partidos,
     apuestas,
-    estadisticas,
+    partidos_admin,
     analisis,
 )
 
@@ -62,7 +62,7 @@ app.add_middleware(
 app.include_router(usuarios.router)
 app.include_router(partidos.router)
 app.include_router(apuestas.router)
-app.include_router(estadisticas.router)
+app.include_router(partidos_admin.router)
 app.include_router(analisis.router)
 
 # Registrar routers secundarios si existen

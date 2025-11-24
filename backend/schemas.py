@@ -1,7 +1,7 @@
 # backend/schemas.py
 import re
 from datetime import datetime
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Dict
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -21,8 +21,8 @@ class PartidoBase(BaseModel):
 
 class PartidoCreate(PartidoBase):
     match_id: Optional[str] = None
-    stats_local: Optional[dict] = None
-    stats_visitante: Optional[dict] = None
+    stats_local: Optional[Dict[str, Any]] = None
+    stats_visitante: Optional[Dict[str, Any]] = None
 
 
 class PartidoAnalisisRequest(PartidoBase):
@@ -30,8 +30,8 @@ class PartidoAnalisisRequest(PartidoBase):
     api_tipo: Optional[str] = Field(default="football_data")
     iteraciones: Optional[int] = Field(default=5000)
     bankroll: Optional[float] = Field(default=1000.0)
-    stats_local: Optional[dict] = None
-    stats_visitante: Optional[dict] = None
+    stats_local: Optional[Dict[str, Any]] = None
+    stats_visitante: Optional[Dict[str, Any]] = None
 
 
 class PartidoPrediccion(BaseModel):
@@ -48,15 +48,20 @@ class PartidoStats(BaseModel):
     tiros_promedio: float
     form_factor: float
 
+class KellyInfo(BaseModel):
+    apuesta_sugerida: Optional[float] = None
+    amount: Optional[float] = None
+    ev: Optional[float] = None
+    recomendacion: Optional[str] = None
 
 class PartidoAnalisisResponse(BaseModel):
     equipo_local: str
     equipo_visitante: str
     prediccion: PartidoPrediccion
     confianza: float
-    stats_local: PartidoStats
-    stats_visitante: PartidoStats
-    kelly: Any
+    stats_local: Optional[Dict[str, Any]] = None
+    stats_visitante: Optional[Dict[str, Any]] = None
+    kelly: KellyInfo
     timestamp: datetime
 
     class Config:
@@ -68,9 +73,8 @@ class PartidoAnalisisResponse(BaseModel):
 class PartidoResponse(PartidoBase):
     id: int
     match_id: Optional[str] = None
-    fecha: Optional[datetime] = None
-    stats_local: Optional[dict] = None
-    stats_visitante: Optional[dict] = None
+    stats_local: Optional[Dict[str, Any]] = None
+    stats_visitante: Optional[Dict[str, Any]] = None
 
     class Config:
         from_attributes = True
@@ -145,6 +149,18 @@ class ApuestaResponse(ApuestaBase):
     class Config:
         from_attributes = True
 
+class ApuestaRecomendada(BaseModel):
+    id: int
+    partido: str
+    mercado: str
+    pick: str
+    probabilidad: float
+    cuota: float
+    liga: Optional[str] = None
+    origen: str = "simulado"
+
+    class Config:
+        from_attributes = True
 
 # ===============================
 # MODELO DE LOG
@@ -155,18 +171,10 @@ class LogItem(BaseModel):
     message: str
     timestamp: str
 
-
-class KellyInfo(BaseModel):
-    apuesta_sugerida: Optional[float] = None
-    amount: Optional[float] = None
-    ev: Optional[float] = None
-    recomendacion: Optional[str] = None
-
-
 class PartidoDetalle(BaseModel):
     liga: Optional[str] = None
     fecha_partido: Optional[datetime] = None
-    estadisticas: Optional[dict] = None
+    estadisticas: Optional[Dict[str, Any]] = None
 
 
 class AnalisisDetalle(BaseModel):
@@ -195,7 +203,7 @@ class AnalisisItem(BaseModel):
     fecha: datetime
     local: str
     visitante: str
-    probabilidades: dict
+    probabilidades: Dict[str, Any]
     confianza: Optional[float] = None
     kelly_stake: Optional[float] = None
     recomendacion: Optional[str] = None
@@ -219,7 +227,7 @@ class AnalisisHistorialResponse(BaseModel):
 
 class AnalisisExportResponse(BaseModel):
     total: int
-    filtros: dict
+    filtros: Dict[str, Any]
     analisis: List[AnalisisItem]
 
     class Config:
