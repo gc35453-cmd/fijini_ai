@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
+from datetime import date
 
+from sqlalchemy.orm import Session
+
+from backend import models
+from backend.schemas import ApuestaCreate
 logger = logging.getLogger(__name__)
 
 # Alias de tipo para más claridad
@@ -50,6 +55,12 @@ APUESTAS_SIMULADAS: List[Apuesta] = [
         "origen": "simulado",
     },
 ]
+
+def obtener_apuesta_por_id(db: Session, apuesta_id: int) -> Optional[models.Apuesta]:
+    """
+    Devuelve una apuesta por su ID o None si no existe.
+    """
+    return db.query(models.Apuesta).filter(models.Apuesta.id == apuesta_id).first()
 
 
 def _normalizar_cantidad(cantidad: int, max_disponible: int) -> int:
@@ -122,3 +133,107 @@ def obtener_recomendaciones_apuestas(
     cantidad_ajustada = _normalizar_cantidad(cantidad, len(candidatas))
 
     return candidatas[:cantidad_ajustada]
+
+def crear_apuesta(db: Session, datos: ApuestaCreate) -> models.Apuesta:
+    """
+    Crea una apuesta en la base de datos.
+
+    - Opcionalmente valida que el partido exista.
+    - Inserta en la tabla 'apuestas'.
+    """
+
+    # 🔎 (Opcional) asegurarse de que el partido exista
+    partido = db.query(models.Partido).filter(models.Partido.id == datos.partido_id).first()
+    if not partido:
+        raise ValueError(f"No existe partido con id={datos.partido_id}")
+
+    apuesta = models.Apuesta(
+        usuario_id=datos.usuario_id,
+        partido_id=datos.partido_id,
+        tipo=datos.tipo,
+        monto=datos.monto,
+        # Si tu modelo tiene 'estado' con default en la BD, podés omitirlo
+        # estado="pendiente",
+    )
+
+    db.add(apuesta)
+    db.commit()
+    db.refresh(apuesta)
+    return apuesta
+
+def actualizar_estado_apuesta(
+    db: Session,
+    apuesta_id: int,
+    nuevo_estado: str,
+) -> models.Apuesta:
+    """
+    Actualiza el estado de una apuesta y devuelve la apuesta actualizada.
+
+    Lanza ValueError si la apuesta no existe.
+    """
+    apuesta = db.query(models.Apuesta).filter(models.Apuesta.id == apuesta_id).first()
+    if not apuesta:
+        raise ValueError(f"No existe apuesta con id={apuesta_id}")
+
+    apuesta.estado = nuevo_estado
+    db.commit()
+    db.refresh(apuesta)
+    return apuesta
+
+def obtener_historial_apuestas(
+    db: Session,
+    page: int = 1,
+    page_size: int = 20,
+    usuario_id: Optional[int] = None,
+    estado: Optional[str] = None,
+    fecha_desde: Optional[date] = None,
+    fecha_hasta: Optional[date] = None,
+    partido_id: Optional[int] = None,
+) -> Tuple[int, List[models.Apuesta]]:
+    """
+    Devuelve (total, lista_de_apuestas) con paginación y filtros opcionales.
+
+    Filtros soportados:
+    - usuario_id: filtra por el usuario dueño de la apuesta.
+    - estado: pendiente, ganada, perdida, anulada.
+    - partido_id: filtra por el id del partido.
+    - fecha_desde / fecha_hasta: filtran por la fecha del partido asociado.
+    """
+
+    query = db.query(models.Apuesta)
+
+    # Filtro por usuario
+    if usuario_id is not None:
+        query = query.filter(models.Apuesta.usuario_id == usuario_id)
+
+    # Filtro por estado (pendiente, ganada, perdida, anulada)
+    if estado is not None:
+        query = query.filter(models.Apuesta.estado == estado)
+
+    # Filtro por partido específico
+    if partido_id is not None:
+        query = query.filter(models.Apuesta.partido_id == partido_id)
+
+    # Filtros por fecha usando la fecha del partido (models.Partido.fecha)
+    if fecha_desde is not None or fecha_hasta is not None:
+        # Unimos contra la tabla de partidos usando la relación 'partido'
+        query = query.join(models.Apuesta.partido)
+
+        if fecha_desde is not None:
+            query = query.filter(models.Partido.fecha >= fecha_desde)
+
+        if fecha_hasta is not None:
+            query = query.filter(models.Partido.fecha <= fecha_hasta)
+
+    total = query.count()
+
+    offset = (page - 1) * page_size
+    apuestas = (
+        query
+        .order_by(models.Apuesta.id.desc())
+        .offset(offset)
+        .limit(page_size)
+        .all()
+    )
+
+    return total, apuestas

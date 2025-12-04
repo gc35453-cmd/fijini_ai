@@ -4,11 +4,7 @@ from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from backend import database, models, schemas
-from backend.utils import verificar_token_jwt
-import jwt, datetime, os
-
-SECRET_KEY = os.getenv("SECRET_KEY", "fijini_secret_key")
-ALGORITHM = os.getenv("ALGORITHM", "HS256")
+from backend.utils import verificar_token_jwt, crear_token_jwt
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="usuarios/login")
 router = APIRouter(prefix="/usuarios", tags=["Usuarios"])
@@ -35,12 +31,6 @@ def hash_password(password: str) -> str:
 def verify_password(plain_password, hashed_password):
     return pwd_context.verify(plain_password, hashed_password)
 
-def create_access_token(data: dict, expires_delta: int = 60):
-    to_encode = data.copy()
-    expire = datetime.datetime.utcnow() + datetime.timedelta(minutes=expires_delta)
-    to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-
 # --- Rutas ---
 @router.post("/registro", response_model=schemas.UsuarioResponse)
 def registrar_usuario(usuario: schemas.UsuarioCreate, db: Session = Depends(database.get_db)):
@@ -63,19 +53,17 @@ def login(
 ):
     """
     Autentica al usuario usando OAuth2PasswordRequestForm.
-    Swagger (Authorize) y clientes externos envían los datos como formulario.
     """
-    # Buscar el usuario por email (Swagger usa 'username')
     db_user = db.query(models.Usuario).filter(models.Usuario.email == form_data.username).first()
     if not db_user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Correo no registrado")
 
-    # Verificar contraseña
     if not verify_password(form_data.password, db_user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Contraseña incorrecta")
 
-    # Generar token
-    access_token = create_access_token(data={"sub": db_user.email})
+    # 🔑 Generar token con la función oficial de utils
+    access_token = crear_token_jwt({"sub": db_user.email})
+
     return {"access_token": access_token, "token_type": "bearer"}
 
 # Dependencia que obtiene el usuario actual desde el token
@@ -86,25 +74,10 @@ def get_current_user(
     """
     Extrae el usuario actual desde el token Bearer enviado en el header Authorization.
     """
+    # Puede lanzar HTTPException (401) si el token está corrupto/expirado
     payload = verificar_token_jwt(token)
-    usuario = db.query(models.Usuario).filter(models.Usuario.email == payload["sub"]).first()
-    if not usuario:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token inválido o usuario no encontrado",
-        )
-    return usuario
 
-@router.get("/me", response_model=schemas.UsuarioOut, summary="Leer Usuario Actual", tags=["Usuarios"])
-def leer_usuario_actual(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(database.get_db)
-):
-    """
-    Devuelve la información del usuario actualmente autenticado.
-    Requiere un token JWT válido obtenido desde `/usuarios/login`.
-    """
-    payload = verificar_token_jwt(token)
+    # En los tests se simula que verificar_token_jwt devuelva None
     if not payload:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -113,12 +86,34 @@ def leer_usuario_actual(
         )
 
     email = payload.get("sub")
-    usuario = db.query(models.Usuario).filter(models.Usuario.email == email).first()
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token inválido o expirado",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
+    usuario = db.query(models.Usuario).filter(models.Usuario.email == email).first()
     if not usuario:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Usuario no encontrado",
         )
 
+    return usuario
+
+
+@router.get(
+    "/me",
+    response_model=schemas.UsuarioOut,
+    summary="Leer Usuario Actual",
+    tags=["Usuarios"],
+)
+def leer_usuario_actual(
+    usuario: models.Usuario = Depends(get_current_user),
+):
+    """
+    Devuelve la información del usuario actualmente autenticado.
+    Requiere un token JWT válido obtenido desde `/usuarios/login`.
+    """
     return usuario

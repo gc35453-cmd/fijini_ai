@@ -2,6 +2,7 @@
 import re
 from datetime import datetime
 from typing import Any, List, Optional, Dict
+from enum import Enum
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -134,20 +135,39 @@ class TokenResponse(BaseModel):
 # ===============================
 # MODELOS DE APUESTA
 # ===============================
+class EstadoApuesta(str, Enum):
+    pendiente = "pendiente"
+    ganada = "ganada"
+    perdida = "perdida"
+    anulada = "anulada"
 
 class ApuestaBase(BaseModel):
     partido_id: int
     tipo: str
     monto: float
 
+class ApuestaCreate(ApuestaBase):
+    """
+    Esquema de entrada para crear una apuesta.
+
+    Por ahora incluimos usuario_id en el body.
+    Más adelante lo podés sacar del token con get_current_user.
+    """
+    usuario_id: int
 
 class ApuestaResponse(ApuestaBase):
     id: int
     usuario_id: int
-    estado: Optional[str] = "pendiente"
+    estado: EstadoApuesta = EstadoApuesta.pendiente
 
     class Config:
         from_attributes = True
+
+class ApuestaUpdateEstado(BaseModel):
+    estado: EstadoApuesta = Field(
+        ...,
+        description="Nuevo estado de la apuesta (pendiente, ganada, perdida, anulada)",
+    )
 
 class ApuestaRecomendada(BaseModel):
     id: int
@@ -211,6 +231,17 @@ class AnalisisItem(BaseModel):
     class Config:
         from_attributes = True
 
+class ApuestaHistorialResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+    has_next: bool
+    has_prev: bool
+    apuestas: List[ApuestaResponse]
+
+    class Config:
+        from_attributes = True
 
 class AnalisisHistorialResponse(BaseModel):
     total: int

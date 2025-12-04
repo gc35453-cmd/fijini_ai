@@ -61,3 +61,5 @@ pytest_cache/
 # ❌ ARCHIVOS A IGNORAR DEL PROYECTO
 # ============================
 fijini.log
+node_modules/
+dist/

@@ -1,45 +1,134 @@
 # backend/routers/apuestas.py
-from typing import List, Optional, Callable
 
 import logging
-from fastapi import APIRouter, HTTPException, Query
-from backend.schemas import ApuestaRecomendada
+from math import ceil
+from typing import List, Optional
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
+from backend.database import get_db
+from backend.schemas import (
+    ApuestaCreate,
+    ApuestaResponse,
+    ApuestaHistorialResponse,
+    ApuestaRecomendada,
+    ApuestaUpdateEstado,
+    EstadoApuesta,
+)
+from backend.services import apuestas_service
 
 router = APIRouter(prefix="/apuestas", tags=["Apuestas"])
 logger = logging.getLogger(__name__)
 
-# ==============================
-#  MODO REAL (CUANDO EXISTA)
-# ==============================
 
-# Intentamos importar un service real que use APIs/modelos.
-# Si no existe todavía, se deja en None y el endpoint devolverá 503.
-obtener_recomendaciones_apuestas: Optional[
-    Callable[[int, float], List[ApuestaRecomendada]]
-] = None
+# ---------------------------------------------------------------------------
+#  POST /apuestas  -> crear apuesta
+# ---------------------------------------------------------------------------
 
-try:
-    # Importamos el service real que usa APIs/modelos:
-    # def obtener_recomendaciones_apuestas(
-    #     cantidad: int, min_probabilidad: float
-    # ) -> List[ApuestaRecomendada]
-    from backend.services.apuestas_service import (  # type: ignore
-        obtener_recomendaciones_apuestas as _obtener_recomendaciones_apuestas,
-    )
+@router.post(
+    "",
+    response_model=ApuestaResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Crear una apuesta",
+    description="Crea una nueva apuesta asociada a un usuario y a un partido.",
+)
+async def crear_apuesta_endpoint(
+    datos: ApuestaCreate,
+    db: Session = Depends(get_db),
+):
+    """
+    Crea una apuesta en la base de datos.
+    """
+    try:
+        apuesta = apuestas_service.crear_apuesta(db, datos)
+        return apuesta
+    except ValueError as exc:
+        # Ejemplo: partido no existe
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+    except Exception as exc:
+        logger.exception("Error al crear apuesta: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno al crear la apuesta.",
+        )
 
-    obtener_recomendaciones_apuestas = _obtener_recomendaciones_apuestas
-    logger.info("apuestas_service.detectado: se usarán recomendaciones REALES cuando sea posible.")
-except ImportError:
-    obtener_recomendaciones_apuestas = None
-    logger.warning(
-        "backend.services.apuestas_service no encontrado. "
-        "El endpoint /apuestas/recomendar devolverá 503 hasta que exista el service."
-    )
+# ---------------------------------------------------------------------------
+#  GET /apuestas/historial  -> historial paginado
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/historial",
+    response_model=ApuestaHistorialResponse,
+    summary="Historial de apuestas",
+    description="Devuelve el historial de apuestas con paginación y filtros opcionales.",
+)
+async def historial_apuestas_endpoint(
+    page: int = Query(1, ge=1, description="Número de página (>= 1)"),
+    page_size: int = Query(20, ge=1, le=100, description="Cantidad de apuestas por página"),
+    usuario_id: Optional[int] = Query(
+        None,
+        description="Filtrar por ID de usuario (opcional).",
+    ),
+    estado: Optional[EstadoApuesta] = Query(
+        None,
+        description="Filtrar por estado (pendiente, ganada, perdida, anulada).",
+    ),
+    fecha_desde: Optional[date] = Query(
+        None,
+        description="Fecha mínima de la apuesta (YYYY-MM-DD). Requiere que el modelo Apuesta tenga un campo de fecha.",
+    ),
+    fecha_hasta: Optional[date] = Query(
+        None,
+        description="Fecha máxima de la apuesta (YYYY-MM-DD).",
+    ),
+    partido_id: Optional[int] = Query(
+        None,
+        description="Filtrar por ID de partido.",
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    Devuelve una lista paginada de apuestas.
+    """
+    try:
+        total, apuestas = apuestas_service.obtener_historial_apuestas(
+            db=db,
+            page=page,
+            page_size=page_size,
+            usuario_id=usuario_id,
+            estado=(estado.value if estado is not None else None),
+            fecha_desde=fecha_desde,
+            fecha_hasta=fecha_hasta,
+            partido_id=partido_id,
+        )
+
+        total_pages = ceil(total / page_size) if total > 0 else 1
+
+        return ApuestaHistorialResponse(
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=total_pages,
+            has_next=page < total_pages,
+            has_prev=page > 1,
+            apuestas=apuestas,
+        )
+    except Exception as exc:
+        logger.exception("Error al obtener historial de apuestas: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno al obtener el historial de apuestas.",
+        )
 
 
-# ==========================
-#  ENDPOINT DE RECOMENDACIÓN
-# ==========================
+# ---------------------------------------------------------------------------
+#  GET /apuestas/recomendar  -> recomendaciones simuladas
+# ---------------------------------------------------------------------------
 
 @router.get(
     "/recomendar",
@@ -47,7 +136,6 @@ except ImportError:
     summary="Recomendación de apuestas",
     description="Devuelve una lista de apuestas recomendadas generadas por el motor de Fijini.ai.",
     response_description="Lista de apuestas recomendadas.",
-    tags=["Apuestas"],
 )
 async def recomendar_apuestas(
     cantidad: int = Query(
@@ -63,41 +151,99 @@ async def recomendar_apuestas(
         description="Probabilidad mínima (0.0 - 1.0) para filtrar apuestas.",
     ),
 ) -> List[ApuestaRecomendada]:
-   """
-   Endpoint de recomendación de apuestas.
-   
-   Modo de funcionamiento:
-   - Delegamos en backend.services.apuestas_service.obtener_recomendaciones_apuestas.
-   - Si el service no está disponible, devolvemos 503.
-   - Si el service falla al generar recomendaciones, devolvemos 500.
-   """
-   
-   
-    # 1) Si el service NO está disponible → 503
-   if obtener_recomendaciones_apuestas is None:
-       logger.error(
-            "Intento de uso de /apuestas/recomendar pero apuestas_service no está disponible."
-       )
-       raise HTTPException(
-            status_code=503,
-            detail="Servicio de recomendaciones de apuestas no disponible. Inténtalo más tarde.",
-       )
+    """
+    Endpoint de recomendación de apuestas.
 
-    # 2) Llamar al service y manejar errores
-   try:
-            recomendaciones = obtener_recomendaciones_apuestas(
+    - Delegamos en backend.services.apuestas_service.obtener_recomendaciones_apuestas.
+    - Ahora trabaja con datos simulados hasta que conectemos el motor real.
+    """
+    try:
+        recomendaciones = apuestas_service.obtener_recomendaciones_apuestas(
             cantidad=cantidad,
             min_probabilidad=min_probabilidad,
-    
         )
-   except Exception as exc:
-       logger.exception(
-            "Error al obtener recomendaciones desde apuestas_service: %s", exc
-       )
-       raise HTTPException(
-            status_code=500,
+        return recomendaciones
+    except ValueError as exc:
+        # Parámetros inválidos o sin apuestas disponibles
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    except Exception as exc:
+        logger.exception(
+            "Error al obtener recomendaciones desde apuestas_service: %s",
+            exc,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Error interno al generar recomendaciones de apuestas.",
-       )
+        )
 
-    # 3) Si el service decidió devolver lista vacía, simplemente la retornamos
-   return recomendaciones
+# ---------------------------------------------------------------------------
+#  GET /apuestas/{id} – detalle de una apuesta
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/{apuesta_id}",
+    response_model=ApuestaResponse,
+    summary="Obtener detalle de una apuesta",
+    description="Devuelve la información completa de una apuesta por su ID.",
+)
+async def obtener_apuesta_endpoint(
+    apuesta_id: int,
+    db: Session = Depends(get_db),
+):
+    try:
+        apuesta = apuestas_service.obtener_apuesta_por_id(db, apuesta_id)
+        if not apuesta:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Apuesta no encontrada.",
+            )
+        return apuesta
+    except HTTPException:
+        # re-lanza la 404
+        raise
+    except Exception as exc:
+        logger.exception("Error al obtener apuesta %s: %s", apuesta_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno al obtener la apuesta.",
+        )
+
+# ---------------------------------------------------------------------------
+# PATCH /apuestas/{id} – actualizar estado
+# ---------------------------------------------------------------------------
+
+@router.patch(
+    "/{apuesta_id}",
+    response_model=ApuestaResponse,
+    summary="Actualizar estado de una apuesta",
+    description="Actualiza únicamente el estado de una apuesta (pendiente, ganada, perdida, anulada).",
+)
+async def actualizar_estado_apuesta_endpoint(
+    apuesta_id: int,
+    datos: ApuestaUpdateEstado,
+    db: Session = Depends(get_db),
+):
+    try:
+        apuesta = apuestas_service.actualizar_estado_apuesta(
+            db=db,
+            apuesta_id=apuesta_id,
+            nuevo_estado=datos.estado.value,  # EstadoApuesta -> str
+        )
+        return apuesta
+    except ValueError as exc:
+        # Apuesta no existe
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        )
+    except Exception as exc:
+        logger.exception(
+            "Error al actualizar estado de apuesta %s: %s", apuesta_id, exc
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno al actualizar el estado de la apuesta.",
+        )
