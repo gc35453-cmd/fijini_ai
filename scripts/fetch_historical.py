@@ -1,5 +1,15 @@
 import os, time, logging, json, random
 from datetime import datetime, timedelta
+
+# 👇 AGREGAR ESTO
+import sys
+from pathlib import Path
+
+# Ruta raíz del proyecto (la carpeta que contiene 'backend' y 'scripts')
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 from backend.database import SessionLocal
 from backend import models
 from backend.services.api_football_service import (

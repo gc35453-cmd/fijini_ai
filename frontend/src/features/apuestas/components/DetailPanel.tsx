@@ -1,0 +1,192 @@
+import React from "react";
+import {
+  Share2,
+  X,
+  TrendingDown,
+  Wallet,
+  Star,
+  BarChart3,
+} from "lucide-react";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+} from "recharts";
+import type { OpportunityVM } from "../viewModels";
+
+interface DetailPanelProps {
+  opportunity: OpportunityVM;
+  onClose: () => void;
+  isMobile?: boolean;
+}
+
+export const DetailPanel: React.FC<DetailPanelProps> = ({ opportunity, onClose, isMobile = false }) => {
+  const typeColor =
+    opportunity.type === "PRO"
+      ? "text-primary"
+      : opportunity.type === "VALUE"
+      ? "text-accent-amber"
+      : "text-accent-magenta";
+
+  return (
+    <div
+      className={
+        isMobile
+          ? "bg-panel-highlight border border-primary rounded-2xl p-4"
+          : "bg-panel-highlight border-l border-[#1e2538] p-6 h-full overflow-auto"
+      }
+    >
+      <div className="flex justify-between items-start mb-6">
+        <div>
+          <h2 className="text-xl font-bold text-white flex items-center gap-2">
+            {opportunity.homeTeam.name} <span className="text-text-muted">vs</span> {opportunity.awayTeam.name}
+          </h2>
+          <div className="flex items-center gap-2 mt-1">
+            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#151a2d] text-text-muted border border-[#262e54]">
+              {opportunity.league}
+            </span>
+            <span className={`text-xs font-bold ${typeColor}`}>{opportunity.type}</span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" className="p-1 text-text-muted hover:text-white" title="Compartir">
+            <Share2 size={20} />
+          </button>
+          <button type="button" className="p-1 text-text-muted hover:text-white" onClick={onClose} title="Cerrar">
+            <X size={20} />
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-panel-dark border border-[#262e54] rounded-2xl p-4 mb-6">
+        <div className="flex justify-between items-center">
+          <div>
+            <span className="text-xs text-text-muted uppercase">Pick</span>
+            <h3 className="text-lg font-bold text-white mt-1">{opportunity.pick}</h3>
+            <p className="text-[10px] text-text-muted mt-1">
+              Implied: {opportunity.impliedProbability}%
+            </p>
+          </div>
+          <div className="text-right">
+            <span className="text-xs text-text-muted uppercase">Odds</span>
+            <p className="text-2xl font-mono font-bold text-white mt-1">
+              {opportunity.odds.toFixed(2)}
+            </p>
+            <p className={`text-sm font-bold ${typeColor}`}>AI Edge</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-panel-dark border border-[#262e54] rounded-2xl p-4 mb-6">
+        <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-2">
+          Rationale (motor)
+        </h4>
+        <p className="text-sm text-text-muted leading-relaxed whitespace-pre-line">
+          {opportunity.reasoning}
+        </p>
+        <div className="mt-4 flex justify-between items-center">
+          <div className="flex items-center gap-2">
+            <BarChart3 size={18} className="text-primary" />
+            <span className="text-text-muted">Model Confidence</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-32 h-2 bg-[#070a13] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-primary rounded-full"
+                style={{ width: `${opportunity.confidence}%` }}
+              />
+            </div>
+            <span className="text-sm font-mono font-bold text-white">
+              {opportunity.confidence}%
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-4 flex justify-between items-center">
+          <div className="flex items-center gap-2">
+            <TrendingDown size={18} className={typeColor} />
+            <span className="text-text-muted">Value Edge (EV)</span>
+          </div>
+          <span className={`text-sm font-mono font-bold ${typeColor}`}>
+            +{opportunity.ev}%
+          </span>
+        </div>
+      </div>
+
+      <div className="bg-panel-dark border border-[#262e54] rounded-2xl p-4 mb-6">
+        <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-3">
+          Odds Movement
+        </h4>
+        <div className="h-40">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={opportunity.chartData}>
+              <XAxis dataKey="time" hide />
+              <YAxis hide domain={["dataMin", "dataMax"]} />
+              <Tooltip
+                contentStyle={{
+                  background: "#070a13",
+                  border: "1px solid #262e54",
+                  borderRadius: 8,
+                  color: "#e6e9f2",
+                  fontSize: 12,
+                }}
+              />
+              <Line type="monotone" dataKey="value" stroke="#28b684" strokeWidth={2} dot={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="flex justify-between text-xs text-text-muted mt-2">
+          <span>Open: {opportunity.openingOdds.toFixed(2)}</span>
+          <span>Current: {opportunity.odds.toFixed(2)}</span>
+        </div>
+      </div>
+
+      <div className="bg-panel-dark border border-[#262e54] rounded-2xl p-4">
+        <div className="flex items-center gap-2 mb-4">
+          <Wallet size={18} className="text-accent-amber" />
+          <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+            Stake Recommendation
+          </h4>
+        </div>
+
+        <div className="flex justify-between mb-2">
+          <div>
+            <span className="block text-xs text-text-muted mb-1">Kelly Stake</span>
+            <span className="text-lg font-bold text-white">
+              {opportunity.stakePercent}%
+            </span>
+          </div>
+          <div className="text-right">
+            <span className="block text-xs text-text-muted mb-1">Amount</span>
+            <span className="text-lg font-bold text-white">
+              ${opportunity.stakeAmount}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex gap-2 mt-4">
+          <button
+            type="button"
+            className="flex-1 py-2 rounded-lg bg-primary hover:bg-primary-hover text-black text-xs font-bold transition-colors"
+          >
+            Register Bet
+          </button>
+          <button
+            type="button"
+            className="p-2 rounded-lg bg-[#151a2d] hover:bg-[#36406f] border border-[#262e54] text-text-muted hover:text-white transition-colors"
+            title="Favorite"
+          >
+            <Star size={18} />
+          </button>
+        </div>
+
+        <div className="mt-4 text-xs text-text-muted">
+          Stake basado en un bankroll configurable. Si el bankroll es 0, se muestra $0.
+        </div>
+      </div>
+    </div>
+  );
+};

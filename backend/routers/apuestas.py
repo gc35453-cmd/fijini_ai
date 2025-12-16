@@ -16,6 +16,7 @@ from backend.schemas import (
     ApuestaRecomendada,
     ApuestaUpdateEstado,
     EstadoApuesta,
+    ApuestasRecomendadasCategorizadas,
 )
 from backend.services import apuestas_service
 
@@ -172,6 +173,54 @@ async def recomendar_apuestas(
     except Exception as exc:
         logger.exception(
             "Error al obtener recomendaciones desde apuestas_service: %s",
+            exc,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error interno al generar recomendaciones de apuestas.",
+        )
+
+# ---------------------------------------------------------------------------
+#  GET /apuestas/recomendar/categorizadas  -> recomendaciones por categoría
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/recomendar/categorizadas",
+    response_model=ApuestasRecomendadasCategorizadas,
+    summary="Recomendación de apuestas categorizadas",
+    description=(
+        "Devuelve apuestas recomendadas clasificadas en Pro, Valor y Soñadoras "
+        "según el perfil de riesgo y el valor esperado."
+    ),
+)
+async def recomendar_apuestas_categorizadas(
+    cantidad: int = Query(
+        10,
+        ge=1,
+        le=50,
+        description="Cantidad máxima total de apuestas a considerar.",
+    ),
+    min_probabilidad: float = Query(
+        0.4,
+        ge=0.0,
+        le=1.0,
+        description="Probabilidad mínima (0.0 - 1.0) para filtrar apuestas antes de clasificar.",
+    ),
+) -> ApuestasRecomendadasCategorizadas:
+    try:
+        data = apuestas_service.obtener_recomendaciones_categorizadas(
+            cantidad=cantidad,
+            min_probabilidad=min_probabilidad,
+        )
+        return data
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    except Exception as exc:
+        logger.exception(
+            "Error al obtener recomendaciones categorizadas desde apuestas_service: %s",
             exc,
         )
         raise HTTPException(

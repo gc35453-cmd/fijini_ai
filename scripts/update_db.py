@@ -2,7 +2,13 @@
 import sqlite3
 import os
 import sys
-sys.path.append(os.path.dirname(os.path.dirname(__file__)))
+from pathlib import Path
+
+# Añadir raíz del proyecto al sys.path
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 from backend.database import DATABASE_PATH
 
 if not os.path.exists(DATABASE_PATH):

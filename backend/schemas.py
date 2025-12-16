@@ -141,6 +141,19 @@ class EstadoApuesta(str, Enum):
     perdida = "perdida"
     anulada = "anulada"
 
+
+class CategoriaApuesta(str, Enum):
+    pro = "pro"
+    valor = "valor"
+    sonadora = "sonadora"
+
+
+class NivelRiesgo(str, Enum):
+    bajo = "bajo"
+    medio = "medio"
+    alto = "alto"
+
+
 class ApuestaBase(BaseModel):
     partido_id: int
     tipo: str
@@ -179,8 +192,24 @@ class ApuestaRecomendada(BaseModel):
     liga: Optional[str] = None
     origen: str = "simulado"
 
+    categoria: Optional[CategoriaApuesta] = None  # "pro" | "valor" | "sonadora"
+    riesgo: Optional[NivelRiesgo] = None          # "bajo" | "medio" | "alto"
+    ev: Optional[float] = None                    # valor esperado (por unidad apostada)
+    stake_sugerido: Optional[float] = None        # % de banca sugerido
+
     class Config:
         from_attributes = True
+
+class ApuestasRecomendadasCategorizadas(BaseModel):
+    """
+    Respuesta agrupada por categoría de riesgo:
+    - pro: apuestas núcleo de estrategia
+    - valor: apuestas de valor con riesgo medio
+    - sonadoras: cuotas altas / bug respaldadas por el modelo
+    """
+    pro: List[ApuestaRecomendada] = Field(default_factory=list)
+    valor: List[ApuestaRecomendada] = Field(default_factory=list)
+    sonadoras: List[ApuestaRecomendada] = Field(default_factory=list)
 
 # ===============================
 # MODELO DE LOG

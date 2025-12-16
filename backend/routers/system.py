@@ -165,7 +165,7 @@ def list_tables(db: Session = Depends(get_db)):
     try:
         # Para SQLite, consultar tabla de metadatos
         result = db.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"
+            text("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;")
         )
         tables = [row[0] for row in result]
         
@@ -173,13 +173,16 @@ def list_tables(db: Session = Depends(get_db)):
         table_info = []
         for table in tables:
             try:
-                count_result = db.execute(f"SELECT COUNT(*) FROM {table}")
-                count = count_result.fetchone()[0]
+                # IMPORTANTE: también usar text() aquí
+                count_result = db.execute(text(f"SELECT COUNT(*) FROM {table}"))
+                count = count_result.scalar() or 0
+
                 table_info.append({
                     "table": table,
                     "registros": count
                 })
-            except:
+            except Exception as e:
+                logger.error(f"Error contando registros de {table}: {e}")
                 table_info.append({
                     "table": table,
                     "registros": "N/A"
