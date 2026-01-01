@@ -31,9 +31,20 @@ __pycache__/
 # ============================
 # ⚙️ MODELOS Y DATA GENERADA
 # ============================
+
+# Ignorar por defecto
 ml_model/artifacts/*
 ml_model/logs/*
 ml_model/datasets/*
+ml_model/config/*
+
+# Pero versionar baseline mínimo (reproducibilidad)
+!ml_model/artifacts/modelo_xgboost.joblib
+!ml_model/datasets/historical_data.csv
+!ml_model/config/features_config.json
+!ml_model/logs/training_log.txt
+
+# Mantener scripts si existen
 !ml_model/*.py
 
 # ============================
