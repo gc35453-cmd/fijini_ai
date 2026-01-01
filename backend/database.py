@@ -11,16 +11,36 @@ from sqlalchemy.orm import sessionmaker
 
 # === RUTA ABSOLUTA SEGURA (válida sin importar desde dónde se ejecute) ===
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB_FOLDER = os.path.join(BASE_DIR, "database")
-os.makedirs(DB_FOLDER, exist_ok=True)  # crea la carpeta si falta
-DATABASE_PATH = os.path.join(DB_FOLDER, "fijini.db")
-DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
+
+# Si DATABASE_URL viene por entorno (docker-compose/.env), lo respetamos.
+# Nota: este proyecto usa sqlite3 directamente en init_db/cache/logs, por lo que debe ser SQLite.
+ENV_DATABASE_URL = os.getenv("DATABASE_URL")
+
+if ENV_DATABASE_URL:
+    DATABASE_URL = ENV_DATABASE_URL
+
+    if not DATABASE_URL.startswith("sqlite:///"):
+        raise RuntimeError(
+            "DATABASE_URL debe ser sqlite:///... porque el proyecto usa sqlite3 (DATABASE_PATH) para cache/logs."
+        )
+
+    raw_path = DATABASE_URL.replace("sqlite:///", "", 1)
+    if not os.path.isabs(raw_path):
+        raw_path = os.path.join(BASE_DIR, raw_path)
+
+    DATABASE_PATH = os.path.abspath(raw_path)
+    DB_FOLDER = os.path.dirname(DATABASE_PATH)
+    os.makedirs(DB_FOLDER, exist_ok=True)
+else:
+    DB_FOLDER = os.path.join(BASE_DIR, "database")
+    os.makedirs(DB_FOLDER, exist_ok=True)  # crea la carpeta si falta
+    DATABASE_PATH = os.path.join(DB_FOLDER, "fijini.db")
+    DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
 
 # === CONFIGURACIÓN DE SQLALCHEMY ===
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
-
 
 def _ensure_columns(cursor: sqlite3.Cursor, table: str, required: Dict[str, str]) -> None:
     cursor.execute(f"PRAGMA table_info({table})")

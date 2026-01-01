@@ -3,6 +3,7 @@
 from datetime import datetime
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+import json
 import os
 import logging
 
@@ -38,6 +39,8 @@ logging.basicConfig(
     handlers=[logging.StreamHandler()],
 )
 
+logger = logging.getLogger(__name__)
+
 # Crear la instancia de la app FastAPI
 app = FastAPI(
     title="Fijini.ai API",
@@ -46,12 +49,24 @@ app = FastAPI(
 )
 
 # Inicializar base de datos en el arranque del módulo
-database.init_db()
+@app.on_event("startup")
+def on_startup():
+    database.init_db()
 
-# CORS (permite conexión desde frontend o local)
+# CORS (lee ALLOWED_ORIGINS desde .env como JSON array)
+allowed_origins_raw = os.getenv("ALLOWED_ORIGINS", '["http://localhost:5173"]')
+
+try:
+    allowed_origins = json.loads(allowed_origins_raw)
+    if not isinstance(allowed_origins, list):
+        raise ValueError("ALLOWED_ORIGINS debe ser un JSON array")
+except Exception as exc:
+    logger.warning("ALLOWED_ORIGINS inválido (%s). Usando default. Error: %s", allowed_origins_raw, exc)
+    allowed_origins = ["http://localhost:5173"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # ⚠️ En producción: reemplazar por dominio real
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

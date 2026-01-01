@@ -1,8 +1,12 @@
 // src/config/api.ts
 import axios from "axios";
 
-export const API_BASE_URL = "http://localhost:8000";
-// Si quieres, luego lo sacas a un .env: import.meta.env.VITE_API_BASE_URL
+const ENV_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+
+export const API_BASE_URL =
+  ENV_BASE_URL && ENV_BASE_URL.trim().length > 0
+    ? ENV_BASE_URL.replace(/\/+$/, "")
+    : "http://localhost:8000";
 
 export const ENDPOINTS = {
   AUTH: {

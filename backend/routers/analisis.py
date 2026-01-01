@@ -36,9 +36,18 @@ def _safe_float(value: Optional[float], default: float = 0.0) -> float:
 # 📤 GET /analisis/exportar - Exportación CSV o JSON
 # ----------------------------------------------------------
 
-@router.get("/exportar", response_model=schemas.AnalisisExportResponse)
+@router.get(
+    "/exportar",
+    responses={
+        200: {
+            "content": {"text/csv": {}, "application/json": {}},
+            "description": "Exportación CSV o JSON",
+        }
+    },
+)
+
 def exportar_analisis(
-    formato: str = Query("csv", pattern="^(csv|json)$"),
+    formato: str = Query("csv", regex="^(csv|json)$"),
     equipo: Optional[str] = None,
     fecha_desde: Optional[str] = None,
     fecha_hasta: Optional[str] = None,
@@ -250,6 +259,7 @@ def estadisticas_globales(db: Session = Depends(get_db)):
     if total_analisis == 0:
         return {
             "total_analisis": 0,
+            "analisis_recientes": 0,
             "confianza_promedio": 0,
             "kelly_promedio": 0,
             "recomendaciones": {},
@@ -268,32 +278,42 @@ def estadisticas_globales(db: Session = Depends(get_db)):
     
     for a in analisis_recientes:
         # Recomendaciones
-        rec = a.recomendacion
+        rec = a.recomendacion or "SIN_RECOMENDACION"
         recomendaciones[rec] = recomendaciones.get(rec, 0) + 1
         
         # Equipos más analizados
         equipos_count[a.equipo_local] = equipos_count.get(a.equipo_local, 0) + 1
         equipos_count[a.equipo_visitante] = equipos_count.get(a.equipo_visitante, 0) + 1
-    
+
     # Top 10 equipos
     top_equipos = sorted(equipos_count.items(), key=lambda x: x[1], reverse=True)[:10]
-    
+
+    # Seguridad extra: evita división por cero si hubiera una condición de carrera
+    if not analisis_recientes:
+        return {
+            "total_analisis": total_analisis,
+            "analisis_recientes": 0,
+            "confianza_promedio": 0,
+            "kelly_promedio": 0,
+            "recomendaciones": {},
+            "top_equipos": [],
+        }
+
+    n_recientes = len(analisis_recientes)
+
     return {
         "total_analisis": total_analisis,
-        "analisis_recientes": len(analisis_recientes),
+        "analisis_recientes": n_recientes,
         "confianza_promedio": round(
-            sum(_safe_float(a.confianza) for a in analisis_recientes) / len(analisis_recientes),
-            4
+            sum(_safe_float(a.confianza) for a in analisis_recientes) / n_recientes,
+            4,
         ),
         "kelly_promedio": round(
-            sum(_safe_float(a.kelly_stake) for a in analisis_recientes) / len(analisis_recientes),
-            4
+            sum(_safe_float(a.kelly_stake) for a in analisis_recientes) / n_recientes,
+            4,
         ),
         "recomendaciones": recomendaciones,
-        "top_equipos": [
-            {"equipo": equipo, "analisis": count}
-            for equipo, count in top_equipos
-        ]
+        "top_equipos": [{"equipo": equipo, "analisis": count} for equipo, count in top_equipos],
     }
 
 # ----------------------------------------------------------

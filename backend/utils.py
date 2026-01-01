@@ -12,9 +12,11 @@ import pandas as pd
 
 from backend.database import DATABASE_PATH
 
-SECRET_KEY = os.getenv("SECRET_KEY", "fijini_secret_key")
-ALGORITHM = os.getenv("ALGORITHM", "HS256")
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY or not SECRET_KEY.strip():
+    raise RuntimeError("SECRET_KEY no está configurada. Definila como variable de entorno (por ejemplo en tu .env/compose).")
 
+ALGORITHM = os.getenv("ALGORITHM", "HS256")
 
 # Configuración básica de logging (archivo fijini.log)
 logging.basicConfig(
