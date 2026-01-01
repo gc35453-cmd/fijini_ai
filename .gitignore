@@ -38,10 +38,17 @@ ml_model/logs/*
 ml_model/datasets/*
 ml_model/config/*
 
+# Re-incluir carpetas para permitir excepciones puntuales
+!ml_model/
+!ml_model/artifacts/
+!ml_model/datasets/
+!ml_model/logs/
+
+
 # Pero versionar baseline mínimo (reproducibilidad)
 !ml_model/artifacts/modelo_xgboost.joblib
 !ml_model/datasets/historical_data.csv
-!ml_model/config/features_config.json
+!ml_model/datasets/features_config.json
 !ml_model/logs/training_log.txt
 
 # Mantener scripts si existen
