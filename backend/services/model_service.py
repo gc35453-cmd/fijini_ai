@@ -16,18 +16,62 @@ _features = None
 def load_model():
     global _model, _features
     if _model is None:
+        missing = []
         if not Path(MODEL_PATH).exists():
-            raise FileNotFoundError(f"Modelo no encontrado: {MODEL_PATH}")
+            missing.append(f"MODEL_PATH={MODEL_PATH}")
+        if not Path(FEATURES_CFG).exists():
+            missing.append(f"FEATURES_CONFIG={FEATURES_CFG}")
+
+        if missing:
+            raise FileNotFoundError("Artefactos ML faltantes: " + ", ".join(missing))
+
         _model = load(MODEL_PATH)
+
         with open(FEATURES_CFG, "r", encoding="utf-8") as f:
-            _features = json.load(f)["features"]
+            cfg = json.load(f)
+
+        features = cfg.get("features")
+        if not isinstance(features, list) or not features:
+            raise ValueError(
+                f"FEATURES_CONFIG inválido: falta 'features' como lista no vacía ({FEATURES_CFG})"
+            )
+
+        _features = features
+
     return _model, _features
 
 def predict_proba_from_dict(feature_dict: Dict[str, Any]) -> Dict[str, float]:
     model, features = load_model()
+
     # Asegurar todas las columnas:
     row = {f: feature_dict.get(f, 0) for f in features}
+
+    # Validar/coaccionar "liga" a ID numérico (mismo contrato que train_model.py)
+    if "liga" in row:
+        v = row["liga"]
+        if v is None or v == "":
+            row["liga"] = 0
+        elif isinstance(v, (int, float)):
+            row["liga"] = int(v)
+        elif isinstance(v, str):
+            try:
+                num = float(v)
+            except ValueError:
+                raise ValueError('Columna "liga" debe ser numérica (liga_id).')
+            if num != num:  # NaN
+                raise ValueError('Columna "liga" debe ser numérica (liga_id).')
+            row["liga"] = int(num)
+        else:
+            raise ValueError('Columna "liga" debe ser numérica (liga_id).')
+
+    # No permitir strings en otras features (alineado con train_model.py)
+    obj_feats = [k for k, v in row.items() if isinstance(v, str) and k != "liga"]
+    if obj_feats:
+        raise ValueError(
+            f"Features categóricas no soportadas en inferencia: {obj_feats}. "
+            "Normalizarlas a IDs numéricos antes de predecir."
+        )
+
     X = pd.DataFrame([row])
     proba = model.predict_proba(X)[0]
-    # Clases: 0 Local, 1 Empate, 2 Visitante (objetivo)
     return {"local": float(proba[0]), "empate": float(proba[1]), "visitante": float(proba[2])}

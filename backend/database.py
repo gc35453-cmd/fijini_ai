@@ -106,6 +106,8 @@ def init_db() -> None:
             "analisis",
             {
                 "partido_id": "INTEGER",
+                "equipo_local": "TEXT",
+                "equipo_visitante": "TEXT",
                 "probabilidad_local": "REAL",
                 "probabilidad_empate": "REAL",
                 "probabilidad_visitante": "REAL",
@@ -115,12 +117,104 @@ def init_db() -> None:
                 "stats_local": "TEXT",
                 "stats_visitante": "TEXT",
                 "kelly_json": "TEXT",
-                "fecha_analisis": "TEXT",
+                "fecha_analisis": "DATETIME",
             },
         )
+        _migrate_analisis_fecha_analisis_to_datetime(conn)
 
         conn.commit()
 
+def _migrate_analisis_fecha_analisis_to_datetime(conn: sqlite3.Connection) -> None:
+    """
+    SQLite no permite ALTER COLUMN TYPE. Si analisis.fecha_analisis quedó como TEXT,
+    reconstruimos la tabla preservando columnas y FKs, cambiando solo el tipo a DATETIME.
+    """
+    cur = conn.cursor()
+    cur.execute("PRAGMA table_info(analisis);")
+    info = cur.fetchall()
+    if not info:
+        return
+
+    # PRAGMA table_info: (cid, name, type, notnull, dflt_value, pk)
+    col_types = {row[1]: (row[2] or "").upper().strip() for row in info}
+    current = col_types.get("fecha_analisis", "")
+    if current == "DATETIME" or current == "":
+        # Si ya está DATETIME, no hacemos nada.
+        # Si no existe (""), lo maneja ensure_columns (y quedará DATETIME).
+        return
+
+    if current != "TEXT":
+        # Si es otro tipo, no tocamos automáticamente.
+        return
+
+    # Obtener FKs existentes para recrearlas
+    cur.execute("PRAGMA foreign_key_list(analisis);")
+    fk_rows = cur.fetchall()
+    fk_by_id = {}
+    for r in fk_rows:
+        # (id, seq, table, from, to, on_update, on_delete, match)
+        fk_by_id.setdefault(r[0], []).append(r)
+
+    fk_clauses = []
+    for fk_id, rows in fk_by_id.items():
+        rows = sorted(rows, key=lambda x: x[1])
+        ref_table = rows[0][2]
+        from_cols = [x[3] for x in rows]
+        to_cols = [x[4] for x in rows]
+        clause = f"FOREIGN KEY({', '.join(from_cols)}) REFERENCES {ref_table}({', '.join(to_cols)})"
+        on_update = (rows[0][5] or "").upper()
+        on_delete = (rows[0][6] or "").upper()
+        if on_update and on_update != "NO ACTION":
+            clause += f" ON UPDATE {rows[0][5]}"
+        if on_delete and on_delete != "NO ACTION":
+            clause += f" ON DELETE {rows[0][6]}"
+        fk_clauses.append(clause)
+
+    # PK columns (soporta PK compuesta)
+    pk_cols = [row[1] for row in sorted(info, key=lambda r: r[5]) if row[5]]
+
+    col_defs = []
+    for cid, name, ctype, notnull, dflt_value, pk in info:
+        new_type = "DATETIME" if name == "fecha_analisis" else (ctype or "")
+        parts = [name]
+        if new_type:
+            parts.append(new_type)
+        if notnull:
+            parts.append("NOT NULL")
+        if dflt_value is not None:
+            parts.append(f"DEFAULT {dflt_value}")
+        if pk and len(pk_cols) == 1:
+            parts.append("PRIMARY KEY")
+        col_defs.append(" ".join(parts))
+
+    table_constraints = []
+    if len(pk_cols) > 1:
+        table_constraints.append(f"PRIMARY KEY({', '.join(pk_cols)})")
+    table_constraints.extend(fk_clauses)
+
+    cols_csv = ", ".join([row[1] for row in info])
+    create_sql = f"CREATE TABLE analisis__new ({', '.join(col_defs + table_constraints)})"
+
+    try:
+        conn.execute("PRAGMA foreign_keys=OFF;")
+        cur.execute("ALTER TABLE analisis RENAME TO analisis__old;")
+        cur.execute(create_sql)
+        cur.execute(f"INSERT INTO analisis__new ({cols_csv}) SELECT {cols_csv} FROM analisis__old;")
+        cur.execute("DROP TABLE analisis__old;")
+        cur.execute("ALTER TABLE analisis__new RENAME TO analisis;")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        # Best-effort rollback: si quedó old/new, intentamos restaurar.
+        try:
+            cur.execute("DROP TABLE IF EXISTS analisis__new;")
+            cur.execute("ALTER TABLE analisis__old RENAME TO analisis;")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON;")
 
 def get_db():
     """Provee una sesión de base de datos para FastAPI dependency injection"""

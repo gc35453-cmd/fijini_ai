@@ -22,19 +22,21 @@ def test_job_retrain_llama_scripts_generate_y_train(monkeypatch):
 
     llamadas = []
 
-    def fake_run(args, check=False):
-        llamadas.append((tuple(args), check))
-        return SimpleNamespace(returncode=0)
+    def fake_run(args, check=False, capture_output=False, text=False):
+        llamadas.append((tuple(args), check, capture_output, text))
+        return SimpleNamespace(returncode=0, stdout="ok", stderr="")
 
     monkeypatch.setattr(scheduler_service.subprocess, "run", fake_run, raising=False)
 
     scheduler_service._job_retrain()
 
     assert len(llamadas) == 2
-    cmd1, check1 = llamadas[0]
-    cmd2, check2 = llamadas[1]
+    cmd1, check1, cap1, text1 = llamadas[0]
+    cmd2, check2, cap2, text2 = llamadas[1]
 
     # scripts correctos
+    assert cap1 is True and text1 is True
+    assert cap2 is True and text2 is True
     assert cmd1[-1] == "scripts/generate_dataset.py"
     assert cmd2[-1] == "scripts/train_model.py"
 

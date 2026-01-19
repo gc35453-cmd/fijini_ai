@@ -490,6 +490,14 @@ def crear_apuesta(db: Session, datos: ApuestaCreate) -> models.Apuesta:
     - Valida que el partido exista.
     - Inserta en la tabla 'apuestas'.
     """
+    usuario = (
+        db.query(models.Usuario)
+        .filter(models.Usuario.id == datos.usuario_id)
+        .first()
+    )
+    if not usuario:
+        raise ValueError(f"No existe usuario con id={datos.usuario_id}")
+
     partido = (
         db.query(models.Partido)
         .filter(models.Partido.id == datos.partido_id)

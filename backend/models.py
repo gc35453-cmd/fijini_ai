@@ -83,15 +83,15 @@ class Usuario(Base):
 
     apuestas = relationship("Apuesta", back_populates="usuario", lazy="selectin")
 
-class Apuesta(Base):
+class Apuesta(Base):    
     __tablename__ = "apuestas"
 
     id = Column(Integer, primary_key=True, index=True)
-    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
-    partido_id = Column(Integer, ForeignKey("partidos.id"), nullable=True)
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=False)
+    partido_id = Column(Integer, ForeignKey("partidos.id"), nullable=False)
     monto = Column(Float, nullable=False)
     tipo = Column(String, nullable=False)
-    estado = Column(String, default="pendiente", nullable=True)
+    estado = Column(String, default="pendiente", nullable=False)
 
     usuario = relationship("Usuario", back_populates="apuestas", lazy="joined")
     partido = relationship("Partido", lazy="joined")

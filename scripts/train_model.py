@@ -1,6 +1,16 @@
 import os
 import logging
 import pandas as pd
+import sys
+import json
+
+FEATURES_CFG = os.getenv("FEATURES_CONFIG", "ml_model/datasets/features_config.json")
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
+
 from xgboost import XGBClassifier
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, classification_report
@@ -16,12 +26,36 @@ logging.basicConfig(filename=LOG_FILE, level=logging.INFO)
 
 def main():
     df = pd.read_csv(CSV_IN)
-    X = df.drop(columns=["resultado"])
+    with open(FEATURES_CFG, "r", encoding="utf-8") as f:
+        features = json.load(f)["features"]
+    missing = [f for f in features if f not in df.columns]
+    if missing:
+        raise ValueError(f"CSV inválido: faltan columnas features {missing}")
+    
+    extras = [c for c in df.columns if c not in set(features + ["resultado"])]
+    if extras:
+        raise ValueError(f"CSV invalidó: sobran  columnas no esperadas {extras}")
+    
+    X = df[features].copy()
     y = df["resultado"]
 
-    # ✅ Convertir columnas tipo texto a numéricas (por ejemplo, "liga")
-    for col in X.select_dtypes(include=["object"]).columns:
-        X[col] = X[col].astype("category").cat.codes
+    # Normalizar "liga" como ID numérico (consistente con feature_builder)
+    if "liga" in X.columns:
+        liga_num = pd.to_numeric(X["liga"], errors="coerce")
+        if liga_num.isna().any():
+            ejemplos = X.loc[liga_num.isna(), "liga"].astype(str).head(5).tolist()
+            raise ValueError(
+                f'Columna "liga" debe ser numérica (liga_id). Ejemplos no numéricos: {ejemplos}'
+            )
+        X["liga"] = liga_num.astype(int)
+    
+    # No permitir conversiones silenciosas para otras columnas de texto
+    obj_cols = [c for c in X.select_dtypes(include=["object"]).columns if c != "liga"]
+    if obj_cols:
+        raise ValueError(
+            f"Columnas categóricas no soportadas en entrenamiento: {obj_cols}. "
+            "Normalizarlas en el dataset (idealmente a IDs numéricos) antes de entrenar."
+        )
 
     Xtr, Xte, ytr, yte = train_test_split(
         X, y, test_size=0.2, random_state=42, stratify=y

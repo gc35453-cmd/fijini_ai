@@ -20,16 +20,19 @@ import type { OpportunityVM } from "../viewModels";
 interface DetailPanelProps {
   opportunity: OpportunityVM;
   onClose: () => void;
+  onRegisterBet: (opportunity: OpportunityVM) => void;
+  onToggleFavorite?: (opportunity: OpportunityVM) => void;
   isMobile?: boolean;
 }
 
-export const DetailPanel: React.FC<DetailPanelProps> = ({ opportunity, onClose, isMobile = false }) => {
-  const typeColor =
-    opportunity.type === "PRO"
-      ? "text-primary"
-      : opportunity.type === "VALUE"
-      ? "text-accent-amber"
-      : "text-accent-magenta";
+export const DetailPanel: React.FC<DetailPanelProps> = ({
+  opportunity,
+  onClose,
+  onRegisterBet,
+  onToggleFavorite,
+  isMobile = false,
+}) => {
+
 
   return (
     <div
@@ -167,21 +170,24 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({ opportunity, onClose, 
           </div>
         </div>
 
-        <div className="flex gap-2 mt-4">
-          <button
-            type="button"
-            className="flex-1 py-2 rounded-lg bg-primary hover:bg-primary-hover text-black text-xs font-bold transition-colors"
-          >
-            Register Bet
-          </button>
-          <button
-            type="button"
-            className="p-2 rounded-lg bg-[#151a2d] hover:bg-[#36406f] border border-[#262e54] text-text-muted hover:text-white transition-colors"
-            title="Favorite"
-          >
-            <Star size={18} />
-          </button>
-        </div>
+<div className="flex gap-2 mt-4">
+  <button
+    type="button"
+    className="flex-1 py-2 rounded-lg bg-primary hover:bg-primary-hover text-black text-xs font-bold transition-colors"
+    onClick={() => onRegisterBet(opportunity)}
+  >
+    Register Bet
+  </button>
+
+  <button
+    type="button"
+    className="p-2 rounded-lg bg-[#151a2d] hover:bg-[#36406f] border border-[#262e54] text-text-muted hover:text-white transition-colors"
+    title="Favorite"
+    onClick={() => onToggleFavorite?.(opportunity)}
+  >
+    <Star size={18} />
+  </button>
+</div>
 
         <div className="mt-4 text-xs text-text-muted">
           Stake basado en un bankroll configurable. Si el bankroll es 0, se muestra $0.

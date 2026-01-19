@@ -33,25 +33,47 @@ RETRAIN_INTERVAL_DAYS = 7  # Cada cuántos días reentrenar el modelo
 # --------------------------------------------------------------------------
 # Funciones internas
 # --------------------------------------------------------------------------
+def _run_script(script_relpath: str) -> subprocess.CompletedProcess:
+    """
+    Ejecuta un script y valida su resultado.
+    Retorna el CompletedProcess si OK, o lanza RuntimeError si rc != 0.
+    """
+    cmd = [sys.executable, script_relpath]
+    result = subprocess.run(
+        cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    if result.returncode != 0:
+        msg = (result.stderr or result.stdout or "").strip()
+        if not msg:
+            msg = "Sin salida de error/stdout."
+        raise RuntimeError(f"{script_relpath} falló (rc={result.returncode}): {msg}")
+
+    return result
+
+
 def _job_retrain():
     """
     Tarea programada para regenerar el dataset y reentrenar el modelo.
-    Se ejecuta solo si la variable ML_SCHEDULER_ENABLED está activada.
     """
+    log.info("Ejecutando tarea programada de reentrenamiento...")
+
     try:
-        log.info("Ejecutando tarea programada de reentrenamiento...")
+        # 1) Generar dataset (si falla, abortar)
+        _run_script("scripts/generate_dataset.py")
+        log.info("✅ Dataset regenerado correctamente.")
 
-        # Generar nuevo dataset
-        subprocess.run([sys.executable, "scripts/generate_dataset.py"], check=False)
-
-        # Entrenar modelo actualizado
-        subprocess.run([sys.executable, "scripts/train_model.py"], check=False)
+        # 2) Entrenar modelo (si falla, reportar error)
+        _run_script("scripts/train_model.py")
+        log.info("✅ Modelo reentrenado correctamente.")
 
         log.info("✅ Reentrenamiento completado correctamente.")
 
     except Exception as e:
         log.error(f"❌ Error durante el reentrenamiento automático: {e}")
-
 
 # --------------------------------------------------------------------------
 # Scheduler principal

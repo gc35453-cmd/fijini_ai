@@ -6,7 +6,7 @@ import {
   ApuestaRecomendada,
   ApuestaHistorialResponse,
   ApuestasRecomendadasCategorizadas,
-   EstadoApuesta,
+  EstadoApuesta,
 } from "../types";
 
 export interface ApuestasHistorialFilters {
@@ -90,24 +90,30 @@ export const apuestasApi = {
   },
 
   /**
-   * Actualiza parcialmente una apuesta.
-   * Mapea a: PATCH /apuestas/{apuesta_id}
-   *
-   * Normalmente se usa para cambiar 'estado' o 'monto'.
-   */
-  update: async (
-    id: number | string,
-    partial: Partial<
-      Pick<ApuestaResponse, "estado" | "monto" | "tipo">
-    >
-  ): Promise<ApuestaResponse> => {
-    const { data } = await apiClient.patch<ApuestaResponse>(
-      `/apuestas/${id}`,
-      partial
-    );
-    return data;
-  },
-
+ * Actualiza el estado de una apuesta.
+ * Mapea a: PATCH /apuestas/{apuesta_id}
+ */
+updateEstado: async (
+  id: number | string,
+  payload: { estado: EstadoApuesta }
+): Promise<ApuestaResponse> => {
+  const { data } = await apiClient.patch<ApuestaResponse>(
+    `/apuestas/${id}`,
+    payload
+  );
+  return data;
+},
+// Alias por compatibilidad (si aún existen llamadas a `apuestasApi.update(...)`)
+update: async (
+  id: number | string,
+  payload: { estado: EstadoApuesta }
+): Promise<ApuestaResponse> => {
+  const { data } = await apiClient.patch<ApuestaResponse>(
+    `/apuestas/${id}`,
+    payload
+  );
+  return data;
+},
   /**
    * Recomendaciones de apuestas generadas por el motor IA.
    * Mapea a: GET /apuestas/recomendar

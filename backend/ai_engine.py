@@ -261,7 +261,7 @@ def predict_bet(df: pd.DataFrame, live: bool, event_type: str, umbral: float) ->
 
 def run_monte_carlo_simulation(team1_stats: Dict, team2_stats: Dict, api_data: Optional[Dict], n_sims: int = SIMULATIONS_N) -> Dict:
     pred_goals1 = np.random.poisson(team1_stats.get('goles_avg', 1.5), n_sims)
-    pred_goals2 = np.random. poisson(team2_stats.get('goles_avg', 1.2), n_sims)
+    pred_goals2 = np.random.poisson(team2_stats.get('goles_avg', 1.2), n_sims)
     win_prob1 = np.mean(pred_goals1 > pred_goals2)
     draw_prob = np.mean(pred_goals1 == pred_goals2)
     win_prob2 = np.mean(pred_goals1 < pred_goals2)
@@ -309,6 +309,44 @@ def recommend_bet(prob_xgb: float, prob_monte: float, odds: Dict, bankroll: floa
         'ev': kelly['ev'],
         'market': '1X2'
     }
+
+def _normalizar_kelly_api(kelly: Any, recomendacion_default: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Normaliza la estructura de kelly para que siempre sea compatible con KellyInfo:
+    {apuesta_sugerida, amount, ev, recomendacion}.
+    También mapea claves comunes en inglés si aparecen.
+    """
+    if not isinstance(kelly, dict):
+        kelly = {}
+
+    k = dict(kelly)
+
+    # Mapear posibles claves en inglés (por compatibilidad futura)
+    if "recommendation" in k and "recomendacion" not in k:
+        k["recomendacion"] = k.pop("recommendation")
+    if "bet_size" in k and "amount" not in k:
+        k["amount"] = k["bet_size"]
+
+    apuesta = k.get("apuesta_sugerida")
+    amount = k.get("amount")
+
+    # Sincronizar apuesta_sugerida <-> amount si falta una
+    if apuesta is None and amount is not None:
+        apuesta = amount
+    if amount is None and apuesta is not None:
+        amount = apuesta
+
+    out = {
+        "apuesta_sugerida": float(apuesta) if apuesta is not None else None,
+        "amount": float(amount) if amount is not None else None,
+        "ev": k.get("ev", None),
+        "recomendacion": k.get("recomendacion", recomendacion_default),
+    }
+    if out["recomendacion"] is None and recomendacion_default is not None:
+        out["recomendacion"] = recomendacion_default
+
+    return out
+
 # === FUNCIÓN PRINCIPAL PARA USO DESDE LA API ===
 def analizar_partido(equipo_local: str, equipo_visitante: str, live: bool = False) -> dict:
     """
@@ -341,11 +379,15 @@ def analizar_partido(equipo_local: str, equipo_visitante: str, live: bool = Fals
                 "tiros_promedio": 8.1,
                 "form_factor": 0.64
             },
-            "kelly": {
-                "apuesta_sugerida": 50.0,
-                "ev": 0.15,
-                "recomendacion": "Apostar"
-            },
+            "kelly": _normalizar_kelly_api(
+                {
+                    "apuesta_sugerida": 50.0,
+                    "amount": 50.0,
+                    "ev": 0.15,
+                    "recomendacion": "Apostar",
+                }
+            ),
+
             "timestamp": datetime.utcnow().isoformat()
         }
 
@@ -385,9 +427,15 @@ def analizar_partido_real(features_dict: dict, contexto: Optional[Dict[str, Any]
                 }
             )
             resultado_base["confianza"] = max(proba.values())
-            resultado_base.setdefault("kelly", {})
-            resultado_base["kelly"].setdefault("apuesta_sugerida", 0.0)
-            resultado_base["kelly"]["recomendacion"] = _recomendar(proba)
+            kelly_raw = resultado_base.get("kelly")
+            reco_ml = _recomendar(proba)
+
+            if isinstance(kelly_raw, dict):
+                kelly_raw = {**kelly_raw, "recomendacion": reco_ml}
+            else:
+                kelly_raw = {"recomendacion": reco_ml}
+            resultado_base["kelly"] = _normalizar_kelly_api(kelly_raw)
+
     except FileNotFoundError as exc:
         log_verbose(f"Modelo ML no encontrado. Usando modo simulación. Detalle: {exc}", "WARNING")
     except Exception as exc:  # noqa: BLE001

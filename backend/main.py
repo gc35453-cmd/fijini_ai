@@ -19,12 +19,15 @@ from backend.routers import (
 from backend import database
 from sqlalchemy import text
 
-# Routers opcionales (asegurate de crearlos antes de activar)
+# Routers
+# /system debe estar siempre disponible (healthcheck operativo)
+from backend.routers import system
+
+# /ml_admin puede ser opcional según el despliegue
 try:
-    from backend.routers import ml_admin, system
+    from backend.routers import ml_admin
 except ImportError:
     ml_admin = None
-    system = None
 
 # Servicios opcionales (por ejemplo, reentrenamiento automático)
 try:
@@ -80,11 +83,10 @@ app.include_router(apuestas.router)
 app.include_router(partidos_admin.router)
 app.include_router(analisis.router)
 
-# Registrar routers secundarios si existen
+# Registrar routers secundarios
+app.include_router(system.router)
 if ml_admin:
     app.include_router(ml_admin.router)
-if system:
-    app.include_router(system.router)
 
 # Ruta base
 @app.get("/")
