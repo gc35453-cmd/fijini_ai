@@ -17,6 +17,7 @@ from functools import lru_cache
 from backend.database import DATABASE_PATH
 from backend.utils import log_verbose, get_cached_data, set_cached_data  # Ajusta si está en utils.py
 from backend.services.model_service import predict_proba_from_dict
+from backend.services import api_football_service as af
 load_dotenv()
 API_FOOTBALL_KEY = os.getenv("API_FOOTBALL_KEY")
 OPENWEATHERMAP_API_KEY = os.getenv("OPENWEATHERMAP_API_KEY")
@@ -59,90 +60,63 @@ RADAR_METRICS = ["avg_goals_scored", "avg_goals_conceded", "avg_possession", "wi
 SIMULATIONS_N = 5000
 
 # Scraper Reintegrado (funciones de Streamlit adaptadas)
-@lru_cache(maxsize=100)
+
 def get_competitions() -> List[Dict]:
-    cache_key = 'competitions'
-    cached = get_cached_data(cache_key)
-    if cached:
-        return cached
-    for attempt in range(RETRIES_API):
-        try:
-            if API_FOOTBALL_KEY:
-                url = "https://v3.football.api-sports.io/leagues"
-                headers = {'x-apisports-key': API_FOOTBALL_KEY}
-                response = requests.get(url, headers=headers, timeout=10)
-                response.raise_for_status()
-                data = response.json()['response']
-                set_cached_data(cache_key, data)
-                return data
-            else:
-                log_verbose("Usando datos simulados para competiciones (sin clave).", "WARNING")
-                return SIMULATED_COMPETITIONS
-        except requests.RequestException as e:
-            log_verbose(f"Error al obtener competiciones (intento {attempt+1}): {e}", "WARNING")
-            time.sleep(2 ** attempt)
-    return SIMULATED_COMPETITIONS
+    try:
+        if API_FOOTBALL_KEY:
+            # Caching y retries quedan centralizados en api_football_service
+            return af.obtener_competiciones()
+        else:
+            log_verbose("Usando datos simulados para competiciones (sin clave).", "WARNING")
+            return SIMULATED_COMPETITIONS
+    except Exception as e:
+        log_verbose(f"Error al obtener competiciones: {e}", "WARNING")
+        return SIMULATED_COMPETITIONS
 
-@lru_cache(maxsize=100)
 def get_matches(league_id: str, date: str) -> List[Dict]:
-    cache_key = f'matches_{league_id}_{date}'
-    cached = get_cached_data(cache_key, 3600)
-    if cached:
-        return cached
-    for attempt in range(RETRIES_API):
-        try:
-            if API_FOOTBALL_KEY:
-                url = f"https://v3.football.api-sports.io/fixtures?league={league_id}&date={date}"
-                headers = {'x-apisports-key': API_FOOTBALL_KEY}
-                response = requests.get(url, headers=headers, timeout=10)
-                response.raise_for_status()
-                data = response.json()['response']
-                set_cached_data(cache_key, data)
-                return data
-            else:
-                return SIMULATED_MATCHES
-        except Exception as e:
-            log_verbose(f"Error en get_matches (intento {attempt+1}): {e}", "WARNING")
-            time.sleep(2 ** attempt)
-    return SIMULATED_MATCHES
+    try:
+        if API_FOOTBALL_KEY:
+            # Caching y retries quedan centralizados en api_football_service
+            return af.obtener_fixtures_por_liga_y_fecha(league_id=str(league_id), date=date)
+        else:
+            return SIMULATED_MATCHES
+    except Exception as e:
+        log_verbose(f"Error en get_matches: {e}", "WARNING")
+        return SIMULATED_MATCHES
 
-@lru_cache(maxsize=100)
 def get_match_data(match_id: str, team_id: str) -> Dict:
-    cache_key = f'match_data_{match_id}_{team_id}'
-    cached = get_cached_data(cache_key, 3600)
-    if cached:
-        return cached
-    for attempt in range(RETRIES_API):
-        try:
-            if API_FOOTBALL_KEY:
-                url = f"https://v3.football.api-sports.io/teams/statistics?league=128&season=2025&team={team_id}"
-                headers = {'x-apisports-key': API_FOOTBALL_KEY}
-                response = requests.get(url, headers=headers, timeout=10)
-                response.raise_for_status()
-                data = response.json()['response']
-                stats = {
-                    'goles_avg': float(data.get('goals', {}).get('for', {}).get('average', {}).get('total', 0)),
-                    'xg': float(data.get('xg', 0)),
-                    'goals_against_avg': float(data.get('goals', {}).get('against', {}).get('average', {}).get('total', 0)),
-                    'possession': float(data.get('possession', 50)),
-                    'points_last_5': int(data.get('last_5', {}).get('points', 0)),
-                    'shots_on_target': int(data.get('shots', {}).get('on', 0)),
-                    'corners': int(data.get('corners', {}).get('total', 0)),
-                    'fouls': int(data.get('fouls', {}).get('committed', 0)),
-                    'yellow_cards': int(data.get('cards', {}).get('yellow', 0)),
-                    'injuries': data.get('injuries', 'N/A'),
-                    'key_player': {'duels_won': int(data.get('players', {}).get('key', {}).get('duels', {}).get('won', 0))}
-                }
-                if stats['possession'] > 100 or stats['possession'] < 0:
-                    stats['possession'] = 50.0
-                set_cached_data(cache_key, stats)
-                return stats
-            else:
-                return SIMULATED_MATCH_DATA.get(f"{match_id}_{team_id}", {})
-        except Exception as e:
-            log_verbose(f"Error en get_match_data (intento {attempt+1}): {e}", "WARNING")
-            time.sleep(2 ** attempt)
-    return SIMULATED_MATCH_DATA.get(f"{match_id}_{team_id}", {})
+    try:
+        if API_FOOTBALL_KEY:
+            # Defaults actuales para no cambiar comportamiento
+            league_id = "128"
+            season = "2025"
+
+            # Caching y retries quedan centralizados en api_football_service
+            data = af.obtener_team_statistics(team_id=str(team_id), league_id=league_id, season=season)
+
+            stats = {
+                'goles_avg': float(data.get('goals', {}).get('for', {}).get('average', {}).get('total', 0)),
+                'xg': float(data.get('xg', 0)),
+                'goals_against_avg': float(data.get('goals', {}).get('against', {}).get('average', {}).get('total', 0)),
+                'possession': float(data.get('possession', 50)),
+                'points_last_5': int(data.get('last_5', {}).get('points', 0)),
+                'shots_on_target': int(data.get('shots', {}).get('on', 0)),
+                'corners': int(data.get('corners', {}).get('total', 0)),
+                'fouls': int(data.get('fouls', {}).get('committed', 0)),
+                'yellow_cards': int(data.get('cards', {}).get('yellow', 0)),
+                'injuries': data.get('injuries', 'N/A'),
+                'key_player': {'duels_won': int(data.get('players', {}).get('key', {}).get('duels', {}).get('won', 0))}
+            }
+
+            if stats['possession'] > 100 or stats['possession'] < 0:
+                stats['possession'] = 50.0
+
+            return stats
+        else:
+            return SIMULATED_MATCH_DATA.get(f"{match_id}_{team_id}", {})
+    except Exception as e:
+        log_verbose(f"Error en get_match_data: {e}", "WARNING")
+        return SIMULATED_MATCH_DATA.get(f"{match_id}_{team_id}", {})
 
 @lru_cache(maxsize=100)
 def get_odds(match_id: str) -> Dict:

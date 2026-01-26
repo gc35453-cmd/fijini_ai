@@ -16,9 +16,10 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, classification_report
 from joblib import dump
 
-CSV_IN = "ml_model/datasets/historical_data.csv"
-MODEL_OUT = "ml_model/artifacts/modelo_xgboost.joblib"
-LOG_FILE = "ml_model/logs/training_log.txt"
+# === Configuración (vía env vars, consistente con evaluate_model.py) ===
+CSV_IN = os.getenv("DATASET_PATH", "ml_model/datasets/historical_data.csv")
+MODEL_OUT = os.getenv("MODEL_PATH", "ml_model/artifacts/modelo_xgboost.joblib")
+LOG_FILE = os.getenv("TRAIN_LOG_PATH", "ml_model/logs/training_log.txt")
 
 # Crear carpeta de logs si no existe
 os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
@@ -34,7 +35,7 @@ def main():
     
     extras = [c for c in df.columns if c not in set(features + ["resultado"])]
     if extras:
-        raise ValueError(f"CSV invalidó: sobran  columnas no esperadas {extras}")
+        raise ValueError(f"CSV inválido: sobran columnas no esperadas {extras}")
     
     X = df[features].copy()
     y = df["resultado"]

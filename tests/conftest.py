@@ -13,4 +13,4 @@ def pytest_configure():
 
     # Garantizar variables mínimas para que el import no explote
     os.environ.setdefault("SECRET_KEY", "test-secret-key")
-    os.environ.setdefault("ML_ENABLED", "false")
+    os.environ.setdefault("ML_ENABLED", "true")

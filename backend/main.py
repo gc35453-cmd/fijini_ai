@@ -23,11 +23,17 @@ from sqlalchemy import text
 # /system debe estar siempre disponible (healthcheck operativo)
 from backend.routers import system
 
-# /ml_admin puede ser opcional según el despliegue
-try:
-    from backend.routers import ml_admin
-except ImportError:
-    ml_admin = None
+# /ml_admin: comportamiento explícito por entorno
+ML_ENABLED = os.getenv("ML_ENABLED", "false").lower() == "true"
+
+ml_admin = None
+if ML_ENABLED:
+    try:
+        from backend.routers import ml_admin  # type: ignore
+    except ImportError as exc:
+        raise RuntimeError(
+            f"ML_ENABLED=true pero no se pudo importar backend.routers.ml_admin: {exc}"
+        ) from exc
 
 # Servicios opcionales (por ejemplo, reentrenamiento automático)
 try:
@@ -85,7 +91,7 @@ app.include_router(analisis.router)
 
 # Registrar routers secundarios
 app.include_router(system.router)
-if ml_admin:
+if ML_ENABLED:
     app.include_router(ml_admin.router)
 
 # Ruta base

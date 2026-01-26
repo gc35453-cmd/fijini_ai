@@ -23,7 +23,19 @@ else:
 
 if not os.path.exists(DATABASE_PATH):
     print("❌ No se encontró la base de datos.")
-    exit()
+    raise SystemExit(1)
+
+def _backup_db(path: str) -> str:
+    """
+    Backup simple por copia del archivo SQLite antes de migraciones destructivas.
+    """
+    import shutil
+    from datetime import datetime
+
+    ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    backup_path = f"{path}.{ts}.bak"
+    shutil.copy2(path, backup_path)
+    return backup_path
 
 def _migrate_analisis_fecha_analisis_to_datetime(conn: sqlite3.Connection) -> None:
     """
@@ -133,11 +145,17 @@ def _migrate_apuestas_not_null(conn: sqlite3.Connection) -> None:
     notnull = {r[1]: int(r[3]) for r in info}  # r[3] = NOT NULL (0/1)
 
     expected = {"id", "usuario_id", "partido_id", "monto", "tipo", "estado"}
-    if set(cols) != expected:
-        print("❌ Esquema inesperado en 'apuestas'. Abortando para no perder datos.")
-        print("   Columnas encontradas:", cols)
-        print("   Columnas esperadas  :", sorted(expected))
+    missing = sorted(list(expected - set(cols)))
+    extra = sorted(list(set(cols) - expected))
+    if missing:
+        print("❌ Faltan columnas requeridas en 'apuestas'. Abortando por seguridad.")
+        print("   Faltan:", missing)
+        print("   Encontradas:", cols)
         raise SystemExit(1)
+    
+    if extra:
+        print("⚠️ Drift detectado en 'apuestas' (columnas extra). Se preservarán ignorándolas en la migración.")
+        print("   Extra:", extra)
 
     # 3) Si ya está como queremos, no hacer nada
     if (
@@ -198,6 +216,9 @@ def _migrate_apuestas_not_null(conn: sqlite3.Connection) -> None:
         raise
     finally:
         conn.execute("PRAGMA foreign_keys=ON;")
+
+backup_path = _backup_db(DATABASE_PATH)
+print(f"🛡️ Backup creado: {backup_path}")
 
 with sqlite3.connect(DATABASE_PATH) as conn:
     cursor = conn.cursor()

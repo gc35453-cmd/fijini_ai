@@ -9,7 +9,7 @@ from typing import Any, Dict
 import pytest
 
 from backend.services import api_football_service
-
+from unittest.mock import MagicMock
 
 def test_get_sin_api_key_usa_modo_simulado(monkeypatch):
     """
@@ -126,3 +126,64 @@ def test_obtener_lineas_tiempo_partido_devuelve_lista(monkeypatch):
     eventos = api_football_service.obtener_lineas_tiempo_partido(999)
     assert isinstance(eventos, list)
     assert eventos[0]["type"] == "Goal"
+
+def test_obtener_competiciones_simulado(monkeypatch):
+    monkeypatch.setattr(api_football_service, "API_KEY", None, raising=False)
+    out = api_football_service.obtener_competiciones()
+    assert out == []
+
+
+def test_obtener_fixtures_por_liga_y_fecha_simulado(monkeypatch):
+    monkeypatch.setattr(api_football_service, "API_KEY", None, raising=False)
+    out = api_football_service.obtener_fixtures_por_liga_y_fecha("128", "2026-01-01")
+    assert out == []
+
+
+def test_obtener_team_statistics_simulado(monkeypatch):
+    monkeypatch.setattr(api_football_service, "API_KEY", None, raising=False)
+    out = api_football_service.obtener_team_statistics("1", "128", "2025")
+    assert out == {}
+
+def test_obtener_competiciones_llama_get(monkeypatch):
+    monkeypatch.setattr(api_football_service, "API_KEY", "fake-key", raising=False)
+
+    def fake__get(endpoint, params, cache_key=None, ttl=3600):
+        assert endpoint == "leagues"
+        assert params == {}
+        return {"response": [{"league": {"id": 128}}]}
+
+    monkeypatch.setattr(api_football_service, "_get", fake__get, raising=False)
+
+    out = api_football_service.obtener_competiciones()
+    assert out == [{"league": {"id": 128}}]
+
+
+def test_obtener_fixtures_por_liga_y_fecha_llama_get(monkeypatch):
+    monkeypatch.setattr(api_football_service, "API_KEY", "fake-key", raising=False)
+
+    def fake__get(endpoint, params, cache_key=None, ttl=3600):
+        assert endpoint == "fixtures"
+        assert params["league"] == "128"
+        assert params["date"] == "2026-01-01"
+        return {"response": [{"fixture": {"id": 1}}]}
+
+    monkeypatch.setattr(api_football_service, "_get", fake__get, raising=False)
+
+    out = api_football_service.obtener_fixtures_por_liga_y_fecha("128", "2026-01-01")
+    assert out == [{"fixture": {"id": 1}}]
+
+
+def test_obtener_team_statistics_llama_get(monkeypatch):
+    monkeypatch.setattr(api_football_service, "API_KEY", "fake-key", raising=False)
+
+    def fake__get(endpoint, params, cache_key=None, ttl=3600):
+        assert endpoint == "teams/statistics"
+        assert params["league"] == "128"
+        assert params["season"] == "2025"
+        assert params["team"] == "1"
+        return {"response": {"goals": {"for": {"average": {"total": "1.2"}}}}}
+
+    monkeypatch.setattr(api_football_service, "_get", fake__get, raising=False)
+
+    out = api_football_service.obtener_team_statistics("1", "128", "2025")
+    assert out["goals"]["for"]["average"]["total"] == "1.2"

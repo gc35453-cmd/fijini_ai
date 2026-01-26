@@ -43,15 +43,21 @@ def load_model():
 def predict_proba_from_dict(feature_dict: Dict[str, Any]) -> Dict[str, float]:
     model, features = load_model()
 
-    # Asegurar todas las columnas:
-    row = {f: feature_dict.get(f, 0) for f in features}
+    # Asegurar todas las columnas (NO default silencioso para "liga"):
+    row: Dict[str, Any] = {}
+    for f in features:
+        if f == "liga":
+            row[f] = feature_dict.get(f, None)
+        else:
+            row[f] = feature_dict.get(f, 0)
 
-    # Validar/coaccionar "liga" a ID numérico (mismo contrato que train_model.py)
+    # Validar/coaccionar "liga" a ID numérico (contrato: obligatorio para inferencia)
     if "liga" in row:
         v = row["liga"]
         if v is None or v == "":
-            row["liga"] = 0
-        elif isinstance(v, (int, float)):
+            raise ValueError('Falta "liga" (liga_id) para inferencia; es obligatorio.')
+
+        if isinstance(v, (int, float)):
             row["liga"] = int(v)
         elif isinstance(v, str):
             try:

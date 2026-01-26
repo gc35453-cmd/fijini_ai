@@ -14,7 +14,9 @@ def features_from_stats(stats_local: Dict[str, Any], stats_visitante: Dict[str, 
 
     if not stats_local and not stats_visitante:
         raise ValueError("No hay estadísticas suficientes para construir features.")
-
+    liga_id = stats_local.get("liga_id")
+    if liga_id is None:
+        raise ValueError("Falta liga_id en stats_local (contrato: liga_id obligatorio para inferencia).")
     return {
         "goles_local": _value(stats_local, "goles_promedio", "goles", default=0.0),
         "goles_visitante": _value(stats_visitante, "goles_promedio", "goles", default=0.0),
@@ -25,5 +27,5 @@ def features_from_stats(stats_local: Dict[str, Any], stats_visitante: Dict[str, 
         "amarillas_local": _value(stats_local, "amarillas", "tarjetas_amarillas", default=0.0),
         "amarillas_visitante": _value(stats_visitante, "amarillas", "tarjetas_amarillas", default=0.0),
         "es_local": 1.0,
-        "liga": _value(stats_local, "liga_id", default=0.0),
+        "liga": float(liga_id)
     }

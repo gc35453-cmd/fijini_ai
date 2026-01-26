@@ -162,3 +162,29 @@ def test_features_from_stats_mapea_valores_correctamente():
     assert feats["amarillas_visitante"] == pytest.approx(1.0)  # amarillas
     assert feats["es_local"] == pytest.approx(1.0)
     assert feats["liga"] == pytest.approx(128.0)
+
+def test_features_from_stats_falla_si_falta_liga_id():
+    """
+    Contrato I-009:
+    - Inferencia debe exigir liga_id (alineado con training)
+    - Si falta, debe fallar (fail-fast) en vez de usar default 0
+    """
+    stats_local = {
+        "goles_promedio": 2.0,
+        "tiros": 9.0,
+        "posesion": 60.0,
+        "tarjetas_amarillas": 2,
+        # liga_id INTENCIONALMENTE ausente
+    }
+
+    stats_visitante = {
+        "goles": 1.0,
+        "tiros_promedio": 7.0,
+        "posesion": 40.0,
+        "amarillas": 1,
+    }
+
+    with pytest.raises(ValueError) as exc:
+        feature_builder.features_from_stats(stats_local, stats_visitante)
+
+    assert "liga_id" in str(exc.value)

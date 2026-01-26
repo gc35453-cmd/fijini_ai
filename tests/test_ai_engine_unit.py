@@ -11,6 +11,59 @@ if str(BASE_DIR) not in sys.path:
 
 from backend import ai_engine  # backend/ai_engine.py
 
+def test_ai_engine_api_football_usa_wrapper_y_no_requests_directos(monkeypatch):
+    # Forzamos "API_FOOTBALL_KEY habilitada" sin depender del entorno
+    monkeypatch.setattr(ai_engine, "API_FOOTBALL_KEY", "dummy", raising=False)
+
+    # Si alguien reintroduce requests.get hacia API-Football en ai_engine, el test debe fallar
+    def fail_requests_get(url, *args, **kwargs):
+        if "v3.football.api-sports.io" in str(url):
+            raise AssertionError(
+                "ai_engine no debe llamar requests.get a API-Football; debe usar api_football_service (wrapper)"
+            )
+        raise AssertionError("requests.get no debería ser llamado en este test")
+
+    monkeypatch.setattr(ai_engine.requests, "get", fail_requests_get, raising=False)
+
+    # Mock del wrapper: devolvemos data controlada
+    monkeypatch.setattr(ai_engine.af, "obtener_competiciones", lambda: [{"league": {"id": 128}}], raising=False)
+    monkeypatch.setattr(
+        ai_engine.af,
+        "obtener_fixtures_por_liga_y_fecha",
+        lambda league_id, date: [{"fixture": {"id": 1}}],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        ai_engine.af,
+        "obtener_team_statistics",
+        lambda team_id, league_id, season: {
+            "goals": {
+                "for": {"average": {"total": "1.5"}},
+                "against": {"average": {"total": "1.2"}},
+            },
+            "xg": 1.1,
+            "possession": 55,
+            "last_5": {"points": 7},
+            "shots": {"on": 4},
+            "corners": {"total": 5},
+            "fouls": {"committed": 10},
+            "cards": {"yellow": 2},
+            "injuries": "N/A",
+            "players": {"key": {"duels": {"won": 6}}},
+        },
+        raising=False,
+    )
+
+    comps = ai_engine.get_competitions()
+    assert comps[0]["league"]["id"] == 128
+
+    matches = ai_engine.get_matches("128", "2026-01-01")
+    assert matches[0]["fixture"]["id"] == 1
+
+    stats = ai_engine.get_match_data("1", "1")
+    assert stats["goles_avg"] == 1.5
+    assert stats["goals_against_avg"] == 1.2
+    assert stats["possession"] == 55
 
 def test_analizar_partido_real_sin_ml_usa_fallback_simulado(monkeypatch):
     """
