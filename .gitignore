@@ -80,4 +80,3 @@ pytest_cache/
 # ============================
 fijini.log
 node_modules/
-dist/
