@@ -1,14 +1,215 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import apiClient from "../../lib/apiClient";
+import type {
+  AnalisisDetalle,
+  AnalisisHistorialResponse,
+  ApuestaHistorialResponse,
+  ApuestaRecomendada,
+  ApuestasRecomendadasCategorizadas,
+  PartidoResponse,
+} from "../../types";
+
+const previewData = (data: unknown) => {
+  if (typeof data === "string") {
+    return data.length > 1200 ? `${data.slice(0, 1200)}...` : data;
+  }
+  return JSON.stringify(data, null, 2);
+};
+
+type DebugStatus = "idle" | "loading" | "success" | "error";
+
+type DebugItem = {
+  key: string;
+  label: string;
+  request: string;
+  status: DebugStatus;
+  data?: unknown;
+  error?: string;
+};
+
+const createItems = (): Record<string, DebugItem> => {
+  const entries: DebugItem[] = [
+    { key: "health", label: "Health", request: "GET /health", status: "idle" },
+    { key: "systemInfo", label: "System Info", request: "GET /system/info", status: "idle" },
+    { key: "systemHealth", label: "System Health", request: "GET /system/health", status: "idle" },
+    { key: "systemTables", label: "System Tables", request: "GET /system/db/tables", status: "idle" },
+    { key: "mlStatus", label: "ML Status", request: "GET /ml/status", status: "idle" },
+    { key: "mlMetrics", label: "ML Metrics", request: "GET /ml/metrics", status: "idle" },
+    { key: "analisisResumen", label: "Analisis Resumen", request: "GET /analisis/stats/resumen", status: "idle" },
+    { key: "analisisHistorial", label: "Analisis Historial", request: "GET /analisis/historial", status: "idle" },
+    { key: "analisisDetalle", label: "Analisis Detalle", request: "GET /analisis/{analisis_id}", status: "idle" },
+    { key: "analisisExportar", label: "Analisis Exportar", request: "GET /analisis/exportar", status: "idle" },
+    { key: "apuestasRecomendar", label: "Apuestas Recomendar", request: "GET /apuestas/recomendar", status: "idle" },
+    { key: "apuestasRecomendarCat", label: "Apuestas Recomendar Categorizadas", request: "GET /apuestas/recomendar/categorizadas", status: "idle" },
+    { key: "apuestasHistorial", label: "Apuestas Historial", request: "GET /apuestas/historial", status: "idle" },
+    { key: "apuestaDetalle", label: "Apuesta Detalle", request: "GET /apuestas/{apuesta_id}", status: "idle" },
+    { key: "partidosList", label: "Partidos", request: "GET /partidos-admin/partidos", status: "idle" },
+    { key: "partidoDetalle", label: "Partido Detalle", request: "GET /partidos-admin/partidos/{id}", status: "idle" },
+  ];
+  return Object.fromEntries(entries.map((entry) => [entry.key, entry]));
+};
 
 export const DebugPage: React.FC = () => {
+  const [items, setItems] = useState<Record<string, DebugItem>>(createItems);
+
+  const updateItem = (key: string, patch: Partial<DebugItem>) => {
+    setItems((prev) => ({
+      ...prev,
+      [key]: { ...prev[key], ...patch },
+    }));
+  };
+
+  const run = async <T,>(key: string, fn: () => Promise<T>) => {
+    updateItem(key, { status: "loading", error: undefined });
+    try {
+      const data = await fn();
+      updateItem(key, { status: "success", data });
+      return data;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Error desconocido";
+      updateItem(key, { status: "error", error: message });
+      return null;
+    }
+  };
+
+  const fetchAll = async () => {
+    await run("health", async () => (await apiClient.get("/health")).data);
+    await run("systemInfo", async () => (await apiClient.get("/system/info")).data);
+    await run("systemHealth", async () => (await apiClient.get("/system/health")).data);
+    await run("systemTables", async () => (await apiClient.get("/system/db/tables")).data);
+    await run("mlStatus", async () => (await apiClient.get("/ml/status")).data);
+    await run("mlMetrics", async () => (await apiClient.get("/ml/metrics")).data);
+    await run("analisisResumen", async () => (await apiClient.get("/analisis/stats/resumen")).data);
+
+    const analisisHistorial = await run<AnalisisHistorialResponse>(
+      "analisisHistorial",
+      async () => (
+        await apiClient.get<AnalisisHistorialResponse>("/analisis/historial", {
+          params: {
+            page: 1,
+            page_size: 5,
+          },
+        })
+      ).data
+    );
+
+    if (analisisHistorial?.analisis?.length) {
+      const firstId = analisisHistorial.analisis[0]?.id;
+      if (firstId !== undefined) {
+        await run<AnalisisDetalle>("analisisDetalle", async () => (
+          await apiClient.get<AnalisisDetalle>(`/analisis/${firstId}`)
+        ).data);
+      }
+    }
+
+    await run("analisisExportar", async () => (
+      await apiClient.get("/analisis/exportar", {
+        params: { formato: "json" },
+        responseType: "text",
+      })
+    ).data);
+
+    await run<ApuestaRecomendada[]>("apuestasRecomendar", async () => (
+      await apiClient.get<ApuestaRecomendada[]>("/apuestas/recomendar", {
+        params: { cantidad: 2, min_probabilidad: 0.5 },
+      })
+    ).data);
+
+    await run<ApuestasRecomendadasCategorizadas>(
+      "apuestasRecomendarCat",
+      async () => (
+        await apiClient.get<ApuestasRecomendadasCategorizadas>(
+          "/apuestas/recomendar/categorizadas",
+          {
+            params: { cantidad: 10, min_probabilidad: 0.4 },
+          }
+        )
+      ).data
+    );
+
+    const apuestasHistorial = await run<ApuestaHistorialResponse>(
+      "apuestasHistorial",
+      async () => (
+        await apiClient.get<ApuestaHistorialResponse>("/apuestas/historial", {
+          params: {
+            page: 1,
+            page_size: 5,
+          },
+        })
+      ).data
+    );
+
+    if (apuestasHistorial?.apuestas?.length) {
+      const firstId = apuestasHistorial.apuestas[0]?.id;
+      if (firstId !== undefined) {
+        await run("apuestaDetalle", async () => (
+          await apiClient.get(`/apuestas/${firstId}`)
+        ).data);
+      }
+    }
+
+    const partidos = await run<PartidoResponse[]>("partidosList", async () => (
+      await apiClient.get<PartidoResponse[]>("/partidos-admin/partidos")
+    ).data);
+
+    if (partidos?.length) {
+      const firstId = partidos[0]?.id;
+      if (firstId !== undefined) {
+        await run("partidoDetalle", async () => (
+          await apiClient.get(`/partidos-admin/partidos/${firstId}`)
+        ).data);
+      }
+    }
+  };
+
+  useEffect(() => {
+    void fetchAll();
+  }, []);
+
   return (
     <div className="min-h-screen bg-slate-100 p-6">
-      <div className="mx-auto max-w-3xl rounded-xl bg-white p-6 shadow">
-        <h1 className="text-2xl font-semibold text-slate-900">Debug API</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          Esta pantalla se completa en el siguiente paso con llamadas reales a
-          la API.
-        </p>
+      <div className="mx-auto max-w-4xl space-y-4">
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-semibold text-slate-900">Debug API</h1>
+          <button
+            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+            onClick={() => void fetchAll()}
+          >
+            Recargar
+          </button>
+        </div>
+
+        {Object.values(items).map((item) => (
+          <div key={item.key} className="rounded-lg bg-white p-4 shadow">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">{item.label}</p>
+                <p className="text-xs text-slate-500">{item.request}</p>
+              </div>
+              <span
+                className={`rounded-full px-2 py-1 text-xs font-medium ${
+                  item.status === "success"
+                    ? "bg-emerald-100 text-emerald-700"
+                    : item.status === "error"
+                      ? "bg-red-100 text-red-700"
+                      : item.status === "loading"
+                        ? "bg-slate-100 text-slate-600"
+                        : "bg-slate-50 text-slate-400"
+                }`}
+              >
+                {item.status}
+              </span>
+            </div>
+            {item.error && (
+              <p className="mt-2 text-sm text-red-600">{item.error}</p>
+            )}
+            {item.data !== undefined && (
+              <pre className="mt-3 overflow-auto rounded-md bg-slate-900 p-3 text-xs text-slate-100">
+                {previewData(item.data)}
+              </pre>
+            )}
+          </div>
+        ))}
       </div>
     </div>
   );
