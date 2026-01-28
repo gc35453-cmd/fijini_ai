@@ -146,6 +146,10 @@ export const ApuestasRecomendarPage: React.FC = () => {
     return opportunities.find((x) => x.id === selectedId) ?? null;
   }, [opportunities, selectedId]);
 
+  const handleRegisterBet = (opportunity: OpportunityVM) => {
+    console.info("Register bet", opportunity);
+  };
+
   const total = opportunities.length;
   const proCount = opportunities.filter((o) => o.type === "PRO").length;
   const valueCount = opportunities.filter((o) => o.type === "VALUE").length;
@@ -349,7 +353,11 @@ export const ApuestasRecomendarPage: React.FC = () => {
       {/* Detail Panel (desktop) */}
       <aside className="hidden xl:block w-[420px] 2xl:w-[480px]">
         {selected ? (
-          <DetailPanel opportunity={selected} onClose={() => setSelectedId(null)} />
+          <DetailPanel
+            opportunity={selected}
+            onClose={() => setSelectedId(null)}
+            onRegisterBet={handleRegisterBet}
+          />
         ) : (
           <div className="h-full border-l border-[#1e2538] flex items-center justify-center text-text-muted">
             Selecciona una oportunidad
@@ -361,7 +369,12 @@ export const ApuestasRecomendarPage: React.FC = () => {
       {selected && (
         <div className="xl:hidden fixed inset-0 z-40 bg-black/60 p-4 flex items-end">
           <div className="w-full max-w-2xl mx-auto">
-            <DetailPanel opportunity={selected} onClose={() => setSelectedId(null)} isMobile />
+            <DetailPanel
+              opportunity={selected}
+              onClose={() => setSelectedId(null)}
+              onRegisterBet={handleRegisterBet}
+              isMobile
+            />
           </div>
         </div>
       )}

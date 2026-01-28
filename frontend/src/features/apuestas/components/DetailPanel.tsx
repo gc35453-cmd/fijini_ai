@@ -32,7 +32,12 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   onToggleFavorite,
   isMobile = false,
 }) => {
-
+  const typeColor =
+    opportunity.type === "PRO"
+      ? "text-emerald-400"
+      : opportunity.type === "VALUE"
+        ? "text-sky-400"
+        : "text-amber-400";
 
   return (
     <div
