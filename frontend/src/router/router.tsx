@@ -14,6 +14,8 @@ import { SettingsPage } from "../features/settings/SettingsPage";
 import { MlAdminPage } from "../features/mlAdmin/MlAdminPage";
 import { SystemInfoPage } from "../features/system/SystemInfoPage";
 import { useAuth } from "../hooks/useAuth";
+import { MePage } from "../features/me/MePage";
+import { DebugPage } from "../features/debug/DebugPage";
 
 const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -26,6 +28,22 @@ export const router = createBrowserRouter([
   {
     path: "/login",
     element: <LoginPage />,
+  },
+  {
+    path: "/me",
+    element: (
+      <ProtectedRoute>
+        <MePage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: "/debug",
+    element: (
+      <ProtectedRoute>
+        <DebugPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: "/registro",
