@@ -1,5 +1,5 @@
 // src/api/apuestas.ts
-import apiClient from "../config/api";
+import apiClient from "../lib/apiClient";
 import {
   ApuestaCreate,
   ApuestaResponse,

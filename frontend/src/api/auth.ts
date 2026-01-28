@@ -1,5 +1,5 @@
 // src/api/auth.ts
-import apiClient, { ENDPOINTS } from "../config/api";
+import apiClient from "../lib/apiClient";
 import { TokenResponse, Usuario } from "../types";
 
 export const authApi = {
@@ -10,7 +10,7 @@ export const authApi = {
     params.append("password", password);
 
     const { data } = await apiClient.post<TokenResponse>(
-      ENDPOINTS.AUTH.LOGIN,
+      "/usuarios/login",
       params,
       {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -20,7 +20,7 @@ export const authApi = {
   },
 
   register: async (email: string, password: string) => {
-    const { data } = await apiClient.post(ENDPOINTS.AUTH.REGISTER, {
+    const { data } = await apiClient.post("/usuarios/registro", {
       email,
       password,
     });
@@ -28,7 +28,7 @@ export const authApi = {
   },
 
   me: async (): Promise<Usuario> => {
-    const { data } = await apiClient.get<Usuario>(ENDPOINTS.AUTH.ME);
+    const { data } = await apiClient.get<Usuario>("/usuarios/me");
     return data;
   },
 };

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
-import apiClient from "../../config/api";
+import apiClient from "../../lib/apiClient";
 import type { ApuestasRecomendadasCategorizadas } from "../../types";
 import { DetailPanel } from "./components/DetailPanel";
 import { OpportunityItem } from "./components/OpportunityItem";

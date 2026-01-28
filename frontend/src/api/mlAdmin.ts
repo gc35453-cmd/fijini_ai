@@ -1,5 +1,5 @@
 // src/api/mlAdmin.ts
-import apiClient from "../config/api";
+import apiClient from "../lib/apiClient";
 import { MlStatusResponse } from "../types";
 
 export interface MlMetricsResponse {

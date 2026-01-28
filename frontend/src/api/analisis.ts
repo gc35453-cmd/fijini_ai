@@ -1,5 +1,5 @@
 // src/api/analisis.ts
-import apiClient from "../config/api";
+import apiClient from "../lib/apiClient";
 import {
   AnalisisHistorialResponse,
   AnalisisDetalle,

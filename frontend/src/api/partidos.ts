@@ -1,5 +1,5 @@
 // src/api/partidos.ts
-import apiClient from "../config/api";
+import apiClient from "../lib/apiClient";
 import {
   PartidoResponse,
   PartidoCreate,

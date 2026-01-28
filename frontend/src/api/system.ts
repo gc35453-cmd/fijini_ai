@@ -1,5 +1,5 @@
 // src/api/system.ts
-import apiClient from "../config/api";
+import apiClient from "../lib/apiClient";
 import {
   SystemInfoResponse,
   SystemHealthResponse,
