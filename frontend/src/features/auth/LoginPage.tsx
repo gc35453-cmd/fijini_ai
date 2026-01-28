@@ -3,7 +3,6 @@ import React, { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import { Button } from "../../components/ui/Button";
-import { authApi } from "../../api/auth";
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState("");
@@ -20,10 +19,7 @@ export const LoginPage: React.FC = () => {
 
     try {
       // authApi.login devuelve TokenResponse con access_token
-      const tokenData = await authApi.login(email, password);
-
-      // Guardamos SOLO el access_token
-      login(tokenData.access_token);
+      await login({ username: email, password });
 
       navigate("/");
     } catch (err) {

@@ -1,13 +1,10 @@
-import React from 'react';
-import { RouterProvider } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
-import { router } from './router/router';
+import React from "react";
+import { RouterProvider } from "react-router-dom";
+import { router } from "./router/router";
 
 function App() {
   return (
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>
+    <RouterProvider router={router} />
   );
 }
 
