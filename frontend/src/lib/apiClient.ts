@@ -40,14 +40,38 @@ export const apiClient: AxiosInstance = axios.create({
   },
 });
 
+// Endpoints públicos: no deben llevar Authorization aunque haya token.
+const NO_AUTH_PATHS = new Set<string>([
+  "/usuarios/login",
+  "/usuarios/registro",
+]);
+
+const shouldAttachAuth = (url?: string): boolean => {
+  if (!url) return true;
+  const path = (url.startsWith("/") ? url : `/${url}`).split("?")[0];
+  return !NO_AUTH_PATHS.has(path);
+};
+
 apiClient.interceptors.request.use((config) => {
+  // Si es endpoint público, asegurar que NO se envíe Authorization.
+  if (!shouldAttachAuth(config.url)) {
+    config.headers = config.headers ?? {};
+    if ((config.headers as any).Authorization) {
+      delete (config.headers as any).Authorization;
+    }
+    return config;
+  }
+
   const token = authHandlers.getToken();
   if (token) {
     config.headers = config.headers ?? {};
-    config.headers.Authorization = `Bearer ${token}`;
+    if (!(config.headers as any).Authorization) {
+      (config.headers as any).Authorization = `Bearer ${token}`;
+    }
   }
   return config;
 });
+
 
 apiClient.interceptors.response.use(
   (response) => response,
