@@ -80,3 +80,6 @@ pytest_cache/
 # ============================
 fijini.log
 node_modules/
+
+# local virtualenv
+.venv/
