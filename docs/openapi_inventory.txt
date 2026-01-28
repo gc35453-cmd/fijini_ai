@@ -1,0 +1,276 @@
+OpenAPI Inventory
+=
+
+Title: Fijini.ai API
+Version: 2.0.0
+OpenAPI: 3.1.0
+Paths: 27
+Operations: 30
+
+GET /
+  summary: Root
+  operationId: root__get
+  responses:
+    - 200: Successful Response
+
+DELETE /analisis/bulk
+  summary: Eliminar Analisis Masivo
+  operationId: eliminar_analisis_masivo_analisis_bulk_delete
+  tags: Analisis
+  responses:
+    - 200: Successful Response
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /analisis/exportar
+  summary: Exportar Analisis
+  operationId: exportar_analisis_analisis_exportar_get
+  tags: Analisis
+  parameters:
+    - formato in:query required:False schema:string
+    - equipo in:query required:False
+    - fecha_desde in:query required:False
+    - fecha_hasta in:query required:False
+  responses:
+    - 200: Exportación CSV o JSON
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /analisis/historial
+  summary: Obtener Historial
+  operationId: obtener_historial_analisis_historial_get
+  tags: Analisis
+  parameters:
+    - equipo in:query required:False
+    - fecha_desde in:query required:False
+    - fecha_hasta in:query required:False
+    - page in:query required:False schema:integer
+    - page_size in:query required:False schema:integer
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/AnalisisHistorialResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /analisis/stats/resumen
+  summary: Estadisticas Globales
+  operationId: estadisticas_globales_analisis_stats_resumen_get
+  tags: Analisis
+  responses:
+    - 200: Successful Response
+
+DELETE /analisis/{analisis_id}
+  summary: Eliminar Analisis
+  operationId: eliminar_analisis_analisis__analisis_id__delete
+  tags: Analisis
+  parameters:
+    - analisis_id in:path required:True schema:integer
+  responses:
+    - 204: Successful Response
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /analisis/{analisis_id}
+  summary: Obtener Analisis Detalle
+  operationId: obtener_analisis_detalle_analisis__analisis_id__get
+  tags: Analisis
+  parameters:
+    - analisis_id in:path required:True schema:integer
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/AnalisisDetalle)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+POST /apuestas
+  summary: Crear una apuesta
+  operationId: crear_apuesta_endpoint_apuestas_post
+  tags: Apuestas
+  requestBody: application/json: #/components/schemas/ApuestaCreate
+  responses:
+    - 201: Successful Response (application/json: #/components/schemas/ApuestaResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /apuestas/historial
+  summary: Historial de apuestas
+  operationId: historial_apuestas_endpoint_apuestas_historial_get
+  tags: Apuestas
+  parameters:
+    - page in:query required:False schema:integer
+    - page_size in:query required:False schema:integer
+    - usuario_id in:query required:False
+    - estado in:query required:False
+    - fecha_desde in:query required:False
+    - fecha_hasta in:query required:False
+    - partido_id in:query required:False
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/ApuestaHistorialResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /apuestas/recomendar
+  summary: Recomendación de apuestas
+  operationId: recomendar_apuestas_apuestas_recomendar_get
+  tags: Apuestas
+  parameters:
+    - cantidad in:query required:False schema:integer
+    - min_probabilidad in:query required:False schema:number
+  responses:
+    - 200: Lista de apuestas recomendadas. (application/json: array[#/components/schemas/ApuestaRecomendada])
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /apuestas/recomendar/categorizadas
+  summary: Recomendación de apuestas categorizadas
+  operationId: recomendar_apuestas_categorizadas_apuestas_recomendar_categorizadas_get
+  tags: Apuestas
+  parameters:
+    - cantidad in:query required:False schema:integer
+    - min_probabilidad in:query required:False schema:number
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/ApuestasRecomendadasCategorizadas)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /apuestas/{apuesta_id}
+  summary: Obtener detalle de una apuesta
+  operationId: obtener_apuesta_endpoint_apuestas__apuesta_id__get
+  tags: Apuestas
+  parameters:
+    - apuesta_id in:path required:True schema:integer
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/ApuestaResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+PATCH /apuestas/{apuesta_id}
+  summary: Actualizar estado de una apuesta
+  operationId: actualizar_estado_apuesta_endpoint_apuestas__apuesta_id__patch
+  tags: Apuestas
+  parameters:
+    - apuesta_id in:path required:True schema:integer
+  requestBody: application/json: #/components/schemas/ApuestaUpdateEstado
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/ApuestaResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /health
+  summary: Health Check
+  operationId: health_check_health_get
+  tags: System
+  responses:
+    - 200: Successful Response
+
+POST /ml/generate-dataset
+  summary: Generate Dataset
+  operationId: generate_dataset_ml_generate_dataset_post
+  tags: ML Admin
+  responses:
+    - 200: Successful Response
+
+GET /ml/metrics
+  summary: Get Metrics
+  operationId: get_metrics_ml_metrics_get
+  tags: ML Admin
+  responses:
+    - 200: Successful Response
+
+POST /ml/predict
+  summary: Ml Predict
+  operationId: ml_predict_ml_predict_post
+  tags: ML Admin
+  responses:
+    - 200: Successful Response
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+POST /ml/reload
+  summary: Reload Model
+  operationId: reload_model_ml_reload_post
+  tags: ML Admin
+  responses:
+    - 200: Successful Response
+
+GET /ml/status
+  summary: Ml Status
+  operationId: ml_status_ml_status_get
+  tags: ML Admin
+  responses:
+    - 200: Successful Response
+
+POST /ml/train
+  summary: Train Model Endpoint
+  operationId: train_model_endpoint_ml_train_post
+  tags: ML Admin
+  responses:
+    - 200: Successful Response
+
+GET /partidos-admin/partidos
+  summary: Listar Partidos
+  operationId: listar_partidos_partidos_admin_partidos_get
+  tags: Partidos (admin)
+  responses:
+    - 200: Successful Response (application/json: array[#/components/schemas/PartidoResponse])
+
+POST /partidos-admin/partidos
+  summary: Crear Partido
+  operationId: crear_partido_partidos_admin_partidos_post
+  tags: Partidos (admin)
+  requestBody: application/json: #/components/schemas/PartidoCreate
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/PartidoResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /partidos-admin/partidos/{id}
+  summary: Obtener Partido
+  operationId: obtener_partido_partidos_admin_partidos__id__get
+  tags: Partidos (admin)
+  parameters:
+    - id in:path required:True schema:integer
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/PartidoResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+POST /partidos/analizar
+  summary: Analizar Partido Endpoint
+  operationId: analizar_partido_endpoint_partidos_analizar_post
+  tags: Partidos
+  requestBody: application/json: #/components/schemas/PartidoAnalisisRequest
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/PartidoAnalisisResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /system/db/tables
+  summary: List Tables
+  operationId: list_tables_system_db_tables_get
+  tags: System
+  responses:
+    - 200: Successful Response
+
+GET /system/health
+  summary: Health Check
+  operationId: health_check_system_health_get
+  tags: System
+  responses:
+    - 200: Successful Response
+
+GET /system/info
+  summary: System Info
+  operationId: system_info_system_info_get
+  tags: System
+  responses:
+    - 200: Successful Response
+
+POST /usuarios/login
+  summary: Login
+  operationId: login_usuarios_login_post
+  tags: Usuarios
+  requestBody: application/x-www-form-urlencoded: #/components/schemas/Body_login_usuarios_login_post
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/TokenResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
+
+GET /usuarios/me
+  summary: Leer Usuario Actual
+  operationId: leer_usuario_actual_usuarios_me_get
+  tags: Usuarios, Usuarios
+  security: [{"OAuth2PasswordBearer": []}]
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/UsuarioOut)
+
+POST /usuarios/registro
+  summary: Registrar Usuario
+  operationId: registrar_usuario_usuarios_registro_post
+  tags: Usuarios
+  requestBody: application/json: #/components/schemas/UsuarioCreate
+  responses:
+    - 200: Successful Response (application/json: #/components/schemas/UsuarioResponse)
+    - 422: Validation Error (application/json: #/components/schemas/HTTPValidationError)
