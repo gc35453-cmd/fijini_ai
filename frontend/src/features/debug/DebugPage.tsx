@@ -29,12 +29,14 @@ type DebugItem = {
 
 const createItems = (): Record<string, DebugItem> => {
   const entries: DebugItem[] = [
+    { key: "root", label: "Root", request: "GET /", status: "idle" },
     { key: "health", label: "Health", request: "GET /health", status: "idle" },
     { key: "systemInfo", label: "System Info", request: "GET /system/info", status: "idle" },
     { key: "systemHealth", label: "System Health", request: "GET /system/health", status: "idle" },
     { key: "systemTables", label: "System Tables", request: "GET /system/db/tables", status: "idle" },
     { key: "mlStatus", label: "ML Status", request: "GET /ml/status", status: "idle" },
     { key: "mlMetrics", label: "ML Metrics", request: "GET /ml/metrics", status: "idle" },
+    { key: "mlPredict", label: "ML Predict", request: "POST /ml/predict", status: "idle" },
     { key: "analisisResumen", label: "Analisis Resumen", request: "GET /analisis/stats/resumen", status: "idle" },
     { key: "analisisHistorial", label: "Analisis Historial", request: "GET /analisis/historial", status: "idle" },
     { key: "analisisDetalle", label: "Analisis Detalle", request: "GET /analisis/{analisis_id}", status: "idle" },
@@ -51,6 +53,7 @@ const createItems = (): Record<string, DebugItem> => {
 
 export const DebugPage: React.FC = () => {
   const [items, setItems] = useState<Record<string, DebugItem>>(createItems);
+  const [mlPredictJson, setMlPredictJson] = useState<string>("{}");
 
   const updateItem = (key: string, patch: Partial<DebugItem>) => {
     setItems((prev) => ({
@@ -72,7 +75,25 @@ export const DebugPage: React.FC = () => {
     }
   };
 
+
+  const runMlPredict = async () => {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(mlPredictJson);
+    } catch {
+      updateItem("mlPredict", {
+        status: "error",
+        error: "JSON inválido. Debe ser un objeto JSON válido para Features.",
+        data: undefined,
+      });
+      return;
+    }
+
+    await run("mlPredict", async () => (await apiClient.post("/ml/predict", payload)).data);
+  };
+
   const fetchAll = async () => {
+    await run("root", async () => (await apiClient.get("/")).data);
     await run("health", async () => (await apiClient.get("/health")).data);
     await run("systemInfo", async () => (await apiClient.get("/system/info")).data);
     await run("systemHealth", async () => (await apiClient.get("/system/health")).data);
@@ -200,6 +221,34 @@ export const DebugPage: React.FC = () => {
                 {item.status}
               </span>
             </div>
+
+            {item.key === "mlPredict" && (
+              <div className="mt-3 space-y-2">
+                <label className="block text-xs font-medium text-slate-700">
+                  Body (application/json)
+                </label>
+                <textarea
+                  className="w-full rounded-md border border-slate-200 bg-white p-2 font-mono text-xs text-slate-900"
+                  rows={6}
+                  value={mlPredictJson}
+                  onChange={(e) => setMlPredictJson(e.target.value)}
+                  placeholder='{"feature_a": 1, "feature_b": 0}'
+                />
+                <div className="flex items-center justify-end">
+                  <button
+                    className="rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white disabled:opacity-60"
+                    onClick={() => void runMlPredict()}
+                    disabled={item.status === "loading"}
+                  >
+                    Predict
+                  </button>
+                </div>
+                <p className="text-xs text-slate-500">
+                  Si responde 422, es validación del backend (schema Features).
+                </p>
+              </div>
+            )}
+
             {item.error && (
               <p className="mt-2 text-sm text-red-600">{item.error}</p>
             )}
