@@ -14,8 +14,8 @@ Este documento lista los endpoints consumidos por el frontend y dónde se usan.
 
 ## ML
 - GET `/ml/status` — `frontend/src/api/mlAdmin.ts`, `frontend/src/features/debug/DebugPage.tsx`
-- GET `/ml/metrics`
-- POST `/ml/predict` — `frontend/src/features/debug/DebugPage.tsx` — `frontend/src/api/mlAdmin.ts`, `frontend/src/features/debug/DebugPage.tsx`
+- GET `/ml/metrics` — `frontend/src/api/mlAdmin.ts`, `frontend/src/features/debug/DebugPage.tsx`
+- POST `/ml/predict` — `frontend/src/features/debug/DebugPage.tsx`
 - POST `/ml/generate-dataset` — `frontend/src/api/mlAdmin.ts`
 - POST `/ml/train` — `frontend/src/api/mlAdmin.ts`
 - POST `/ml/reload` — `frontend/src/api/mlAdmin.ts`
@@ -43,4 +43,5 @@ Este documento lista los endpoints consumidos por el frontend y dónde se usan.
 - POST `/partidos/analizar` — `frontend/src/api/partidos.ts`
 
 ## Misc
+- GET `/` — `frontend/src/features/debug/DebugPage.tsx`
 - GET `/health` — `frontend/src/features/debug/DebugPage.tsx`
