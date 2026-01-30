@@ -53,7 +53,24 @@ const createItems = (): Record<string, DebugItem> => {
 
 export const DebugPage: React.FC = () => {
   const [items, setItems] = useState<Record<string, DebugItem>>(createItems);
-  const [mlPredictJson, setMlPredictJson] = useState<string>("{}");
+  const [mlPredictJson, setMlPredictJson] = useState<string>(
+  JSON.stringify(
+    {
+      goles_local: 1,
+      goles_visitante: 0,
+      tiros_local: 3,
+      tiros_visitante: 2,
+      posesion_local: 55,
+      posesion_visitante: 45,
+      amarillas_local: 1,
+      amarillas_visitante: 2,
+      es_local: 1,
+      liga: 1,
+    },
+    null,
+    2
+  )
+);
 
   const updateItem = (key: string, patch: Partial<DebugItem>) => {
     setItems((prev) => ({
@@ -232,7 +249,7 @@ export const DebugPage: React.FC = () => {
                   rows={6}
                   value={mlPredictJson}
                   onChange={(e) => setMlPredictJson(e.target.value)}
-                  placeholder='{"feature_a": 1, "feature_b": 0}'
+                  placeholder='{"goles_local":1,"goles_visitante":0,"tiros_local":3,"tiros_visitante":2,"posesion_local":55,"posesion_visitante":45,"amarillas_local":1,"amarillas_visitante":2,"es_local":1,"liga":1}'
                 />
                 <div className="flex items-center justify-end">
                   <button
