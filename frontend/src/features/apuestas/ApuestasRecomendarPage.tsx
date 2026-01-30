@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import apiClient from "../../lib/apiClient";
+import { apuestasApi } from "../../api/apuestas";
+import { useAuth } from "../../hooks/useAuth";
 import type { ApuestasRecomendadasCategorizadas } from "../../types";
 import { DetailPanel } from "./components/DetailPanel";
 import { OpportunityItem } from "./components/OpportunityItem";
@@ -25,6 +27,7 @@ function sumCounts(x: ApuestasRecomendadasCategorizadas | null) {
 }
 
 export const ApuestasRecomendarPage: React.FC = () => {
+  const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -146,8 +149,48 @@ export const ApuestasRecomendarPage: React.FC = () => {
     return opportunities.find((x) => x.id === selectedId) ?? null;
   }, [opportunities, selectedId]);
 
-  const handleRegisterBet = (opportunity: OpportunityVM) => {
-    console.info("Register bet", opportunity);
+  const handleRegisterBet = async (opportunity: OpportunityVM) => {
+    const usuarioId = user?.id;
+    if (!usuarioId) {
+      alert("No se pudo identificar el usuario. Iniciá sesión nuevamente.");
+      return;
+    }
+
+    const partidoId = Number(opportunity.raw.id);
+    if (!Number.isFinite(partidoId)) {
+      alert("No se pudo determinar el partido para registrar la apuesta.");
+      return;
+    }
+
+    const tipo =
+      opportunity.raw.mercado ||
+      opportunity.raw.pick ||
+      "manual";
+
+    let monto = Number(opportunity.stakeAmount);
+    if (!Number.isFinite(monto) || monto <= 0) {
+      const rawMonto = window.prompt("Monto de la apuesta (número)");
+      if (rawMonto === null) return;
+      monto = Number(rawMonto);
+    }
+
+    if (!Number.isFinite(monto) || monto <= 0) {
+      alert("Monto inválido. Ingresá un número mayor a 0.");
+      return;
+    }
+
+    try {
+      await apuestasApi.create({
+        partido_id: partidoId,
+        tipo,
+        monto,
+        usuario_id: usuarioId,
+      });
+      alert("Apuesta registrada.");
+    } catch (e) {
+      console.error(e);
+      alert("No se pudo registrar la apuesta.");
+    }
   };
 
   const total = opportunities.length;
