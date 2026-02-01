@@ -16,12 +16,27 @@ import { SystemInfoPage } from "../features/system/SystemInfoPage";
 import { useAuth } from "../hooks/useAuth";
 import { MePage } from "../features/me/MePage";
 import { DebugPage } from "../features/debug/DebugPage";
+import { useSettings } from "../hooks/useSettings";
 
 const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
   const { isAuthenticated, isLoading } = useAuth();
   if (isLoading) return <div className="h-screen flex items-center justify-center">Cargando...</div>;
   if (!isAuthenticated) return <Navigate to="/login" />;
   return children;
+};
+
+const HomeRedirect: React.FC = () => {
+  const [settings] = useSettings();
+
+  if (settings.homePage === "partidos") {
+    return <Navigate to="/partidos" replace />;
+  }
+
+  if (settings.homePage === "apuestas") {
+    return <Navigate to="/apuestas" replace />;
+  }
+
+  return <DashboardPage />;
 };
 
 export const router = createBrowserRouter([
@@ -57,7 +72,7 @@ export const router = createBrowserRouter([
       </ProtectedRoute>
     ),
     children: [
-      { index: true, element: <DashboardPage /> },
+      { index: true, element: <HomeRedirect /> },
       
       // Partidos
       { path: "partidos", element: <PartidosListPage /> },
