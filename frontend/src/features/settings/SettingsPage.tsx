@@ -1,32 +1,5 @@
 import React from "react";
-import { useLocalStorageState } from "../../hooks/useLocalStorage";
-
-type SettingsTabId = "general" | "system" | "ml";
-type OddsFormat = "decimal" | "fractional" | "american";
-type HomePage = "dashboard" | "partidos" | "apuestas";
-type Timezone = "America/Argentina/San_Juan" | "UTC" | "America/New_York";
-
-interface SettingsState {
-  darkMode: boolean;
-  compactMode: boolean;
-  oddsFormat: OddsFormat;
-  homePage: HomePage;
-  timezone: Timezone;
-  confirmBeforeRegisterBet: boolean;
-  activeTab: SettingsTabId;
-}
-
-const SETTINGS_KEY = "fijini.settings.v1";
-
-const DEFAULT_SETTINGS: SettingsState = {
-  darkMode: true,
-  compactMode: false,
-  oddsFormat: "decimal",
-  homePage: "dashboard",
-  timezone: "America/Argentina/San_Juan",
-  confirmBeforeRegisterBet: true,
-  activeTab: "general",
-};
+import { useSettings, type SettingsState, type SettingsTabId } from "../../hooks/useSettings";
 
 interface SettingsTabsProps {
   activeTab: SettingsTabId;
@@ -635,10 +608,7 @@ const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
 /* -------------------- PÁGINA PRINCIPAL -------------------- */
 
 export const SettingsPage: React.FC = () => {
-  const [settings, setSettings] = useLocalStorageState<SettingsState>(
-    SETTINGS_KEY,
-    DEFAULT_SETTINGS,
-  );
+  const [settings, setSettings] = useSettings();
 
   const updateSettings = (next: Partial<SettingsState>) => {
     setSettings((prev) => ({ ...prev, ...next }));
