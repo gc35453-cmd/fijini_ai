@@ -3,6 +3,7 @@ import { Search, SlidersHorizontal } from "lucide-react";
 import apiClient from "../../lib/apiClient";
 import { apuestasApi } from "../../api/apuestas";
 import { useAuth } from "../../hooks/useAuth";
+import { useLocalStorageState } from "../../hooks/useLocalStorage";
 import type { ApuestasRecomendadasCategorizadas } from "../../types";
 import { DetailPanel } from "./components/DetailPanel";
 import { OpportunityItem } from "./components/OpportunityItem";
@@ -20,6 +21,7 @@ type SortKey = "ev_desc" | "prob_desc" | "odds_asc";
 type SonadoraItem = ApuestasRecomendadasCategorizadas["sonadoras"][number];
 
 const BANKROLL_KEY = "fijini.bankroll";
+const FAVORITES_KEY = "fijini.favorites.v1";
 
 function sumCounts(x: ApuestasRecomendadasCategorizadas | null) {
   if (!x) return 0;
@@ -51,6 +53,17 @@ export const ApuestasRecomendarPage: React.FC = () => {
   useEffect(() => {
     localStorage.setItem(BANKROLL_KEY, String(bankroll ?? 0));
   }, [bankroll]);
+
+  const [favorites, setFavorites] = useLocalStorageState<string[]>(FAVORITES_KEY, []);
+
+  const isFavorite = (id: string) => favorites.includes(id);
+
+  const toggleFavorite = (opportunity: OpportunityVM) => {
+    const id = String(opportunity.id);
+    setFavorites((prev) =>
+      prev.includes(id) ? prev.filter((fav) => fav !== id) : [...prev, id],
+    );
+  };
 
   const fetchRecs = async () => {
     try {
@@ -381,6 +394,8 @@ export const ApuestasRecomendarPage: React.FC = () => {
                 opportunity={op}
                 isSelected={op.id === selectedId}
                 onSelect={() => setSelectedId(op.id)}
+                isFavorite={isFavorite(op.id)}
+                onToggleFavorite={toggleFavorite}
               />
             ))}
 
@@ -400,6 +415,8 @@ export const ApuestasRecomendarPage: React.FC = () => {
             opportunity={selected}
             onClose={() => setSelectedId(null)}
             onRegisterBet={handleRegisterBet}
+            isFavorite={isFavorite(selected.id)}
+            onToggleFavorite={toggleFavorite}
           />
         ) : (
           <div className="h-full border-l border-[#1e2538] flex items-center justify-center text-text-muted">
@@ -416,6 +433,8 @@ export const ApuestasRecomendarPage: React.FC = () => {
               opportunity={selected}
               onClose={() => setSelectedId(null)}
               onRegisterBet={handleRegisterBet}
+              isFavorite={isFavorite(selected.id)}
+              onToggleFavorite={toggleFavorite}
               isMobile
             />
           </div>
