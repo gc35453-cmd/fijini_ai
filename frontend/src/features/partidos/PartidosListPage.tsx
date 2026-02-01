@@ -102,6 +102,7 @@ export const PartidosListPage: React.FC = () => {
 
   const onPrevDay = () => setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
   const onNextDay = () => setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
+  const onToday = () => setDay(new Date());
 
   return (
     <div className="flex h-full overflow-hidden">
@@ -112,6 +113,7 @@ export const PartidosListPage: React.FC = () => {
           day={day}
           onPrevDay={onPrevDay}
           onNextDay={onNextDay}
+          onToday={onToday}
           status={status}
           onStatusChange={setStatus}
           search={search}

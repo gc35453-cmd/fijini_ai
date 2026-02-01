@@ -9,6 +9,7 @@ interface FilterBarProps {
   day: Date;
   onPrevDay: () => void;
   onNextDay: () => void;
+  onToday: () => void;
 
   status: StatusFilter;
   onStatusChange: (s: StatusFilter) => void;
@@ -30,6 +31,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   day,
   onPrevDay,
   onNextDay,
+  onToday,
   status,
   onStatusChange,
   search,
@@ -46,6 +48,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <div className="flex items-center bg-panel-highlight rounded-full p-1 pr-3 border border-[#262e54]">
             <button
               type="button"
+              onClick={onToday}
               className="flex h-10 items-center justify-center px-4 rounded-full bg-primary hover:bg-primary-hover text-black text-xs font-bold transition-colors"
             >
               Hoy
