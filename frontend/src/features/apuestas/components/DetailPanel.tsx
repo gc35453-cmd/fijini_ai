@@ -22,6 +22,7 @@ interface DetailPanelProps {
   onClose: () => void;
   onRegisterBet: (opportunity: OpportunityVM) => void;
   onToggleFavorite?: (opportunity: OpportunityVM) => void;
+  isFavorite?: boolean;
   isMobile?: boolean;
 }
 
@@ -30,6 +31,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   onClose,
   onRegisterBet,
   onToggleFavorite,
+  isFavorite = false,
   isMobile = false,
 }) => {
   const typeColor =
@@ -186,11 +188,13 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
 
   <button
     type="button"
-    className="p-2 rounded-lg bg-[#151a2d] hover:bg-[#36406f] border border-[#262e54] text-text-muted hover:text-white transition-colors"
+    className={`p-2 rounded-lg bg-[#151a2d] hover:bg-[#36406f] border border-[#262e54] transition-colors ${
+      isFavorite ? "text-primary" : "text-text-muted hover:text-white"
+    }`}
     title="Favorite"
     onClick={() => onToggleFavorite?.(opportunity)}
   >
-    <Star size={18} />
+    <Star size={18} fill={isFavorite ? "currentColor" : "none"} />
   </button>
 </div>
 

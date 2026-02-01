@@ -6,6 +6,8 @@ interface OpportunityItemProps {
   opportunity: OpportunityVM;
   isSelected: boolean;
   onSelect: () => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: (opportunity: OpportunityVM) => void;
 }
 
 function typeBadgeClass(type: OpportunityVM["type"]) {
@@ -69,6 +71,8 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
   opportunity,
   isSelected,
   onSelect,
+  isFavorite = false,
+  onToggleFavorite,
 }) => {
   const badge = typeBadgeClass(opportunity.type);
   const dot = typeDotClass(opportunity.type);
@@ -203,13 +207,16 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
           <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
             <button
               type="button"
-              className="p-2 rounded-lg bg-[#070a13] text-text-muted hover:text-white transition-colors"
+              className={`p-2 rounded-lg bg-[#070a13] transition-colors ${
+                isFavorite ? "text-primary" : "text-text-muted hover:text-white"
+              }`}
               title="Star"
               onClick={(e) => {
                 e.stopPropagation();
+                onToggleFavorite?.(opportunity);
               }}
             >
-              <Star size={18} />
+              <Star size={18} fill={isFavorite ? "currentColor" : "none"} />
             </button>
             <button
               type="button"
