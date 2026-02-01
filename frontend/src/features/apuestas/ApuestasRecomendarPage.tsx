@@ -4,6 +4,7 @@ import apiClient from "../../lib/apiClient";
 import { apuestasApi } from "../../api/apuestas";
 import { useAuth } from "../../hooks/useAuth";
 import { useLocalStorageState } from "../../hooks/useLocalStorage";
+import { useSettings } from "../../hooks/useSettings";
 import type { ApuestasRecomendadasCategorizadas } from "../../types";
 import { DetailPanel } from "./components/DetailPanel";
 import { OpportunityItem } from "./components/OpportunityItem";
@@ -32,6 +33,7 @@ export const ApuestasRecomendarPage: React.FC = () => {
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [settings] = useSettings();
 
   const [payload, setPayload] = useState<ApuestasRecomendadasCategorizadas | null>(null);
 
@@ -193,6 +195,16 @@ export const ApuestasRecomendarPage: React.FC = () => {
     }
 
     try {
+      if (settings.confirmBeforeRegisterBet) {
+        const message =
+          `Confirmar registro de apuesta?\\n\\n` +
+          `Partido: ${opportunity.homeTeam.name} vs ${opportunity.awayTeam.name}\\n` +
+          `Pick: ${opportunity.pick}\\n` +
+          `Odds: ${opportunity.odds.toFixed(2)}\\n` +
+          `Monto: ${monto}`;
+        const confirmed = window.confirm(message);
+        if (!confirmed) return;
+      }
       await apuestasApi.create({
         partido_id: partidoId,
         tipo,
