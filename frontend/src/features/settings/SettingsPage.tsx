@@ -1,6 +1,32 @@
-import React, { useState } from "react";
+import React from "react";
+import { useLocalStorageState } from "../../hooks/useLocalStorage";
 
 type SettingsTabId = "general" | "system" | "ml";
+type OddsFormat = "decimal" | "fractional" | "american";
+type HomePage = "dashboard" | "partidos" | "apuestas";
+type Timezone = "America/Argentina/San_Juan" | "UTC" | "America/New_York";
+
+interface SettingsState {
+  darkMode: boolean;
+  compactMode: boolean;
+  oddsFormat: OddsFormat;
+  homePage: HomePage;
+  timezone: Timezone;
+  confirmBeforeRegisterBet: boolean;
+  activeTab: SettingsTabId;
+}
+
+const SETTINGS_KEY = "fijini.settings.v1";
+
+const DEFAULT_SETTINGS: SettingsState = {
+  darkMode: true,
+  compactMode: false,
+  oddsFormat: "decimal",
+  homePage: "dashboard",
+  timezone: "America/Argentina/San_Juan",
+  confirmBeforeRegisterBet: true,
+  activeTab: "general",
+};
 
 interface SettingsTabsProps {
   activeTab: SettingsTabId;
@@ -62,7 +88,15 @@ const SettingsTabs: React.FC<SettingsTabsProps> = ({ activeTab, onChange }) => {
 
 /* -------------------- SECCIÓN: GENERAL -------------------- */
 
-const SettingsGeneralSection: React.FC = () => {
+interface SettingsGeneralSectionProps {
+  settings: SettingsState;
+  onUpdate: (next: Partial<SettingsState>) => void;
+}
+
+const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
+  settings,
+  onUpdate,
+}) => {
   return (
     <section className="pt-8">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -96,9 +130,20 @@ const SettingsGeneralSection: React.FC = () => {
               </div>
               <button
                 type="button"
-                className="relative inline-flex h-6 w-11 items-center rounded-full bg-primary/30 border border-primary/60"
+                onClick={() => onUpdate({ darkMode: !settings.darkMode })}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full border ${
+                  settings.darkMode
+                    ? "bg-primary/30 border-primary/60"
+                    : "bg-[#1c2242] border-white/10"
+                }`}
               >
-                <span className="inline-block h-5 w-5 rounded-full bg-primary translate-x-5 shadow-[0_0_8px_rgba(40,182,132,0.8)] transition-transform" />
+                <span
+                  className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                    settings.darkMode
+                      ? "bg-primary translate-x-5 shadow-[0_0_8px_rgba(40,182,132,0.8)]"
+                      : "bg-white translate-x-1"
+                  }`}
+                />
               </button>
             </div>
 
@@ -112,9 +157,20 @@ const SettingsGeneralSection: React.FC = () => {
               </div>
               <button
                 type="button"
-                className="relative inline-flex h-6 w-11 items-center rounded-full bg-[#1c2242] border border-white/10"
+                onClick={() => onUpdate({ compactMode: !settings.compactMode })}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full border ${
+                  settings.compactMode
+                    ? "bg-primary/30 border-primary/60"
+                    : "bg-[#1c2242] border-white/10"
+                }`}
               >
-                <span className="inline-block h-5 w-5 rounded-full bg-white translate-x-1 transition-transform" />
+                <span
+                  className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                    settings.compactMode
+                      ? "bg-primary translate-x-5 shadow-[0_0_8px_rgba(40,182,132,0.8)]"
+                      : "bg-white translate-x-1"
+                  }`}
+                />
               </button>
             </div>
 
@@ -124,10 +180,18 @@ const SettingsGeneralSection: React.FC = () => {
                 Formato de cuotas
               </label>
               <div className="relative">
-                <select className="w-full bg-[#1c2242] border border-white/10 text-white text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none">
-                  <option>Decimal (1.85)</option>
-                  <option>Fraccional (17/20)</option>
-                  <option>Americano (-120)</option>
+                <select
+                  value={settings.oddsFormat}
+                  onChange={(e) =>
+                    onUpdate({
+                      oddsFormat: e.target.value as SettingsState["oddsFormat"],
+                    })
+                  }
+                  className="w-full bg-[#1c2242] border border-white/10 text-white text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none"
+                >
+                  <option value="decimal">Decimal (1.85)</option>
+                  <option value="fractional">Fraccional (17/20)</option>
+                  <option value="american">Americano (-120)</option>
                 </select>
                 <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary text-base pointer-events-none">
                   expand_more
@@ -158,10 +222,18 @@ const SettingsGeneralSection: React.FC = () => {
                 Página inicial
               </label>
               <div className="relative">
-                <select className="w-full bg-[#1c2242] border border-white/10 text-white text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none">
-                  <option>Dashboard</option>
-                  <option>Lista de Partidos</option>
-                  <option>Apuestas recomendadas</option>
+                <select
+                  value={settings.homePage}
+                  onChange={(e) =>
+                    onUpdate({
+                      homePage: e.target.value as SettingsState["homePage"],
+                    })
+                  }
+                  className="w-full bg-[#1c2242] border border-white/10 text-white text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none"
+                >
+                  <option value="dashboard">Dashboard</option>
+                  <option value="partidos">Lista de Partidos</option>
+                  <option value="apuestas">Apuestas recomendadas</option>
                 </select>
                 <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary text-base pointer-events-none">
                   expand_more
@@ -175,10 +247,22 @@ const SettingsGeneralSection: React.FC = () => {
                 Zona horaria
               </label>
               <div className="relative">
-                <select className="w-full bg-[#1c2242] border border-white/10 text-white text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none">
-                  <option>(GMT-03:00) Argentina</option>
-                  <option>(GMT-05:00) Eastern Time</option>
-                  <option>(GMT+00:00) UTC</option>
+                <select
+                  value={settings.timezone}
+                  onChange={(e) =>
+                    onUpdate({
+                      timezone: e.target.value as SettingsState["timezone"],
+                    })
+                  }
+                  className="w-full bg-[#1c2242] border border-white/10 text-white text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none"
+                >
+                  <option value="America/Argentina/San_Juan">
+                    (GMT-03:00) Argentina
+                  </option>
+                  <option value="America/New_York">
+                    (GMT-05:00) Eastern Time
+                  </option>
+                  <option value="UTC">(GMT+00:00) UTC</option>
                 </select>
                 <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary text-base pointer-events-none">
                   expand_more
@@ -199,9 +283,24 @@ const SettingsGeneralSection: React.FC = () => {
               </div>
               <button
                 type="button"
-                className="relative inline-flex h-6 w-11 items-center rounded-full bg-primary/30 border border-primary/60"
+                onClick={() =>
+                  onUpdate({
+                    confirmBeforeRegisterBet: !settings.confirmBeforeRegisterBet,
+                  })
+                }
+                className={`relative inline-flex h-6 w-11 items-center rounded-full border ${
+                  settings.confirmBeforeRegisterBet
+                    ? "bg-primary/30 border-primary/60"
+                    : "bg-[#1c2242] border-white/10"
+                }`}
               >
-                <span className="inline-block h-5 w-5 rounded-full bg-primary translate-x-5 shadow-[0_0_8px_rgba(40,182,132,0.8)] transition-transform" />
+                <span
+                  className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                    settings.confirmBeforeRegisterBet
+                      ? "bg-primary translate-x-5 shadow-[0_0_8px_rgba(40,182,132,0.8)]"
+                      : "bg-white translate-x-1"
+                  }`}
+                />
               </button>
             </div>
           </div>
@@ -213,7 +312,13 @@ const SettingsGeneralSection: React.FC = () => {
 
 /* -------------------- SECCIÓN: SYSTEM -------------------- */
 
-const SettingsSystemSection: React.FC = () => {
+interface SettingsActionProps {
+  onNotImplemented: () => void;
+}
+
+const SettingsSystemSection: React.FC<SettingsActionProps> = ({
+  onNotImplemented,
+}) => {
   return (
     <section className="pt-8">
       <h2 className="text-xl font-bold text-white mb-6 border-l-4 border-primary pl-3">
@@ -282,7 +387,11 @@ const SettingsSystemSection: React.FC = () => {
                 disabled
                 value="••••••••••••••••aB49"
               />
-              <button className="text-primary hover:text-white text-xs font-bold uppercase px-2 transition-colors">
+              <button
+                type="button"
+                onClick={onNotImplemented}
+                className="text-primary hover:text-white text-xs font-bold uppercase px-2 transition-colors"
+              >
                 Update
               </button>
             </div>
@@ -381,6 +490,7 @@ const SettingsSystemSection: React.FC = () => {
           <button
             type="button"
             className="mt-5 inline-flex items-center justify-center gap-2 text-xs font-semibold text-text-secondary hover:text-white px-3 py-2 rounded-full border border-white/10 hover:border-primary/60 transition-colors"
+            onClick={onNotImplemented}
           >
             <span className="material-symbols-outlined text-sm">
               auto_delete
@@ -395,7 +505,9 @@ const SettingsSystemSection: React.FC = () => {
 
 /* -------------------- SECCIÓN: ML ADMIN -------------------- */
 
-const SettingsMlAdminSection: React.FC = () => {
+const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
+  onNotImplemented,
+}) => {
   return (
     <section className="pt-8 pb-10">
       <h2 className="text-xl font-bold text-white mb-6 border-l-4 border-primary pl-3 flex items-center justify-between">
@@ -493,13 +605,21 @@ const SettingsMlAdminSection: React.FC = () => {
             </div>
           </div>
           <div className="mt-4 space-y-2">
-            <button className="w-full inline-flex items-center justify-center gap-2 text-sm bg-primary hover:bg-primary-hover text-[#070a13] font-semibold rounded-full py-2 transition-colors">
+            <button
+              type="button"
+              onClick={onNotImplemented}
+              className="w-full inline-flex items-center justify-center gap-2 text-sm bg-primary hover:bg-primary-hover text-[#070a13] font-semibold rounded-full py-2 transition-colors"
+            >
               <span className="material-symbols-outlined text-base">
                 auto_fix_high
               </span>
               Retrain modelo
             </button>
-            <button className="w-full inline-flex items-center justify-center gap-2 text-xs text-text-secondary hover:text-white hover:bg-white/5 rounded-full py-2 transition-colors">
+            <button
+              type="button"
+              onClick={onNotImplemented}
+              className="w-full inline-flex items-center justify-center gap-2 text-xs text-text-secondary hover:text-white hover:bg-white/5 rounded-full py-2 transition-colors"
+            >
               <span className="material-symbols-outlined text_base">
                 file_download
               </span>
@@ -515,7 +635,18 @@ const SettingsMlAdminSection: React.FC = () => {
 /* -------------------- PÁGINA PRINCIPAL -------------------- */
 
 export const SettingsPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<SettingsTabId>("general");
+  const [settings, setSettings] = useLocalStorageState<SettingsState>(
+    SETTINGS_KEY,
+    DEFAULT_SETTINGS,
+  );
+
+  const updateSettings = (next: Partial<SettingsState>) => {
+    setSettings((prev) => ({ ...prev, ...next }));
+  };
+
+  const handleNotImplemented = () => {
+    alert("No implementado: requiere contrato backend/OpenAPI");
+  };
 
   return (
     <div className="min-h-full bg-background-dark text-white">
@@ -558,13 +689,25 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {/* Tabs */}
-            <SettingsTabs activeTab={activeTab} onChange={setActiveTab} />
+            <SettingsTabs
+              activeTab={settings.activeTab}
+              onChange={(tab) => updateSettings({ activeTab: tab })}
+            />
           </section>
 
           {/* Contenido según tab activa */}
-          {activeTab === "general" && <SettingsGeneralSection />}
-          {activeTab === "system" && <SettingsSystemSection />}
-          {activeTab === "ml" && <SettingsMlAdminSection />}
+          {settings.activeTab === "general" && (
+            <SettingsGeneralSection
+              settings={settings}
+              onUpdate={updateSettings}
+            />
+          )}
+          {settings.activeTab === "system" && (
+            <SettingsSystemSection onNotImplemented={handleNotImplemented} />
+          )}
+          {settings.activeTab === "ml" && (
+            <SettingsMlAdminSection onNotImplemented={handleNotImplemented} />
+          )}
         </div>
       </div>
     </div>
