@@ -16,6 +16,8 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import type { OpportunityVM } from "../viewModels";
+import { useSettings } from "../../../hooks/useSettings";
+import { formatOdds } from "../../../lib/formatOdds";
 
 interface DetailPanelProps {
   opportunity: OpportunityVM;
@@ -34,6 +36,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   isFavorite = false,
   isMobile = false,
 }) => {
+  const [settings] = useSettings();
   const typeColor =
     opportunity.type === "PRO"
       ? "text-emerald-400"
@@ -83,7 +86,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
           <div className="text-right">
             <span className="text-xs text-text-muted uppercase">Odds</span>
             <p className="text-2xl font-mono font-bold text-white mt-1">
-              {opportunity.odds.toFixed(2)}
+              {formatOdds(opportunity.odds, settings.oddsFormat)}
             </p>
             <p className={`text-sm font-bold ${typeColor}`}>AI Edge</p>
           </div>
@@ -149,8 +152,12 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
           </ResponsiveContainer>
         </div>
         <div className="flex justify-between text-xs text-text-muted mt-2">
-          <span>Open: {opportunity.openingOdds.toFixed(2)}</span>
-          <span>Current: {opportunity.odds.toFixed(2)}</span>
+          <span>
+            Open: {formatOdds(opportunity.openingOdds, settings.oddsFormat)}
+          </span>
+          <span>
+            Current: {formatOdds(opportunity.odds, settings.oddsFormat)}
+          </span>
         </div>
       </div>
 

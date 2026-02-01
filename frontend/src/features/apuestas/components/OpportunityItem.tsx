@@ -1,6 +1,8 @@
 import React from "react";
 import { Star, ArrowUpRight, Copy } from "lucide-react";
 import type { OpportunityVM } from "../viewModels";
+import { useSettings } from "../../../hooks/useSettings";
+import { formatOdds } from "../../../lib/formatOdds";
 
 interface OpportunityItemProps {
   opportunity: OpportunityVM;
@@ -74,6 +76,7 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
   isFavorite = false,
   onToggleFavorite,
 }) => {
+  const [settings] = useSettings();
   const badge = typeBadgeClass(opportunity.type);
   const dot = typeDotClass(opportunity.type);
   const typeText = typeTextClass(opportunity.type);
@@ -176,7 +179,10 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
                 {opportunity.pick}
               </span>
               <span className="text-xs text-text-muted">
-                Odds: <span className="text-white font-mono">{opportunity.odds.toFixed(2)}</span>
+                Odds:{" "}
+                <span className="text-white font-mono">
+                  {formatOdds(opportunity.odds, settings.oddsFormat)}
+                </span>
               </span>
             </div>
           </div>
