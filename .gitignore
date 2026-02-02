@@ -88,8 +88,7 @@ node_modules/
 frontend/dist/
 
 # ML artifacts/logs (generated)
-ml_model/artifacts/
-ml_model/logs/
+ml_model/artifacts/*
+ml_model/logs/*
 !ml_model/artifacts/.gitkeep
 !ml_model/logs/.gitkeep
-EOF
