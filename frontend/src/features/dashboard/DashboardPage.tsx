@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { analisisApi } from "../../api/analisis";
 import { apuestasApi } from "../../api/apuestas";
 import { systemApi } from "../../api/system";
+import { useLocalStorageState } from "../../hooks/useLocalStorage";
 import type {
   ApuestasRecomendadasCategorizadas,
   ApuestaRecomendada,
@@ -23,6 +24,7 @@ import { DashboardPerformanceChart } from "./components/DashboardPerformanceChar
 import { DashboardRecentResults } from "./components/DashboardRecentResults";
 
 const BANKROLL_KEY = "fijini.bankroll";
+const FAVORITES_KEY = "fijini.favorites.v1";
 
 const safeNumber = (value: unknown, fallback = 0) => {
   const n = typeof value === "number" ? value : Number(value);
@@ -114,6 +116,16 @@ export const DashboardPage: React.FC = () => {
   useEffect(() => {
     localStorage.setItem(BANKROLL_KEY, String(bankroll));
   }, [bankroll]);
+
+  const [favorites, setFavorites] = useLocalStorageState<string[]>(FAVORITES_KEY, []);
+
+  const favoriteIds = useMemo(() => new Set(favorites), [favorites]);
+
+  const handleToggleFavorite = (id: string) => {
+    setFavorites((prev) =>
+      prev.includes(id) ? prev.filter((fav) => fav !== id) : [...prev, id],
+    );
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -325,6 +337,8 @@ export const DashboardPage: React.FC = () => {
         <DashboardOpportunitiesTable
           opportunities={opportunities}
           onViewAll={() => navigate("/apuestas")}
+          onAdd={handleToggleFavorite}
+          favoriteIds={favoriteIds}
         />
 
         <div className="flex flex-col gap-6">

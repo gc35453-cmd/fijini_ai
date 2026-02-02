@@ -6,6 +6,7 @@ interface Props {
   opportunities: DashboardOpportunity[];
   onViewAll?: () => void;
   onAdd?: (id: string) => void;
+  favoriteIds?: Set<string>;
 }
 
 const oddsClass = (color: DashboardOpportunity["color"]) => {
@@ -14,7 +15,12 @@ const oddsClass = (color: DashboardOpportunity["color"]) => {
   return "text-accent-red";
 };
 
-export const DashboardOpportunitiesTable: React.FC<Props> = ({ opportunities, onViewAll, onAdd }) => {
+export const DashboardOpportunitiesTable: React.FC<Props> = ({
+  opportunities,
+  onViewAll,
+  onAdd,
+  favoriteIds,
+}) => {
   return (
     <div className="lg:col-span-2 rounded-2xl bg-card-dark border border-white/5 overflow-hidden flex flex-col">
       <div className="p-6 border-b border-white/5 flex items-center justify-between">
@@ -42,11 +48,16 @@ export const DashboardOpportunitiesTable: React.FC<Props> = ({ opportunities, on
           {opportunities.length === 0 ? (
             <div className="px-6 py-6 text-sm text-text-secondary">No hay oportunidades para mostrar.</div>
           ) : (
-            opportunities.map((opp) => (
-              <div
-                key={opp.id}
-                className="grid grid-cols-12 gap-2 px-6 py-5 hover:bg-white/5 transition-colors group items-center"
-              >
+            opportunities.map((opp) => {
+              const isFavorite = favoriteIds?.has(opp.id) ?? false;
+              const icon = isFavorite ? "done" : "add";
+              const title = isFavorite ? "Marcado" : "Agregar / marcar";
+
+              return (
+                <div
+                  key={opp.id}
+                  className="grid grid-cols-12 gap-2 px-6 py-5 hover:bg-white/5 transition-colors group items-center"
+                >
                 <div className="col-span-3">
                   <div className="flex flex-col">
                     <span className="font-bold text-white text-base">
@@ -84,14 +95,21 @@ export const DashboardOpportunitiesTable: React.FC<Props> = ({ opportunities, on
                   <button
                     type="button"
                     onClick={() => onAdd?.(opp.id)}
-                    className={`h-8 w-8 rounded-full bg-white/10 ${opp.color === "primary" ? "text-primary" : "text-white"} flex items-center justify-center hover:bg-primary hover:text-background-dark transition-all`}
-                    title="Agregar / marcar"
+                    className={[
+                      "h-8 w-8 rounded-full bg-white/10 flex items-center justify-center transition-all",
+                      isFavorite
+                        ? "text-primary bg-primary/20 hover:bg-primary hover:text-background-dark"
+                        : `${opp.color === "primary" ? "text-primary" : "text-white"} hover:bg-primary hover:text-background-dark`,
+                    ].join(" ")}
+                    title={title}
+                    aria-pressed={isFavorite}
                   >
-                    <span className="material-symbols-outlined text-[18px]">add</span>
+                    <span className="material-symbols-outlined text-[18px]">{icon}</span>
                   </button>
                 </div>
-              </div>
-            ))
+                </div>
+              );
+            })
           )}
         </div>
       </div>
