@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Share2,
   X,
@@ -37,12 +37,64 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
   isMobile = false,
 }) => {
   const [settings] = useSettings();
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const shareTimeoutRef = useRef<number | null>(null);
   const typeColor =
     opportunity.type === "PRO"
       ? "text-emerald-400"
       : opportunity.type === "VALUE"
         ? "text-sky-400"
         : "text-amber-400";
+
+  useEffect(() => {
+    return () => {
+      if (shareTimeoutRef.current) {
+        window.clearTimeout(shareTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const showShareFeedback = (message: string) => {
+    setShareFeedback(message);
+    if (shareTimeoutRef.current) {
+      window.clearTimeout(shareTimeoutRef.current);
+    }
+    shareTimeoutRef.current = window.setTimeout(() => {
+      setShareFeedback(null);
+    }, 2000);
+  };
+
+  const handleShare = async () => {
+    const url = window.location.href;
+    const title = `Fijini.ai - ${opportunity.homeTeam.name} vs ${opportunity.awayTeam.name}`;
+    const text = `${opportunity.pick} (${opportunity.league})`;
+
+    const tryClipboard = async () => {
+      if (!navigator?.clipboard?.writeText) return false;
+      await navigator.clipboard.writeText(url);
+      showShareFeedback("Link copiado");
+      return true;
+    };
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text, url });
+        showShareFeedback("Compartido");
+        return;
+      } catch (error: any) {
+        if (error?.name === "AbortError") return;
+      }
+    }
+
+    try {
+      const copied = await tryClipboard();
+      if (copied) return;
+    } catch {
+      // fall through to alert
+    }
+
+    alert("No se pudo compartir el enlace.");
+  };
 
   return (
     <div
@@ -65,9 +117,19 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" className="p-1 text-text-muted hover:text-white" title="Compartir">
+          <button
+            type="button"
+            className="p-1 text-text-muted hover:text-white"
+            title="Compartir"
+            onClick={handleShare}
+          >
             <Share2 size={20} />
           </button>
+          {shareFeedback ? (
+            <span className="text-[10px] text-text-muted" role="status" aria-live="polite">
+              {shareFeedback}
+            </span>
+          ) : null}
           <button type="button" className="p-1 text-text-muted hover:text-white" onClick={onClose} title="Cerrar">
             <X size={20} />
           </button>
