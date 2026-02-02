@@ -39,14 +39,17 @@ export const Topbar: React.FC = () => {
       </div>
 
       <div className="flex items-center gap-4">
-        <button
-          type="button"
-          className="relative p-2 text-text-muted hover:text-white transition-colors"
-          title="Notificaciones"
-        >
-          <Bell size={20} />
-          <span className="absolute top-2 right-2 size-2 bg-accent-magenta rounded-full border border-background-dark" />
-        </button>
+        <span className="inline-flex" title="Próximamente">
+          <button
+            type="button"
+            className="relative p-2 text-text-muted hover:text-white transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+            disabled
+            aria-label="Notificaciones (Próximamente)"
+          >
+            <Bell size={20} />
+            <span className="absolute top-2 right-2 size-2 bg-accent-magenta rounded-full border border-background-dark" />
+          </button>
+        </span>
 
         <div className="h-8 w-[1px] bg-[#1e2538]" />
 
