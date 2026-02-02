@@ -358,12 +358,15 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
                 type="text"
                 className="bg-[#1c2242] text-text-secondary text-sm border border-white/10 rounded-lg px-3 py-1.5 flex-1"
                 disabled
+                title="Próximamente"
                 value="••••••••••••••••aB49"
               />
               <button
                 type="button"
                 onClick={onNotImplemented}
-                className="text-primary hover:text-white text-xs font-bold uppercase px-2 transition-colors"
+                className="text-primary hover:text-white text-xs font-bold uppercase px-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                disabled
+                title="Próximamente"
               >
                 Update
               </button>
@@ -462,8 +465,10 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
 
           <button
             type="button"
-            className="mt-5 inline-flex items-center justify-center gap-2 text-xs font-semibold text-text-secondary hover:text-white px-3 py-2 rounded-full border border-white/10 hover:border-primary/60 transition-colors"
+            className="mt-5 inline-flex items-center justify-center gap-2 text-xs font-semibold text-text-secondary hover:text-white px-3 py-2 rounded-full border border-white/10 hover:border-primary/60 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             onClick={onNotImplemented}
+            disabled
+            title="Próximamente"
           >
             <span className="material-symbols-outlined text-sm">
               auto_delete
@@ -581,7 +586,9 @@ const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
             <button
               type="button"
               onClick={onNotImplemented}
-              className="w-full inline-flex items-center justify-center gap-2 text-sm bg-primary hover:bg-primary-hover text-[#070a13] font-semibold rounded-full py-2 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 text-sm bg-primary hover:bg-primary-hover text-[#070a13] font-semibold rounded-full py-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              disabled
+              title="Próximamente"
             >
               <span className="material-symbols-outlined text-base">
                 auto_fix_high
@@ -591,7 +598,9 @@ const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
             <button
               type="button"
               onClick={onNotImplemented}
-              className="w-full inline-flex items-center justify-center gap-2 text-xs text-text-secondary hover:text-white hover:bg-white/5 rounded-full py-2 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 text-xs text-text-secondary hover:text-white hover:bg-white/5 rounded-full py-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              disabled
+              title="Próximamente"
             >
               <span className="material-symbols-outlined text_base">
                 file_download
