@@ -639,10 +639,16 @@ export const SettingsPage: React.FC = () => {
           </span>
         </div>
         <div className="flex items-center gap-4">
-          <button className="relative p-2 text-text-secondary hover:text-white hover:bg-[#262e54] rounded-full transition-colors">
-            <span className="material-symbols-outlined">notifications</span>
-            <span className="absolute top-2 right-2 h-2 w-2 bg-red-500 rounded-full border border-[#070a13]" />
-          </button>
+          <span className="inline-flex" title="Próximamente">
+            <button
+              className="relative p-2 text-text-secondary hover:text-white hover:bg-[#262e54] rounded-full transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              disabled
+              aria-label="Notificaciones (Próximamente)"
+            >
+              <span className="material-symbols-outlined">notifications</span>
+              <span className="absolute top-2 right-2 h-2 w-2 bg-red-500 rounded-full border border-[#070a13]" />
+            </button>
+          </span>
         </div>
       </header>
 
