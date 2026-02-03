@@ -12,12 +12,31 @@ export const PartidoDetallePage = () => {
   const [partido, setPartido] = useState<PartidoResponse | null>(null);
   const [analisis, setAnalisis] = useState<PartidoAnalisisResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingPartido, setLoadingPartido] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (id) {
-      api.get(`/partidos-admin/partidos/${id}`).then(res => setPartido(res.data));
+  const loadPartido = React.useCallback(async () => {
+    if (!id) {
+      setError("ID de partido inválido.");
+      setLoadingPartido(false);
+      return;
+    }
+    setLoadingPartido(true);
+    setError(null);
+    try {
+      const res = await api.get<PartidoResponse>(`/partidos-admin/partidos/${id}`);
+      setPartido(res.data);
+    } catch (e: any) {
+      setError(e?.response?.data?.detail ?? "Error al cargar partido");
+      setPartido(null);
+    } finally {
+      setLoadingPartido(false);
     }
   }, [id, api]);
+
+  useEffect(() => {
+    void loadPartido();
+  }, [loadPartido]);
 
   const runAnalisis = async () => {
     if (!partido) return;
@@ -39,7 +58,18 @@ export const PartidoDetallePage = () => {
     }
   };
 
-  if (!partido) return <div>Cargando partido...</div>;
+  if (loadingPartido) return <div>Cargando partido...</div>;
+  if (error) {
+    return (
+      <div className="space-y-4">
+        <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200">
+          {error}
+        </div>
+        <Button onClick={() => void loadPartido()}>Reintentar</Button>
+      </div>
+    );
+  }
+  if (!partido) return <div>No se encontró el partido.</div>;
 
   return (
     <div className="space-y-6">
