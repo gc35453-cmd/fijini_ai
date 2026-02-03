@@ -20,6 +20,7 @@ export const AnalisisHistorialPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [loadingStats, setLoadingStats] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
@@ -177,6 +178,7 @@ export const AnalisisHistorialPage: React.FC = () => {
     if (!ok) return;
 
     try {
+      setDeleteError(null);
       await api.delete(`/analisis/${id}`);
       detailCache.current.delete(id);
       // Recargar
@@ -184,7 +186,7 @@ export const AnalisisHistorialPage: React.FC = () => {
       await fetchStats();
     } catch (e) {
       console.error(e);
-      alert("No se pudo eliminar el análisis.");
+      setDeleteError("No se pudo eliminar el análisis.");
     }
   };
 
@@ -224,6 +226,23 @@ export const AnalisisHistorialPage: React.FC = () => {
       {error ? (
         <div className="rounded-2xl border border-accent-red/30 bg-accent-red/10 p-4 text-sm text-text-main">
           {error}
+        </div>
+      ) : null}
+
+      {deleteError ? (
+        <div
+          className="flex items-start justify-between gap-3 rounded-2xl border border-accent-red/30 bg-accent-red/10 p-4 text-sm text-text-main"
+          role="alert"
+        >
+          <span>{deleteError}</span>
+          <button
+            type="button"
+            className="text-xs font-semibold text-text-main hover:text-white transition-colors"
+            onClick={() => setDeleteError(null)}
+            aria-label="Cerrar error de eliminación"
+          >
+            Cerrar
+          </button>
         </div>
       ) : null}
 
