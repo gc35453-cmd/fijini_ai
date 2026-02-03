@@ -10,32 +10,39 @@ export const MlAdminPage = () => {
   const [status, setStatus] = useState<MlStatusResponse | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
 
   const refreshStatus = async () => {
-  try {
-    const [statusRes, metricsRes] = await Promise.all([
-      api.get<MlStatusResponse>("/ml/status"),
-      api.get<{ lines?: string[] }>("/ml/metrics"),
-    ]);
+    setError(null);
+    try {
+      const [statusRes, metricsRes] = await Promise.all([
+        api.get<MlStatusResponse>("/ml/status"),
+        api.get<{ lines?: string[] }>("/ml/metrics"),
+      ]);
 
-    setStatus(statusRes.data);
-    setLogs(metricsRes.data.lines || []);
-  } catch (error) {
-    console.error("Error actualizando estado de ML", error);
-    alert("No se pudo actualizar el estado del modelo. Revisa la consola.");
-  }
-};
+      setStatus(statusRes.data);
+      setLogs(metricsRes.data.lines || []);
+    } catch (error) {
+      console.error("Error actualizando estado de ML", error);
+      setError("No se pudo actualizar el estado del modelo.");
+    }
+  };
 
 
   useEffect(() => { refreshStatus(); }, []);
 
   const handleAction = async (action: string, endpoint: string) => {
     setLoadingAction(action);
+    setError(null);
+    setSuccess(null);
     try {
       await api.post(endpoint);
+      setSuccess("Acción ejecutada correctamente.");
       await refreshStatus();
     } catch (e) {
-      alert("Error ejecutando acción ML");
+      console.error("Error ejecutando acción ML", e);
+      setError("No se pudo ejecutar la acción ML.");
     } finally {
       setLoadingAction(null);
     }
@@ -44,6 +51,40 @@ export const MlAdminPage = () => {
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Administración ML (XGBoost)</h1>
+
+      {error && (
+        <div
+          className="flex items-start justify-between gap-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800"
+          role="alert"
+        >
+          <div className="text-sm">{error}</div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="rounded-md px-2 py-1 text-red-800/70 hover:text-red-900 hover:bg-red-100"
+            aria-label="Cerrar"
+          >
+            X
+          </button>
+        </div>
+      )}
+
+      {success && (
+        <div
+          className="flex items-start justify-between gap-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-green-900"
+          role="status"
+        >
+          <div className="text-sm">{success}</div>
+          <button
+            type="button"
+            onClick={() => setSuccess(null)}
+            className="rounded-md px-2 py-1 text-green-900/70 hover:text-green-950 hover:bg-green-100"
+            aria-label="Cerrar"
+          >
+            X
+          </button>
+        </div>
+      )}
 
       <Card title="Estado del Modelo">
         <div className="flex items-center gap-4">
