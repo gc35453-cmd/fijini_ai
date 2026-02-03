@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Star, ArrowUpRight, Copy } from "lucide-react";
 import type { OpportunityVM } from "../viewModels";
 import { useSettings } from "../../../hooks/useSettings";
@@ -80,6 +80,26 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
   const badge = typeBadgeClass(opportunity.type);
   const dot = typeDotClass(opportunity.type);
   const typeText = typeTextClass(opportunity.type);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const copyTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const showCopyFeedback = (message: string) => {
+    setCopyFeedback(message);
+    if (copyTimeoutRef.current) {
+      window.clearTimeout(copyTimeoutRef.current);
+    }
+    copyTimeoutRef.current = window.setTimeout(() => {
+      setCopyFeedback(null);
+    }, 2000);
+  };
 
   const copyDetails = async () => {
     const text = [
@@ -92,9 +112,13 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
     ].join("\n");
 
     try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error("Clipboard API no disponible");
+      }
       await navigator.clipboard.writeText(text);
+      showCopyFeedback("Copiado");
     } catch {
-      // ignore
+      showCopyFeedback("No se pudo copiar");
     }
   };
 
@@ -235,6 +259,11 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
             >
               <Copy size={18} />
             </button>
+            {copyFeedback ? (
+              <span className="text-[10px] text-text-muted" role="status" aria-live="polite">
+                {copyFeedback}
+              </span>
+            ) : null}
           </div>
         </div>
       </div>
