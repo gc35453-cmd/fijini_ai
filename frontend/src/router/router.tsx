@@ -11,7 +11,6 @@ import { AnalisisDetallePage } from "../features/analisis/AnalisisDetallePage";
 import { ApuestasRecomendarPage } from "../features/apuestas/ApuestasRecomendarPage";
 import { ApuestasHistorialPage } from "../features/apuestas/ApuestasHistorialPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
-import { MlAdminPage } from "../features/mlAdmin/MlAdminPage";
 import { SystemInfoPage } from "../features/system/SystemInfoPage";
 import { useAuth } from "../hooks/useAuth";
 import { MePage } from "../features/me/MePage";
@@ -87,7 +86,7 @@ export const router = createBrowserRouter([
       { path: "apuestas/historial", element: <ApuestasHistorialPage /> },
       
       // Admin
-      { path: "ml", element: <MlAdminPage /> },
+      { path: "ml", element: <Navigate to="/settings?tab=ml" replace /> },
       { path: "system", element: <SystemInfoPage /> },
       { path: "settings", element: <SettingsPage /> },
     ],
