@@ -91,14 +91,19 @@ export const PartidosListPage: React.FC = () => {
     [matches, selectedId]
   );
 
-  // Auto-select first item (prefer LIVE)
+  // Auto-select first item (prefer LIVE), or clear selection when empty.
   useEffect(() => {
-    if (selectedId) return;
-    if (filtered.length === 0) return;
+    if (filtered.length === 0) {
+      if (selectedId !== null) setSelectedId(null);
+      return;
+    }
+
+    const stillVisible = selectedId != null && filtered.some((m) => m.id === selectedId);
+    if (stillVisible) return;
+
     const firstLive = filtered.find((m) => m.status === "LIVE") ?? filtered[0];
     setSelectedId(firstLive.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtered.length]);
+  }, [filtered, selectedId]);
 
   const onPrevDay = () => setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
   const onNextDay = () => setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
