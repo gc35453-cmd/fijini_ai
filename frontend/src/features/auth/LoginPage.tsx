@@ -1,6 +1,6 @@
 // src/features/auth/LoginPage.tsx
-import React, { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import { Button } from "../../components/ui/Button";
 
@@ -8,9 +8,19 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [registeredSuccess, setRegisteredSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    const state = location.state as { registered?: boolean } | null;
+    if (state?.registered) {
+      setRegisteredSuccess(true);
+      navigate("/login", { replace: true, state: null });
+    }
+  }, [location.state, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,7 +31,7 @@ export const LoginPage: React.FC = () => {
       // authApi.login devuelve TokenResponse con access_token
       await login({ username: email, password });
 
-      navigate("/");
+      navigate("/", { replace: true });
     } catch (err) {
       console.error(err);
       setError("Credenciales incorrectas o error de servidor");
@@ -40,6 +50,11 @@ export const LoginPage: React.FC = () => {
         {error && (
           <div className="mb-4 text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
             {error}
+          </div>
+        )}
+        {registeredSuccess && (
+          <div className="mb-4 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
+            Registro exitoso. Ahora podés iniciar sesión.
           </div>
         )}
 
