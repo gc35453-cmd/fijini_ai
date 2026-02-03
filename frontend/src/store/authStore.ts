@@ -81,7 +81,7 @@ export const refreshMe = async () => {
     return data;
   } catch (error) {
     setState({ user: null, isLoading: false });
-    throw error;
+    return null;
   }
 };
 
@@ -122,7 +122,11 @@ export const login = async (credentials: {
 
   persistToken(data.access_token);
   setState({ token: data.access_token });
-  await refreshMe();
+  const me = await refreshMe();
+  if (!me) {
+    logout();
+    throw new Error("Failed to refresh user after login.");
+  }
   return data;
 };
 
