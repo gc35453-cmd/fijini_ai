@@ -1,4 +1,5 @@
 import React from "react";
+import { useSearchParams } from "react-router-dom";
 import { useSettings, type SettingsState, type SettingsTabId } from "../../hooks/useSettings";
 
 interface SettingsTabsProps {
@@ -618,10 +619,21 @@ const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
 
 export const SettingsPage: React.FC = () => {
   const [settings, setSettings] = useSettings();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const updateSettings = (next: Partial<SettingsState>) => {
     setSettings((prev) => ({ ...prev, ...next }));
   };
+
+  const tabParam = searchParams.get("tab");
+
+  React.useEffect(() => {
+    if (tabParam === "general" || tabParam === "system" || tabParam === "ml") {
+      if (tabParam !== settings.activeTab) {
+        setSettings((prev) => ({ ...prev, activeTab: tabParam }));
+      }
+    }
+  }, [tabParam, settings.activeTab, setSettings]);
 
   const handleNotImplemented = () => {
     alert("No implementado: requiere contrato backend/OpenAPI");
@@ -676,7 +688,14 @@ export const SettingsPage: React.FC = () => {
             {/* Tabs */}
             <SettingsTabs
               activeTab={settings.activeTab}
-              onChange={(tab) => updateSettings({ activeTab: tab })}
+              onChange={(tab) => {
+                if (tab !== settings.activeTab) {
+                  updateSettings({ activeTab: tab });
+                }
+                if (searchParams.get("tab") !== tab) {
+                  setSearchParams({ tab }, { replace: true });
+                }
+              }}
             />
           </section>
 
