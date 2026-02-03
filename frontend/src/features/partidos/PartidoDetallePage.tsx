@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useApi } from "../../hooks/useApi";
 import { Card } from "../../components/ui/Card";
@@ -14,23 +14,42 @@ export const PartidoDetallePage = () => {
   const [loading, setLoading] = useState(false);
   const [loadingPartido, setLoadingPartido] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadPartido = React.useCallback(async () => {
+    const safeUpdate = (fn: () => void) => {
+      if (!mountedRef.current) return;
+      fn();
+    };
+
     if (!id) {
-      setError("ID de partido inválido.");
-      setLoadingPartido(false);
+      safeUpdate(() => {
+        setError("ID de partido inválido.");
+        setLoadingPartido(false);
+      });
       return;
     }
-    setLoadingPartido(true);
-    setError(null);
+    safeUpdate(() => {
+      setLoadingPartido(true);
+      setError(null);
+    });
     try {
       const res = await api.get<PartidoResponse>(`/partidos-admin/partidos/${id}`);
-      setPartido(res.data);
+      safeUpdate(() => setPartido(res.data));
     } catch (e: any) {
-      setError(e?.response?.data?.detail ?? "Error al cargar partido");
-      setPartido(null);
+      safeUpdate(() => {
+        setError(e?.response?.data?.detail ?? "Error al cargar partido");
+        setPartido(null);
+      });
     } finally {
-      setLoadingPartido(false);
+      safeUpdate(() => setLoadingPartido(false));
     }
   }, [id, api]);
 
