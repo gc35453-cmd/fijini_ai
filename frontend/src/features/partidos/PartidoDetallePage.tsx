@@ -14,6 +14,7 @@ export const PartidoDetallePage = () => {
   const [loading, setLoading] = useState(false);
   const [loadingPartido, setLoadingPartido] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [analisisError, setAnalisisError] = useState<string | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -59,7 +60,10 @@ export const PartidoDetallePage = () => {
 
   const runAnalisis = async () => {
     if (!partido) return;
-    setLoading(true);
+    if (mountedRef.current) {
+      setLoading(true);
+      setAnalisisError(null);
+    }
     try {
       const payload = {
         equipo_local: partido.equipo_local,
@@ -69,11 +73,17 @@ export const PartidoDetallePage = () => {
         // stats_local: partido.stats_local ...
       };
       const res = await api.post<PartidoAnalisisResponse>("/partidos/analizar", payload);
-      setAnalisis(res.data);
+      if (mountedRef.current) {
+        setAnalisis(res.data);
+      }
     } catch (e) {
-      alert("Error al analizar");
+      if (mountedRef.current) {
+        setAnalisisError("No se pudo ejecutar el análisis. Intentá nuevamente.");
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -96,6 +106,20 @@ export const PartidoDetallePage = () => {
         <h1 className="text-2xl font-bold">Detalle del Partido</h1>
         <Button onClick={runAnalisis} isLoading={loading}>⚡ Ejecutar Análisis IA</Button>
       </div>
+
+      {analisisError && (
+        <div className="flex items-start justify-between gap-3 bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200" role="alert">
+          <span>{analisisError}</span>
+          <button
+            type="button"
+            className="text-xs font-semibold text-red-200 hover:text-white transition-colors"
+            onClick={() => setAnalisisError(null)}
+            aria-label="Cerrar error de análisis"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
 
       <Card className="text-center py-8">
         <div className="flex justify-center items-center gap-8">
