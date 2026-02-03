@@ -18,8 +18,7 @@ export const RegisterPage: React.FC = () => {
 
     try {
       await authApi.register(email, password);
-      alert("Registro exitoso. Ahora puedes iniciar sesión.");
-      navigate("/login");
+      navigate("/login", { replace: true, state: { registered: true } });
     } catch (err) {
       console.error(err);
       setError("Error al registrarse. Verifica los datos o inténtalo más tarde.");
