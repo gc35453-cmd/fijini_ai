@@ -1,8 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { analisisApi } from "../../api/analisis";
-import { apuestasApi } from "../../api/apuestas";
-import { systemApi } from "../../api/system";
+import apiClient from "../../lib/apiClient";
 import { useLocalStorageState } from "../../hooks/useLocalStorage";
 import type {
   ApuestasRecomendadasCategorizadas,
@@ -25,6 +23,7 @@ import { DashboardRecentResults } from "./components/DashboardRecentResults";
 
 const BANKROLL_KEY = "fijini.bankroll";
 const FAVORITES_KEY = "fijini.favorites.v1";
+const DASHBOARD_TIMEOUT_MS = 7000;
 
 const safeNumber = (value: unknown, fallback = 0) => {
   const n = typeof value === "number" ? value : Number(value);
@@ -102,6 +101,9 @@ export const DashboardPage: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+  const inFlightRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const [bankrollInput, setBankrollInput] = useState<string>(() => {
     const saved = localStorage.getItem(BANKROLL_KEY);
@@ -127,41 +129,72 @@ export const DashboardPage: React.FC = () => {
     );
   };
 
-  useEffect(() => {
-    let mounted = true;
-
-    const run = async () => {
-      setLoading(true);
-      setError(null);
-
-      try {
-        const [info, stats, categorizadas, recent] = await Promise.all([
-          systemApi.getInfo(),
-          analisisApi.getResumenStats(),
-          apuestasApi.getRecomendadasCategorizadas({ cantidad: 30 }),
-          analisisApi.getHistorial({ page: 1, page_size: 4 }),
-        ]);
-
-        if (!mounted) return;
-        setSystemInfo(info);
-        setAnalisisStats(stats);
-        setRecs(categorizadas);
-        setRecentAnalisis(recent);
-      } catch (e: any) {
-        if (!mounted) return;
-        console.error(e);
-        setError("No se pudo cargar el dashboard. Verificá el backend y tu sesión.");
-      } finally {
-        if (!mounted) return;
-        setLoading(false);
+  const loadDashboard = useCallback(async () => {
+    if (inFlightRef.current) {
+      if (abortRef.current?.signal.aborted) {
+        inFlightRef.current = false;
+      } else {
+        return;
       }
-    };
+    }
+    inFlightRef.current = true;
 
-    run();
-    return () => {
-      mounted = false;
-    };
+    setLoading(true);
+    setError(null);
+
+    const controller = new AbortController();
+    abortRef.current?.abort();
+    abortRef.current = controller;
+
+    let didTimeout = false;
+    const t = setTimeout(() => {
+      didTimeout = true;
+      controller.abort();
+    }, DASHBOARD_TIMEOUT_MS);
+    try {
+      const [info, stats, categorizadas, recent] = await Promise.all([
+        apiClient.get<SystemInfoResponse>("/system/info", { signal: controller.signal }),
+        apiClient.get<any>("/analisis/stats/resumen", { signal: controller.signal }),
+        apiClient.get<ApuestasRecomendadasCategorizadas>("/apuestas/recomendar/categorizadas", {
+          params: { cantidad: 30 },
+          signal: controller.signal,
+        }),
+        apiClient.get<AnalisisHistorialResponse>("/analisis/historial", {
+          params: { page: 1, page_size: 4 },
+          signal: controller.signal,
+        }),
+      ]);
+
+      if (!isMountedRef.current) return;
+      setSystemInfo(info.data);
+      setAnalisisStats(stats.data);
+      setRecs(categorizadas.data);
+      setRecentAnalisis(recent.data);
+    } catch (e: any) {
+      if (!isMountedRef.current) return;
+      if (controller.signal.aborted && !didTimeout) return;
+      console.error(e);
+      setError("No se pudo cargar el dashboard. Verificá el backend y tu sesión.");
+    } finally {
+      clearTimeout(t);
+      const isCurrent = abortRef.current === controller;
+      if (isCurrent) {
+        abortRef.current = null;
+        inFlightRef.current = false;
+      }
+      if (!isMountedRef.current || !isCurrent) return;
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    void loadDashboard();
+    return () => {
+      isMountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, [loadDashboard]);
 
   const counts = {
     pro: recs?.pro?.length ?? 0,
@@ -313,8 +346,16 @@ export const DashboardPage: React.FC = () => {
       )}
 
       {error && (
-        <div className="rounded-2xl bg-card-dark border border-accent-red/30 p-6 text-sm text-text-secondary">
-          {error}
+        <div className="rounded-2xl bg-card-dark border border-accent-red/30 p-6 text-sm text-text-secondary flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4" role="alert">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadDashboard()}
+            disabled={loading}
+            className="inline-flex items-center justify-center rounded-full bg-primary hover:bg-primary-hover text-black text-xs font-bold px-4 py-2 transition-colors disabled:opacity-70"
+          >
+            Reintentar
+          </button>
         </div>
       )}
 
