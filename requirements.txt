@@ -12,7 +12,7 @@ uvicorn[standard]==0.24.0
 python-multipart==0.0.6
 sqlalchemy==2.0.23
 alembic==1.12.1
-pydantic==2.5.0
+pydantic[email]==2.5.0
 pydantic-settings==2.1.0
 python-dotenv==1.0.0
 python-dateutil==2.8.2
@@ -23,7 +23,7 @@ typing-extensions==4.8.0
 # =============================================================================
 bcrypt==4.1.1
 passlib[bcrypt]==1.7.4
-python-jose[cryptography]==3.3.0
+PyJWT==2.10.1
 
 # =============================================================================
 # NETWORKING & HTTP
@@ -93,5 +93,3 @@ mkdocs-material==9.4.14
 #   pip install numpy pandas scikit-learn xgboost matplotlib seaborn
 #
 # =============================================================================
-pydantic[email]
-PyJWT

@@ -10,6 +10,7 @@ import pytest
 
 from backend.services import api_football_service
 from unittest.mock import MagicMock
+from fastapi import HTTPException
 
 def test_get_sin_api_key_usa_modo_simulado(monkeypatch):
     """
@@ -17,9 +18,19 @@ def test_get_sin_api_key_usa_modo_simulado(monkeypatch):
     """
     # Forzamos modo simulado
     monkeypatch.setattr(api_football_service, "API_KEY", None, raising=False)
+    monkeypatch.setenv("API_FOOTBALL_SIMULATE", "true")
 
     data = api_football_service._get("fixtures", {"date": "2025-01-01"})
     assert data == {"response": []}
+
+def test_get_sin_api_key_sin_simulacion_falla(monkeypatch):
+    monkeypatch.setattr(api_football_service, "API_KEY", None, raising=False)
+    monkeypatch.delenv("API_FOOTBALL_SIMULATE", raising=False)
+
+    with pytest.raises(HTTPException) as exc:
+        api_football_service._get("fixtures", {"date": "2025-01-01"})
+
+    assert exc.value.status_code == 503
 
 
 def test_obtener_partidos_por_fecha_con_liga_usa_get_y_devuelve_response(monkeypatch):
@@ -129,18 +140,21 @@ def test_obtener_lineas_tiempo_partido_devuelve_lista(monkeypatch):
 
 def test_obtener_competiciones_simulado(monkeypatch):
     monkeypatch.setattr(api_football_service, "API_KEY", None, raising=False)
+    monkeypatch.setenv("API_FOOTBALL_SIMULATE", "true")
     out = api_football_service.obtener_competiciones()
     assert out == []
 
 
 def test_obtener_fixtures_por_liga_y_fecha_simulado(monkeypatch):
     monkeypatch.setattr(api_football_service, "API_KEY", None, raising=False)
+    monkeypatch.setenv("API_FOOTBALL_SIMULATE", "true")
     out = api_football_service.obtener_fixtures_por_liga_y_fecha("128", "2026-01-01")
     assert out == []
 
 
 def test_obtener_team_statistics_simulado(monkeypatch):
     monkeypatch.setattr(api_football_service, "API_KEY", None, raising=False)
+    monkeypatch.setenv("API_FOOTBALL_SIMULATE", "true")
     out = api_football_service.obtener_team_statistics("1", "128", "2025")
     assert out == {}
 

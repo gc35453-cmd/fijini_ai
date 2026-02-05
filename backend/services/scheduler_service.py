@@ -28,6 +28,15 @@ if not log.handlers:
 
 _scheduler = None  # Instancia global del programador
 RETRAIN_INTERVAL_DAYS = 7  # Cada cuántos días reentrenar el modelo
+SCRIPT_TIMEOUT_SECONDS = int(os.getenv("ML_SCRIPT_TIMEOUT_SECONDS", "300"))
+MAX_SUBPROCESS_OUTPUT_CHARS = 2000
+
+
+def _truncate_output(value: object, max_chars: int = MAX_SUBPROCESS_OUTPUT_CHARS) -> str:
+    if value is None:
+        return ""
+    text = str(value)
+    return text[:max_chars]
 
 
 # --------------------------------------------------------------------------
@@ -39,15 +48,24 @@ def _run_script(script_relpath: str) -> subprocess.CompletedProcess:
     Retorna el CompletedProcess si OK, o lanza RuntimeError si rc != 0.
     """
     cmd = [sys.executable, script_relpath]
-    result = subprocess.run(
-        cmd,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        result = subprocess.run(
+            cmd,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=SCRIPT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = _truncate_output(getattr(exc, "stdout", "")).strip()
+        stderr = _truncate_output(getattr(exc, "stderr", "")).strip()
+        details = stderr or stdout or "Sin salida de error/stdout."
+        raise RuntimeError(
+            f"{script_relpath} excedió el timeout ({SCRIPT_TIMEOUT_SECONDS}s): {details}"
+        ) from exc
 
     if result.returncode != 0:
-        msg = (result.stderr or result.stdout or "").strip()
+        msg = _truncate_output((result.stderr or result.stdout or "")).strip()
         if not msg:
             msg = "Sin salida de error/stdout."
         raise RuntimeError(f"{script_relpath} falló (rc={result.returncode}): {msg}")

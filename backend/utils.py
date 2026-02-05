@@ -18,21 +18,25 @@ if not SECRET_KEY or not SECRET_KEY.strip():
 
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 
-# Configuración básica de logging (archivo fijini.log)
-logging.basicConfig(
-    filename="fijini.log",
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
-)
+logger = logging.getLogger(__name__)
+
+_LEVELS = {
+    "DEBUG": logging.DEBUG,
+    "INFO": logging.INFO,
+    "WARNING": logging.WARNING,
+    "ERROR": logging.ERROR,
+    "CRITICAL": logging.CRITICAL,
+}
 
 def log_verbose(message: str, level: str = "INFO") -> str:
     """
-    Logging personalizado: imprime en consola, guarda en archivo y (opcional) en DB logs.
+    Logging personalizado: imprime en consola, envía al logger y (opcional) guarda en DB logs.
     """
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     full_msg = f"[{timestamp}] [{level}] {message}"
     print(full_msg)
-    logging.info(full_msg)  # Guarda en fijini.log
+    level_int = _LEVELS.get(str(level).upper(), logging.INFO)
+    logger.log(level_int, full_msg)
     
     # Opcional: Guarda en tabla logs de la DB si existe
     try:

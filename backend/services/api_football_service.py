@@ -6,6 +6,7 @@ from backend.utils import get_cached_data, set_cached_data
 from typing import Any, Dict, List, Optional
 
 import requests
+from fastapi import HTTPException, status
 
 API_KEY = os.getenv("API_FOOTBALL_KEY")
 BASE = os.getenv("API_FOOTBALL_BASE", "https://v3.football.api-sports.io")
@@ -23,6 +24,23 @@ else:
 
 log = logging.getLogger(__name__)
 
+def _simulate_enabled() -> bool:
+    return os.getenv("API_FOOTBALL_SIMULATE", "false").lower() == "true"
+
+def _parse_retry_after(value: object) -> Optional[int]:
+    if value is None:
+        return None
+    try:
+        seconds = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return max(seconds, 0)
+
+def _truncate_text(value: object, max_chars: int = 2000) -> str:
+    if value is None:
+        return ""
+    return str(value)[:max_chars]
+
 def _get(
     endpoint: str,
     params: Dict[str, Any],
@@ -31,8 +49,19 @@ def _get(
 ) -> Dict[str, Any]:
     """Petición genérica a API-Football con caching + retries."""
     if not API_KEY:
-        log.warning("API_FOOTBALL_KEY no configurada. Se usará modo simulado para %s.", endpoint)
-        return {"response": []}
+        if _simulate_enabled():
+            log.warning(
+                "API_FOOTBALL_KEY no configurada. API_FOOTBALL_SIMULATE=true => respuesta vacía para %s.",
+                endpoint,
+            )
+            return {"response": []}
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "API_FOOTBALL_KEY no está configurada. "
+                "Configurala o seteá API_FOOTBALL_SIMULATE=true para modo simulado."
+            ),
+        )
 
     # Cache (si aplica)
     if cache_key:
@@ -46,6 +75,33 @@ def _get(
     for attempt in range(RETRIES_API):
         try:
             r = requests.get(url, headers=HEADERS, params=params, timeout=TIMEOUT_API)
+
+            if r.status_code == 429:
+                retry_after = _parse_retry_after(getattr(r, "headers", {}).get("Retry-After"))
+                wait = retry_after if retry_after is not None else (2 ** attempt)
+                last_exc = RuntimeError("Rate limit API-Football (HTTP 429).")
+                log.warning(
+                    "⏳ Rate limit API-Football (429). Reintentando en %ss (intento %s/%s).",
+                    wait,
+                    attempt + 1,
+                    RETRIES_API,
+                )
+                time.sleep(wait)
+                continue
+
+            if 500 <= r.status_code < 600:
+                wait = 2 ** attempt
+                body = _truncate_text(getattr(r, "text", "")).strip()
+                last_exc = RuntimeError(f"API-Football error HTTP {r.status_code}: {body}")
+                log.warning(
+                    "⚠️ Error API-Football %s. Reintentando en %ss (intento %s/%s).",
+                    r.status_code,
+                    wait,
+                    attempt + 1,
+                    RETRIES_API,
+                )
+                time.sleep(wait)
+                continue
 
             # Log de errores claros
             if r.status_code == 403:
@@ -64,6 +120,26 @@ def _get(
 
             return data
 
+        except requests.exceptions.HTTPError as exc:
+            # 4xx (excepto 429) no son retryables; devolver error limpio.
+            resp = getattr(exc, "response", None)
+            code = getattr(resp, "status_code", None)
+            body = _truncate_text(getattr(resp, "text", "")).strip()
+            if code in (401, 403):
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=f"API-Football no autorizado (HTTP {code}). Revisá API_FOOTBALL_KEY/plan.",
+                ) from exc
+            if code is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"API-Football error HTTP {code}: {body}",
+                ) from exc
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="API-Football no disponible.",
+            ) from exc
+
         except Exception as exc:  # noqa: BLE001
             last_exc = exc
             log.warning(
@@ -73,7 +149,17 @@ def _get(
             time.sleep(2 ** attempt)
 
     # si agotó retries
-    raise last_exc if last_exc else RuntimeError("Error desconocido en _get()")
+    if last_exc:
+        if isinstance(last_exc, HTTPException):
+            raise last_exc
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"API-Football no disponible: {last_exc}",
+        ) from last_exc
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="API-Football no disponible.",
+    )
 
 def obtener_partidos_por_fecha(fecha_iso: str, liga: Optional[int] = None) -> List[Dict[str, Any]]:
     """Devuelve todos los partidos (fixtures) jugados en una fecha específica."""
