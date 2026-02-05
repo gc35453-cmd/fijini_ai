@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.ai_engine import analizar_partido_real
 from backend.database import get_db
+from backend.deps.auth import get_current_user
 from backend.models import Partido
 from backend.schemas import (
     PartidoAnalisisRequest,
@@ -19,10 +20,15 @@ from backend.schemas import (
 from backend.services.analisis_service import guardar_analisis_en_db
 from backend.services.feature_builder import features_from_stats
 
-router = APIRouter(prefix="/partidos", tags=["Partidos"])
+router = APIRouter(
+    prefix="/partidos",
+    tags=["Partidos"],
+    dependencies=[Depends(get_current_user)],
+)
 
 def _stats_default() -> Dict[str, float]:
     return {
+        "liga_id": 1.0,
         "goles_promedio": 1.0,
         "goles_contra_promedio": 1.0,
         "posesion": 50.0,

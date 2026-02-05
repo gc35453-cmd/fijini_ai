@@ -8,6 +8,7 @@ import logging
 
 from backend.database import get_db
 from backend import models
+from backend.deps.auth import require_admin
 
 router = APIRouter(prefix="/system", tags=["System"])
 logger = logging.getLogger(__name__)
@@ -155,7 +156,10 @@ def system_info(db: Session = Depends(get_db)):
 # ----------------------------------------------------------
 
 @router.get("/db/tables")
-def list_tables(db: Session = Depends(get_db)):
+def list_tables(
+    _: models.Usuario = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
     """
     Lista todas las tablas de la base de datos.
     

@@ -1,5 +1,7 @@
 from pathlib import Path
 import sys
+import os
+import uuid
 
 from fastapi.testclient import TestClient
 
@@ -11,6 +13,36 @@ if str(BASE_DIR) not in sys.path:
 from backend.main import app  # noqa: E402
 
 client = TestClient(app)
+
+def _nuevo_email(sufijo: str) -> str:
+    return f"admin_{sufijo}_{uuid.uuid4().hex}@example.com"
+
+
+def _admin_headers() -> dict:
+    email = _nuevo_email("system")
+    password = "Pass12345"
+
+    existing = os.getenv("ADMIN_EMAILS", "")
+    os.environ["ADMIN_EMAILS"] = ",".join([v for v in [existing, email] if v])
+
+    resp_reg = client.post("/usuarios/registro", json={"email": email, "password": password})
+    assert resp_reg.status_code == 200, resp_reg.text
+
+    resp_login = client.post("/usuarios/login", data={"username": email, "password": password})
+    assert resp_login.status_code == 200, resp_login.text
+
+    token = resp_login.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+_ADMIN_HEADERS = None
+
+
+def admin_headers() -> dict:
+    global _ADMIN_HEADERS
+    if _ADMIN_HEADERS is None:
+        _ADMIN_HEADERS = _admin_headers()
+    return _ADMIN_HEADERS
 
 
 # -------------------------------------------------------------------
@@ -105,11 +137,16 @@ def test_system_info_ok():
 # -------------------------------------------------------------------
 
 
+def test_system_db_tables_requiere_auth():
+    resp = client.get("/system/db/tables")
+    assert resp.status_code == 401, resp.text
+
+
 def test_system_db_tables_ok():
     """
     Debe listar las tablas de la BD con su cantidad de registros.
     """
-    resp = client.get("/system/db/tables")
+    resp = client.get("/system/db/tables", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()

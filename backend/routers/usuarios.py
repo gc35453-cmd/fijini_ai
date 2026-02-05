@@ -2,11 +2,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from passlib.context import CryptContext
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.security import OAuth2PasswordRequestForm
 from backend import database, models, schemas
-from backend.utils import verificar_token_jwt, crear_token_jwt
+from backend.utils import crear_token_jwt
+from backend.deps.auth import get_current_user
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="usuarios/login")
 router = APIRouter(prefix="/usuarios", tags=["Usuarios"])
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -15,16 +15,19 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 def hash_password(password: str) -> str:
     """
     Hashea una contraseña con bcrypt.
-    Bcrypt no admite contraseñas de más de 72 bytes, por eso se trunca si es necesario.
+    Bcrypt no admite contraseñas de más de 72 bytes.
     """
     if not isinstance(password, str):
         password = str(password)
 
     password = password.strip()
 
-    # 🔧 Truncamos si excede el límite de bcrypt
+    # 🔒 Rechazamos si excede el límite de bcrypt (evita truncado silencioso)
     if len(password.encode("utf-8")) > 72:
-        password = password[:72]
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La contraseña supera el límite de 72 bytes de bcrypt. Usa una contraseña más corta.",
+        )
 
     return pwd_context.hash(password)
 
@@ -65,42 +68,6 @@ def login(
     access_token = crear_token_jwt({"sub": db_user.email})
 
     return {"access_token": access_token, "token_type": "bearer"}
-
-# Dependencia que obtiene el usuario actual desde el token
-def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(database.get_db)
-):
-    """
-    Extrae el usuario actual desde el token Bearer enviado en el header Authorization.
-    """
-    # Puede lanzar HTTPException (401) si el token está corrupto/expirado
-    payload = verificar_token_jwt(token)
-
-    # En los tests se simula que verificar_token_jwt devuelva None
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token inválido o expirado",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    email = payload.get("sub")
-    if not email:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token inválido o expirado",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    usuario = db.query(models.Usuario).filter(models.Usuario.email == email).first()
-    if not usuario:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Usuario no encontrado",
-        )
-
-    return usuario
 
 
 @router.get(

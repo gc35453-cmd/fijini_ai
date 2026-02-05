@@ -5,9 +5,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from backend import models, schemas, database
+from backend.deps.auth import require_admin
 import json
 
-router = APIRouter(prefix="/partidos-admin", tags=["Partidos (admin)"])
+router = APIRouter(
+    prefix="/partidos-admin",
+    tags=["Partidos (admin)"],
+    dependencies=[Depends(require_admin)],
+)
 
 
 def _partido_to_response(partido: models.Partido) -> Dict[str, Any]:

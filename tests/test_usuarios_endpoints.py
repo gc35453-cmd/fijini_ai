@@ -182,7 +182,7 @@ def test_me_token_invalido(monkeypatch):
         return None
 
     monkeypatch.setattr(
-        "backend.routers.usuarios.verificar_token_jwt",
+        "backend.deps.auth.verificar_token_jwt",
         fake_verificar_token_jwt,
     )
 
@@ -205,7 +205,7 @@ def test_me_usuario_no_encontrado(monkeypatch):
         return {"sub": "usuario_inexistente@example.com"}
 
     monkeypatch.setattr(
-        "backend.routers.usuarios.verificar_token_jwt",
+        "backend.deps.auth.verificar_token_jwt",
         fake_verificar_token_jwt,
     )
 

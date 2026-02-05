@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,33 @@ client = TestClient(app)
 # --------------------------------------------------------------------
 # Helpers
 # --------------------------------------------------------------------
+
+def _nuevo_email(sufijo: str) -> str:
+    return f"test_{sufijo}_{uuid.uuid4().hex}@example.com"
+
+
+def _auth_headers() -> dict:
+    email = _nuevo_email("partidos")
+    password = "Pass12345"
+
+    resp_reg = client.post("/usuarios/registro", json={"email": email, "password": password})
+    assert resp_reg.status_code == 200, resp_reg.text
+
+    resp_login = client.post("/usuarios/login", data={"username": email, "password": password})
+    assert resp_login.status_code == 200, resp_login.text
+
+    token = resp_login.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+_AUTH_HEADERS = None
+
+
+def auth_headers() -> dict:
+    global _AUTH_HEADERS
+    if _AUTH_HEADERS is None:
+        _AUTH_HEADERS = _auth_headers()
+    return _AUTH_HEADERS
 
 
 def _payload_base(
@@ -33,6 +61,10 @@ def _payload_base(
 # --------------------------------------------------------------------
 # Tests para POST /partidos/analizar
 # --------------------------------------------------------------------
+
+def test_analizar_partido_requiere_auth():
+    resp = client.post("/partidos/analizar", json=_payload_base())
+    assert resp.status_code == 401, resp.text
 
 
 def test_analizar_partido_ok_con_stats_en_request(monkeypatch):
@@ -62,6 +94,7 @@ def test_analizar_partido_ok_con_stats_en_request(monkeypatch):
 
     payload = _payload_base()
     payload["stats_local"] = {
+        "liga_id": 1,
         "goles_promedio": 2.0,
         "goles_contra_promedio": 0.5,
         "posesion": 60.0,
@@ -70,6 +103,7 @@ def test_analizar_partido_ok_con_stats_en_request(monkeypatch):
         "form_factor": 0.9,
     }
     payload["stats_visitante"] = {
+        "liga_id": 1,
         "goles_promedio": 1.2,
         "goles_contra_promedio": 1.1,
         "posesion": 40.0,
@@ -78,7 +112,7 @@ def test_analizar_partido_ok_con_stats_en_request(monkeypatch):
         "form_factor": 0.3,
     }
 
-    response = client.post("/partidos/analizar", json=payload)
+    response = client.post("/partidos/analizar", json=payload, headers=auth_headers())
     assert response.status_code == 200, response.text
 
     data = response.json()
@@ -148,7 +182,7 @@ def test_analizar_partido_ok_con_stats_por_defecto(monkeypatch):
 
     payload = _payload_base()
 
-    response = client.post("/partidos/analizar", json=payload)
+    response = client.post("/partidos/analizar", json=payload, headers=auth_headers())
     assert response.status_code == 200, response.text
 
     data = response.json()
@@ -190,7 +224,7 @@ def test_analizar_partido_modelo_no_encontrado(monkeypatch):
 
     payload = _payload_base()
 
-    response = client.post("/partidos/analizar", json=payload)
+    response = client.post("/partidos/analizar", json=payload, headers=auth_headers())
     assert response.status_code == 500
 
     data = response.json()

@@ -11,8 +11,13 @@ import logging
 
 from backend import models, schemas
 from backend.database import get_db
+from backend.deps.auth import get_current_user, require_admin
 
-router = APIRouter(prefix="/analisis", tags=["Analisis"])
+router = APIRouter(
+    prefix="/analisis",
+    tags=["Analisis"],
+    dependencies=[Depends(get_current_user)],
+)
 logger = logging.getLogger(__name__)
 
 def _ensure_datetime(value: Optional[datetime]) -> datetime:
@@ -320,7 +325,7 @@ def estadisticas_globales(db: Session = Depends(get_db)):
 # 🧹 DELETE /analisis/bulk - Eliminación múltiple
 # ----------------------------------------------------------
 
-@router.delete("/bulk", status_code=200)
+@router.delete("/bulk", status_code=200, dependencies=[Depends(require_admin)])
 def eliminar_analisis_masivo(
     ids: List[int],
     db: Session = Depends(get_db)
@@ -422,7 +427,7 @@ def obtener_analisis_detalle(
 # 🗑️ DELETE /analisis/{id} - Eliminación individual
 # ----------------------------------------------------------
 
-@router.delete("/{analisis_id}", status_code=204)
+@router.delete("/{analisis_id}", status_code=204, dependencies=[Depends(require_admin)])
 def eliminar_analisis(
     analisis_id: int,
     db: Session = Depends(get_db)

@@ -1,5 +1,7 @@
 from pathlib import Path
 import sys
+import os
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +15,58 @@ from backend.main import app  # noqa: E402
 from backend.routers import ml_admin  # noqa: E402
 
 client = TestClient(app)
+
+def _nuevo_email(sufijo: str) -> str:
+    return f"test_{sufijo}_{uuid.uuid4().hex}@example.com"
+
+
+def _user_headers(sufijo: str) -> dict:
+    email = _nuevo_email(sufijo)
+    password = "Pass12345"
+
+    resp_reg = client.post("/usuarios/registro", json={"email": email, "password": password})
+    assert resp_reg.status_code == 200, resp_reg.text
+
+    resp_login = client.post("/usuarios/login", data={"username": email, "password": password})
+    assert resp_login.status_code == 200, resp_login.text
+
+    token = resp_login.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _admin_headers() -> dict:
+    email = _nuevo_email("ml_admin")
+    password = "Pass12345"
+
+    existing = os.getenv("ADMIN_EMAILS", "")
+    os.environ["ADMIN_EMAILS"] = ",".join([v for v in [existing, email] if v])
+
+    resp_reg = client.post("/usuarios/registro", json={"email": email, "password": password})
+    assert resp_reg.status_code == 200, resp_reg.text
+
+    resp_login = client.post("/usuarios/login", data={"username": email, "password": password})
+    assert resp_login.status_code == 200, resp_login.text
+
+    token = resp_login.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+_ADMIN_HEADERS = None
+_USER_HEADERS = None
+
+
+def admin_headers() -> dict:
+    global _ADMIN_HEADERS
+    if _ADMIN_HEADERS is None:
+        _ADMIN_HEADERS = _admin_headers()
+    return _ADMIN_HEADERS
+
+
+def user_headers() -> dict:
+    global _USER_HEADERS
+    if _USER_HEADERS is None:
+        _USER_HEADERS = _user_headers("ml_user")
+    return _USER_HEADERS
 
 
 # -------------------------------------------------------------------
@@ -31,7 +85,7 @@ def test_ml_status_ok(monkeypatch):
 
     monkeypatch.setattr(ml_admin, "load_model", fake_load_model)
 
-    resp = client.get("/ml/status")
+    resp = client.get("/ml/status", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -50,7 +104,7 @@ def test_ml_status_error(monkeypatch):
 
     monkeypatch.setattr(ml_admin, "load_model", fake_load_model)
 
-    resp = client.get("/ml/status")
+    resp = client.get("/ml/status", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -81,7 +135,7 @@ def test_ml_predict_ok(monkeypatch):
         "goles_visitante": 0.8,
     }
 
-    resp = client.post("/ml/predict", json=payload)
+    resp = client.post("/ml/predict", json=payload, headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -103,7 +157,7 @@ def test_ml_predict_error(monkeypatch):
 
     monkeypatch.setattr(ml_admin, "predict_proba_from_dict", fake_predict_proba_from_dict)
 
-    resp = client.post("/ml/predict", json={"foo": "bar"})
+    resp = client.post("/ml/predict", json={"foo": "bar"}, headers=admin_headers())
     assert resp.status_code == 400
 
     data = resp.json()
@@ -141,7 +195,7 @@ def test_generate_dataset_ok(monkeypatch):
 
     monkeypatch.setattr(ml_admin.subprocess, "run", fake_run)
 
-    resp = client.post("/ml/generate-dataset")
+    resp = client.post("/ml/generate-dataset", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -159,7 +213,7 @@ def test_generate_dataset_error(monkeypatch):
 
     monkeypatch.setattr(ml_admin.subprocess, "run", fake_run)
 
-    resp = client.post("/ml/generate-dataset")
+    resp = client.post("/ml/generate-dataset", headers=admin_headers())
     assert resp.status_code == 500
 
     data = resp.json()
@@ -182,7 +236,7 @@ def test_train_model_ok(monkeypatch):
 
     monkeypatch.setattr(ml_admin.subprocess, "run", fake_run)
 
-    resp = client.post("/ml/train")
+    resp = client.post("/ml/train", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -201,7 +255,7 @@ def test_train_model_error(monkeypatch):
 
     monkeypatch.setattr(ml_admin.subprocess, "run", fake_run)
 
-    resp = client.post("/ml/train")
+    resp = client.post("/ml/train", headers=admin_headers())
     assert resp.status_code == 500
 
     data = resp.json()
@@ -224,7 +278,7 @@ def test_reload_model_ok(monkeypatch):
 
     monkeypatch.setattr(ml_admin, "load_model", fake_load_model)
 
-    resp = client.post("/ml/reload")
+    resp = client.post("/ml/reload", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -249,7 +303,7 @@ def test_ml_metrics_sin_log(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ml_admin, "TRAIN_LOG", str(fake_log))
 
-    resp = client.get("/ml/metrics")
+    resp = client.get("/ml/metrics", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -268,7 +322,7 @@ def test_ml_metrics_ok(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ml_admin, "TRAIN_LOG", str(fake_log))
 
-    resp = client.get("/ml/metrics")
+    resp = client.get("/ml/metrics", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -278,3 +332,13 @@ def test_ml_metrics_ok(tmp_path, monkeypatch):
     # Debe empezar en la línea 50 y terminar en la 149
     assert data["lines"][0] == "linea 50"
     assert data["lines"][-1] == "linea 149"
+
+
+def test_ml_train_requiere_auth():
+    resp = client.post("/ml/train")
+    assert resp.status_code == 401, resp.text
+
+
+def test_ml_train_requiere_admin():
+    resp = client.post("/ml/train", headers=user_headers())
+    assert resp.status_code == 403, resp.text

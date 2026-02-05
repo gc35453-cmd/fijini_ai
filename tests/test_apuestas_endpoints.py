@@ -33,6 +33,33 @@ from backend.main import app
 DB_PATH = BASE_DIR / "database" / "fijini.db"
 client = TestClient(app)
 
+def _nuevo_email(sufijo: str) -> str:
+    return f"test_{sufijo}_{uuid.uuid4().hex}@example.com"
+
+
+def _auth_headers() -> dict:
+    email = _nuevo_email("apuestas")
+    password = "Pass12345"
+
+    resp_reg = client.post("/usuarios/registro", json={"email": email, "password": password})
+    assert resp_reg.status_code == 200, resp_reg.text
+
+    resp_login = client.post("/usuarios/login", data={"username": email, "password": password})
+    assert resp_login.status_code == 200, resp_login.text
+
+    token = resp_login.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+_AUTH_HEADERS = None
+
+
+def auth_headers() -> dict:
+    global _AUTH_HEADERS
+    if _AUTH_HEADERS is None:
+        _AUTH_HEADERS = _auth_headers()
+    return _AUTH_HEADERS
+
 
 def crear_partido_test() -> int:
     """
@@ -83,7 +110,7 @@ def crear_apuesta_test(
         "monto": monto,
     }
 
-    response = client.post("/apuestas", json=payload)
+    response = client.post("/apuestas", json=payload, headers=auth_headers())
     assert response.status_code == 201, response.text
 
     data = response.json()
@@ -107,7 +134,7 @@ def test_crear_apuesta_ok():
         "monto": 1000.0,
     }
 
-    response = client.post("/apuestas", json=payload)
+    response = client.post("/apuestas", json=payload, headers=auth_headers())
     assert response.status_code == 201
 
     data = response.json()
@@ -140,7 +167,7 @@ def test_crear_apuesta_partido_inexistente():
         "monto": 500.0,
     }
 
-    response = client.post("/apuestas", json=payload)
+    response = client.post("/apuestas", json=payload, headers=auth_headers())
     assert response.status_code == 404
 
     data = response.json()
@@ -162,6 +189,7 @@ def test_historial_filtrado_por_estado_ganada():
     resp_patch = client.patch(
         f"/apuestas/{apuesta_id}",
         json={"estado": "ganada"},
+        headers=auth_headers(),
     )
     assert resp_patch.status_code == 200
 
@@ -171,7 +199,7 @@ def test_historial_filtrado_por_estado_ganada():
         "page_size": 50,
         "estado": "ganada",
     }
-    response = client.get("/apuestas/historial", params=params)
+    response = client.get("/apuestas/historial", params=params, headers=auth_headers())
     assert response.status_code == 200
 
     data = response.json()
@@ -198,7 +226,7 @@ def test_recomendar_apuestas_ok():
         "min_probabilidad": 0.5,
     }
 
-    response = client.get("/apuestas/recomendar", params=params)
+    response = client.get("/apuestas/recomendar", params=params, headers=auth_headers())
     assert response.status_code == 200
 
     data = response.json()
@@ -227,7 +255,7 @@ def test_obtener_apuesta_por_id_ok():
     """
     apuesta_id = crear_apuesta_test(monto=750.0)
 
-    response = client.get(f"/apuestas/{apuesta_id}")
+    response = client.get(f"/apuestas/{apuesta_id}", headers=auth_headers())
     assert response.status_code == 200
 
     data = response.json()
@@ -243,7 +271,7 @@ def test_obtener_apuesta_por_id_not_found():
     Debe devolver 404 cuando la apuesta no existe.
     """
     # Elegimos un id grande para minimizar colisión
-    response = client.get("/apuestas/9999999")
+    response = client.get("/apuestas/9999999", headers=auth_headers())
     assert response.status_code == 404
 
     data = response.json()
@@ -265,6 +293,7 @@ def test_actualizar_estado_apuesta_ok():
     patch_response = client.patch(
         f"/apuestas/{apuesta_id}",
         json={"estado": "ganada"},
+        headers=auth_headers(),
     )
     assert patch_response.status_code == 200
 
@@ -273,9 +302,15 @@ def test_actualizar_estado_apuesta_ok():
     assert data["estado"] == "ganada"
 
     # Verificamos con un GET que el estado quedó persistido
-    get_response = client.get(f"/apuestas/{apuesta_id}")
+    get_response = client.get(f"/apuestas/{apuesta_id}", headers=auth_headers())
     assert get_response.status_code == 200
     data_get = get_response.json()
     assert data_get["estado"] == "ganada"
 
 
+def test_historial_requiere_auth():
+    """
+    Sin token, /apuestas/historial debe responder 401.
+    """
+    resp = client.get("/apuestas/historial")
+    assert resp.status_code == 401

@@ -1,5 +1,5 @@
 # backend/routers/ml_admin.py
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from typing import Dict, Any
 import os
 import subprocess
@@ -7,8 +7,13 @@ from pathlib import Path
 import sys
 import importlib
 from backend.services.model_service import load_model, predict_proba_from_dict
+from backend.deps.auth import require_admin
 
-router = APIRouter(prefix="/ml", tags=["ML Admin"])
+router = APIRouter(
+    prefix="/ml",
+    tags=["ML Admin"],
+    dependencies=[Depends(require_admin)],
+)
 
 MODEL_PATH = os.getenv("MODEL_PATH", "ml_model/artifacts/modelo_xgboost.joblib")
 FEATURES_CFG = os.getenv("FEATURES_CONFIG", "ml_model/datasets/features_config.json")

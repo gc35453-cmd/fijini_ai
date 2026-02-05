@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
+from backend.deps.auth import get_current_user
 from backend.schemas import (
     ApuestaCreate,
     ApuestaResponse,
@@ -20,7 +21,11 @@ from backend.schemas import (
 )
 from backend.services import apuestas_service
 
-router = APIRouter(prefix="/apuestas", tags=["Apuestas"])
+router = APIRouter(
+    prefix="/apuestas",
+    tags=["Apuestas"],
+    dependencies=[Depends(get_current_user)],
+)
 logger = logging.getLogger(__name__)
 
 

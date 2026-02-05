@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+import os
 import uuid
 from datetime import datetime
 
@@ -13,6 +14,37 @@ if str(BASE_DIR) not in sys.path:
 from backend.main import app  # noqa: E402
 
 client = TestClient(app)
+
+def _nuevo_email(sufijo: str) -> str:
+    return f"admin_{sufijo}_{uuid.uuid4().hex}@example.com"
+
+
+def _admin_headers() -> dict:
+    email = _nuevo_email("partidos_admin")
+    password = "Pass12345"
+
+    # Agrega este email a la allowlist (sin pisar los existentes).
+    existing = os.getenv("ADMIN_EMAILS", "")
+    os.environ["ADMIN_EMAILS"] = ",".join([v for v in [existing, email] if v])
+
+    resp_reg = client.post("/usuarios/registro", json={"email": email, "password": password})
+    assert resp_reg.status_code == 200, resp_reg.text
+
+    resp_login = client.post("/usuarios/login", data={"username": email, "password": password})
+    assert resp_login.status_code == 200, resp_login.text
+
+    token = resp_login.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+_ADMIN_HEADERS = None
+
+
+def admin_headers() -> dict:
+    global _ADMIN_HEADERS
+    if _ADMIN_HEADERS is None:
+        _ADMIN_HEADERS = _admin_headers()
+    return _ADMIN_HEADERS
 
 
 # -------------------------------------------------------------------
@@ -58,7 +90,7 @@ def _crear_partido_admin(sufijo: str = "BASE"):
     match_id = _nuevo_match_id(sufijo)
     payload = _payload_partido(match_id)
 
-    resp = client.post("/partidos-admin/partidos", json=payload)
+    resp = client.post("/partidos-admin/partidos", json=payload, headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -78,7 +110,7 @@ def test_crear_partido_admin_ok():
     match_id = _nuevo_match_id("CREAR")
     payload = _payload_partido(match_id)
 
-    resp = client.post("/partidos-admin/partidos", json=payload)
+    resp = client.post("/partidos-admin/partidos", json=payload, headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -104,12 +136,12 @@ def test_crear_partido_admin_match_id_duplicado():
 
     # Primer alta (OK)
     payload1 = _payload_partido(match_id)
-    resp1 = client.post("/partidos-admin/partidos", json=payload1)
+    resp1 = client.post("/partidos-admin/partidos", json=payload1, headers=admin_headers())
     assert resp1.status_code == 200, resp1.text
 
     # Segundo alta con el mismo match_id → 409
     payload2 = _payload_partido(match_id)
-    resp2 = client.post("/partidos-admin/partidos", json=payload2)
+    resp2 = client.post("/partidos-admin/partidos", json=payload2, headers=admin_headers())
     assert resp2.status_code == 409
     data2 = resp2.json()
     assert "Ya existe un partido con ese match_id" in data2["detail"]
@@ -126,7 +158,7 @@ def test_listar_partidos_admin_incluye_recien_creado():
     """
     partido = _crear_partido_admin(sufijo="LISTAR")
 
-    resp = client.get("/partidos-admin/partidos")
+    resp = client.get("/partidos-admin/partidos", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -150,7 +182,7 @@ def test_obtener_partido_admin_por_id_ok():
     partido = _crear_partido_admin(sufijo="DETALLE")
     partido_id = partido["id"]
 
-    resp = client.get(f"/partidos-admin/partidos/{partido_id}")
+    resp = client.get(f"/partidos-admin/partidos/{partido_id}", headers=admin_headers())
     assert resp.status_code == 200, resp.text
 
     data = resp.json()
@@ -164,7 +196,7 @@ def test_obtener_partido_admin_por_id_no_encontrado():
     """
     Si el ID no existe, debe devolver 404 'Partido no encontrado'.
     """
-    resp = client.get("/partidos-admin/partidos/99999999")
+    resp = client.get("/partidos-admin/partidos/99999999", headers=admin_headers())
     assert resp.status_code == 404
     data = resp.json()
     assert "Partido no encontrado" in data["detail"]
