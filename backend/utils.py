@@ -13,9 +13,6 @@ import pandas as pd
 from backend.database import DATABASE_PATH
 
 SECRET_KEY = os.getenv("SECRET_KEY")
-if not SECRET_KEY or not SECRET_KEY.strip():
-    raise RuntimeError("SECRET_KEY no está configurada. Definila como variable de entorno (por ejemplo en tu .env/compose).")
-
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 
 logger = logging.getLogger(__name__)
@@ -27,6 +24,16 @@ _LEVELS = {
     "ERROR": logging.ERROR,
     "CRITICAL": logging.CRITICAL,
 }
+
+def _require_secret_key() -> str:
+    secret = os.getenv("SECRET_KEY")
+    if secret and secret.strip():
+        return secret
+    if SECRET_KEY and str(SECRET_KEY).strip():
+        return str(SECRET_KEY)
+    raise RuntimeError(
+        "SECRET_KEY no está configurada. Definila como variable de entorno (por ejemplo en tu .env/compose)."
+    )
 
 def log_verbose(message: str, level: str = "INFO") -> str:
     """
@@ -103,10 +110,11 @@ def crear_token_jwt(data: dict, expires_delta: timedelta = timedelta(hours=1)):
     """
     Genera un token JWT a partir de un diccionario de datos (usualmente con 'sub': email).
     """
+    secret_key = _require_secret_key()
     to_encode = data.copy()
     expire = datetime.utcnow() + expires_delta
     to_encode.update({"exp": expire})
-    token = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    token = jwt.encode(to_encode, secret_key, algorithm=ALGORITHM)
     return token
 
 
@@ -116,8 +124,9 @@ def verificar_token_jwt(token: str):
     Devuelve el payload (datos internos) si es válido.
     Lanza HTTP 401 si el token está expirado o es inválido.
     """
+    secret_key = _require_secret_key()
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, secret_key, algorithms=[ALGORITHM])
         if "sub" not in payload:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

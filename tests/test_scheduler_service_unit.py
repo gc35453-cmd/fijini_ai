@@ -61,10 +61,11 @@ class DummyScheduler:
 
 def test_start_scheduler_no_inicia_si_env_desactivado(monkeypatch):
     """
-    Si ML_SCHEDULER_ENABLED != 'true', start_scheduler no debe crear scheduler.
+    Si SCHEDULER_ENABLED != 'true', start_scheduler no debe crear scheduler.
     """
 
-    monkeypatch.setenv("ML_SCHEDULER_ENABLED", "false")
+    monkeypatch.setenv("SCHEDULER_ENABLED", "false")
+    monkeypatch.setenv("ML_SCHEDULER_ENABLED", "true")
     monkeypatch.setattr(scheduler_service, "_scheduler", None, raising=False)
     # Para asegurar que no reviente al instanciar
     monkeypatch.setattr(scheduler_service, "BackgroundScheduler", DummyScheduler, raising=False)
@@ -75,11 +76,12 @@ def test_start_scheduler_no_inicia_si_env_desactivado(monkeypatch):
 
 def test_start_y_stop_scheduler_con_env_activado(monkeypatch):
     """
-    Si ML_SCHEDULER_ENABLED == 'true', start_scheduler debe crear un BackgroundScheduler,
+    Si SCHEDULER_ENABLED == 'true', start_scheduler debe crear un BackgroundScheduler,
     registrar un job y marcarlo como iniciado. stop_scheduler debe apagarlo.
     """
 
-    monkeypatch.setenv("ML_SCHEDULER_ENABLED", "true")
+    monkeypatch.setenv("SCHEDULER_ENABLED", "true")
+    monkeypatch.setenv("ML_SCHEDULER_ENABLED", "false")
     monkeypatch.setattr(scheduler_service, "_scheduler", None, raising=False)
     monkeypatch.setattr(scheduler_service, "BackgroundScheduler", DummyScheduler, raising=False)
 

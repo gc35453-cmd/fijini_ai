@@ -6,7 +6,6 @@ import xgboost as xgb
 from sklearn.calibration import CalibratedClassifierCV
 from datetime import datetime
 from typing import Dict, Optional, Tuple, List, Any
-from dotenv import load_dotenv
 import os
 import time
 import json
@@ -18,7 +17,6 @@ from backend.database import DATABASE_PATH
 from backend.utils import log_verbose, get_cached_data, set_cached_data  # Ajusta si está en utils.py
 from backend.services.model_service import predict_proba_from_dict
 from backend.services import api_football_service as af
-load_dotenv()
 API_FOOTBALL_KEY = os.getenv("API_FOOTBALL_KEY")
 OPENWEATHERMAP_API_KEY = os.getenv("OPENWEATHERMAP_API_KEY")
 THE_ODDS_API_KEY = os.getenv("THE_ODDS_API_KEY")

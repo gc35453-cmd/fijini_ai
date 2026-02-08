@@ -4,7 +4,7 @@ scheduler_service.py
 Servicio para planificar tareas automáticas de mantenimiento y entrenamiento del modelo ML.
 
 ✅ Compatibilidad: Python 3.12.8
-✅ Control total desde .env (variable: ML_SCHEDULER_ENABLED)
+✅ Control total desde .env (variables: SCHEDULER_ENABLED / ML_SCHEDULER_ENABLED)
 ✅ Evita ejecutar scripts automáticamente al iniciar el backend si está desactivado
 """
 import os
@@ -14,18 +14,9 @@ import logging
 from datetime import datetime, timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 
-# --------------------------------------------------------------------------
-# Configuración de logging
-# --------------------------------------------------------------------------
-log = logging.getLogger("scheduler_service")
-log.setLevel(logging.INFO)
+from backend.config import is_scheduler_enabled
 
-# Mostrar logs también en la consola si no hay handlers activos
-if not log.handlers:
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
-    log.addHandler(console_handler)
-
+logger = logging.getLogger(__name__)
 _scheduler = None  # Instancia global del programador
 RETRAIN_INTERVAL_DAYS = 7  # Cada cuántos días reentrenar el modelo
 SCRIPT_TIMEOUT_SECONDS = int(os.getenv("ML_SCRIPT_TIMEOUT_SECONDS", "300"))
@@ -77,21 +68,21 @@ def _job_retrain():
     """
     Tarea programada para regenerar el dataset y reentrenar el modelo.
     """
-    log.info("Ejecutando tarea programada de reentrenamiento...")
+    logger.info("Ejecutando tarea programada de reentrenamiento...")
 
     try:
         # 1) Generar dataset (si falla, abortar)
         _run_script("scripts/generate_dataset.py")
-        log.info("✅ Dataset regenerado correctamente.")
+        logger.info("✅ Dataset regenerado correctamente.")
 
         # 2) Entrenar modelo (si falla, reportar error)
         _run_script("scripts/train_model.py")
-        log.info("✅ Modelo reentrenado correctamente.")
+        logger.info("✅ Modelo reentrenado correctamente.")
 
-        log.info("✅ Reentrenamiento completado correctamente.")
+        logger.info("✅ Reentrenamiento completado correctamente.")
 
     except Exception as e:
-        log.error(f"❌ Error durante el reentrenamiento automático: {e}")
+        logger.error("❌ Error durante el reentrenamiento automático: %s", e)
 
 # --------------------------------------------------------------------------
 # Scheduler principal
@@ -99,17 +90,17 @@ def _job_retrain():
 def start_scheduler():
     """
     Inicia el scheduler si está habilitado por configuración.
-    Controlado por la variable de entorno ML_SCHEDULER_ENABLED.
+    Controlado por las variables SCHEDULER_ENABLED / ML_SCHEDULER_ENABLED.
     """
     global _scheduler
 
     # 🔒 Protección: Solo inicia si está habilitado
-    if os.getenv("ML_SCHEDULER_ENABLED", "false").lower() != "true":
-        log.info("Scheduler ML deshabilitado por configuración (.env).")
+    if not is_scheduler_enabled():
+        logger.info("Scheduler ML deshabilitado por configuración (.env).")
         return
 
     if _scheduler is not None:
-        log.info("Scheduler ML ya se encuentra en ejecución.")
+        logger.info("Scheduler ML ya se encuentra en ejecución.")
         return
 
     _scheduler = BackgroundScheduler()
@@ -123,7 +114,7 @@ def start_scheduler():
     )
 
     _scheduler.start()
-    log.info("🧠 Scheduler ML iniciado correctamente.")
+    logger.info("🧠 Scheduler ML iniciado correctamente.")
 
 
 # --------------------------------------------------------------------------
@@ -135,7 +126,7 @@ def stop_scheduler():
     if _scheduler:
         _scheduler.shutdown()
         _scheduler = None
-        log.info("Scheduler ML detenido correctamente.")
+        logger.info("Scheduler ML detenido correctamente.")
 
 
 # --------------------------------------------------------------------------
@@ -153,7 +144,7 @@ if __name__ == "__main__":
     from dotenv import load_dotenv
     load_dotenv()
 
-    if os.getenv("ML_SCHEDULER_ENABLED", "false").lower() == "true":
+    if is_scheduler_enabled():
         print("🧠 Iniciando scheduler manual (modo desarrollo)...")
         start_scheduler()
     else:

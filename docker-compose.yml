@@ -13,10 +13,13 @@ services:
       - "8000:8000"
     environment:
       - DATABASE_URL=sqlite:///./database/fijini.db
-      - SECRET_KEY=${SECRET_KEY:-default_secret_key_change_in_production}
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set}
       - DEBUG=${DEBUG:-False}
       - API_FOOTBALL_KEY=${API_FOOTBALL_KEY:-your_api_key}
       - LOG_LEVEL=INFO
+      - 'ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-["http://localhost:5173"]}'
+      - SCHEDULER_ENABLED=${SCHEDULER_ENABLED:-false}
+      - ML_ENABLED=${ML_ENABLED:-false}
     volumes:
       # Persistir base de datos
       - ./database:/app/database
