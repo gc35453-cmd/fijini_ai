@@ -35,6 +35,7 @@ def list_value_signals(
     min_edge: float = Query(0.0),
     min_ev: float = Query(0.0),
     only_complete_baseline: bool = Query(True),
+    include_incomplete: bool = Query(False),
     limit: int = Query(200, ge=1, le=1000),
     offset: int = Query(0, ge=0),
 ) -> Dict[str, Any]:
@@ -48,12 +49,8 @@ def list_value_signals(
             conn.row_factory = sqlite3.Row
             snapshot_date_used = _resolve_snapshot_date(conn, snapshot_date)
 
-            where_clauses: List[str] = [
-                "snapshot_date = ?",
-                "edge >= ?",
-                "ev_market >= ?",
-            ]
-            params: List[Any] = [snapshot_date_used, min_edge, min_ev]
+            where_clauses: List[str] = ["snapshot_date = ?"]
+            params: List[Any] = [snapshot_date_used]
 
             if market_id is not None:
                 where_clauses.append("market_id = ?")
@@ -61,6 +58,20 @@ def list_value_signals(
 
             if only_complete_baseline:
                 where_clauses.append("p_ref_novig IS NOT NULL")
+                where_clauses.append("edge >= ?")
+                params.append(min_edge)
+                where_clauses.append("ev_market >= ?")
+                params.append(min_ev)
+            elif include_incomplete:
+                where_clauses.append("(edge >= ? OR edge IS NULL)")
+                params.append(min_edge)
+                where_clauses.append("(ev_market >= ? OR ev_market IS NULL)")
+                params.append(min_ev)
+            else:
+                where_clauses.append("edge >= ?")
+                params.append(min_edge)
+                where_clauses.append("ev_market >= ?")
+                params.append(min_ev)
 
             where_sql = " AND ".join(where_clauses)
             sql = f"""
@@ -72,7 +83,12 @@ def list_value_signals(
                     status, goals_home, goals_away, outcome, note
                 FROM prematch_value_signals
                 WHERE {where_sql}
-                ORDER BY edge DESC, ev_market DESC, fixture_id ASC
+                ORDER BY
+                    (edge IS NULL) ASC,
+                    edge DESC,
+                    (ev_market IS NULL) ASC,
+                    ev_market DESC,
+                    fixture_id ASC
                 LIMIT ? OFFSET ?
             """
             params.extend([limit, offset])

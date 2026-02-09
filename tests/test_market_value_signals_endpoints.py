@@ -121,10 +121,10 @@ def _create_market_signals_db(
                     0.5882,
                     None,
                     None,
-                    0.0200,
-                    0.0200,
                     None,
-                    "missing baseline odds",
+                    None,
+                    None,
+                    "missing baseline odds for no-vig (bookmaker_id=4)",
                 ),
             ],
         )
@@ -142,6 +142,7 @@ def test_value_signals_default_returns_only_complete_baseline(tmp_path, monkeypa
         min_edge=0.0,
         min_ev=0.0,
         only_complete_baseline=True,
+        include_incomplete=False,
         limit=200,
         offset=0,
     )
@@ -155,7 +156,7 @@ def test_value_signals_default_returns_only_complete_baseline(tmp_path, monkeypa
     assert item["p_ref_novig"] is not None
 
 
-def test_value_signals_only_complete_false_returns_both_rows(tmp_path, monkeypatch):
+def test_value_signals_only_complete_false_without_include_incomplete_excludes_null_rows(tmp_path, monkeypatch):
     db_path = tmp_path / "value_signals_all_rows.db"
     _create_market_signals_db(db_path)
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
@@ -166,13 +167,56 @@ def test_value_signals_only_complete_false_returns_both_rows(tmp_path, monkeypat
         min_edge=0.0,
         min_ev=0.0,
         only_complete_baseline=False,
+        include_incomplete=False,
+        limit=200,
+        offset=0,
+    )
+    assert data["snapshot_date_used"] == "2026-02-07"
+    assert data["count"] == 1
+    assert len(data["items"]) == 1
+    assert data["items"][0]["fixture_id"] == 1001
+
+
+def test_value_signals_include_incomplete_true_returns_null_edge_rows(tmp_path, monkeypatch):
+    db_path = tmp_path / "value_signals_include_incomplete.db"
+    _create_market_signals_db(db_path)
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    data = market.list_value_signals(
+        snapshot_date=None,
+        market_id=None,
+        min_edge=-1.0,
+        min_ev=-1.0,
+        only_complete_baseline=False,
+        include_incomplete=True,
         limit=200,
         offset=0,
     )
     assert data["snapshot_date_used"] == "2026-02-07"
     assert data["count"] == 2
-    assert len(data["items"]) == 2
-    assert {item["fixture_id"] for item in data["items"]} == {1001, 1002}
+    assert any(item["edge"] is None for item in data["items"])
+    null_edge_items = [item for item in data["items"] if item["edge"] is None]
+    assert len(null_edge_items) >= 1
+    assert any("missing baseline odds" in (item.get("note") or "") for item in null_edge_items)
+
+
+def test_value_signals_only_complete_true_ignores_include_incomplete(tmp_path, monkeypatch):
+    db_path = tmp_path / "value_signals_only_complete_true.db"
+    _create_market_signals_db(db_path)
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    data = market.list_value_signals(
+        snapshot_date=None,
+        market_id=None,
+        min_edge=-1.0,
+        min_ev=-1.0,
+        only_complete_baseline=True,
+        include_incomplete=True,
+        limit=200,
+        offset=0,
+    )
+    assert data["count"] == 1
+    assert all(item["edge"] is not None for item in data["items"])
 
 
 def test_value_signals_market_id_filter(tmp_path, monkeypatch):
@@ -183,9 +227,10 @@ def test_value_signals_market_id_filter(tmp_path, monkeypatch):
     data = market.list_value_signals(
         snapshot_date=None,
         market_id=8,
-        min_edge=0.0,
-        min_ev=0.0,
+        min_edge=-1.0,
+        min_ev=-1.0,
         only_complete_baseline=False,
+        include_incomplete=True,
         limit=200,
         offset=0,
     )
@@ -206,6 +251,7 @@ def test_value_signals_snapshot_date_defaults_to_max(tmp_path, monkeypatch):
         min_edge=0.0,
         min_ev=0.0,
         only_complete_baseline=False,
+        include_incomplete=False,
         limit=200,
         offset=0,
     )
