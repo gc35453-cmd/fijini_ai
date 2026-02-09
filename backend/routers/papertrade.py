@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime
 import os
 import sqlite3
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend import database
 from backend.deps.auth import get_current_user
@@ -27,6 +28,23 @@ def _get_database_path() -> str:
     return os.getenv("DATABASE_PATH", database.DATABASE_PATH)
 
 
+def _ensure_fixtures_results_upsert_support(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS fixtures_results (
+            fixture_id INTEGER PRIMARY KEY,
+            status TEXT NOT NULL,
+            goals_home INTEGER,
+            goals_away INTEGER,
+            kickoff_utc TEXT
+        )
+        """
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_fixtures_results_fixture_id ON fixtures_results (fixture_id)"
+    )
+
+
 class PickRequest(BaseModel):
     snapshot_date: Optional[str] = None
     market_id: Optional[int] = None
@@ -35,6 +53,53 @@ class PickRequest(BaseModel):
     only_complete_baseline: bool = True
     include_incomplete: bool = False
     limit: int = Field(default=10, ge=1, le=1000)
+
+
+class FixtureResultUpsertItem(BaseModel):
+    fixture_id: int = Field(..., gt=0)
+    status: str = Field(..., min_length=1)
+    goals_home: Optional[int] = Field(default=None, ge=0)
+    goals_away: Optional[int] = Field(default=None, ge=0)
+    kickoff_utc: Optional[str] = None
+
+    @field_validator("status")
+    @classmethod
+    def normalize_status(cls, value: str) -> str:
+        normalized = value.strip().upper()
+        if not normalized:
+            raise ValueError("status must be a non-empty string")
+        return normalized
+
+    @field_validator("kickoff_utc")
+    @classmethod
+    def validate_kickoff_utc(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+
+        kickoff = value.strip()
+        if not kickoff:
+            raise ValueError("kickoff_utc must be an ISO-8601 string or null")
+
+        try:
+            datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("kickoff_utc must be an ISO-8601 string or null") from exc
+
+        return kickoff
+
+    @model_validator(mode="after")
+    def validate_goals_for_ft_status(self) -> "FixtureResultUpsertItem":
+        if self.status == "FT" and (self.goals_home is None or self.goals_away is None):
+            raise ValueError("goals_home and goals_away are required when status is FT")
+        return self
+
+
+class FixturesResultsUpsertRequest(BaseModel):
+    items: List[FixtureResultUpsertItem] = Field(..., min_length=1)
+
+
+class FixturesResultsUpsertResponse(BaseModel):
+    upserted: int = Field(..., ge=0)
 
 
 @router.post("/pick")
@@ -88,6 +153,56 @@ def papertrade_settle() -> Dict[str, int]:
         raise HTTPException(status_code=500, detail=f"Unexpected error while settling paper bets: {exc}") from exc
 
     return {"settled_count": int(settled_count)}
+
+
+@router.post("/fixtures-results", response_model=FixturesResultsUpsertResponse)
+def papertrade_upsert_fixtures_results(
+    payload: FixturesResultsUpsertRequest,
+) -> FixturesResultsUpsertResponse:
+    db_path = _get_database_path()
+    rows = [
+        (
+            int(item.fixture_id),
+            str(item.status),
+            item.goals_home,
+            item.goals_away,
+            item.kickoff_utc,
+        )
+        for item in payload.items
+    ]
+
+    try:
+        with sqlite3.connect(db_path) as conn:
+            _ensure_fixtures_results_upsert_support(conn)
+            conn.executemany(
+                """
+                INSERT INTO fixtures_results (
+                    fixture_id,
+                    status,
+                    goals_home,
+                    goals_away,
+                    kickoff_utc
+                ) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(fixture_id) DO UPDATE SET
+                    status = excluded.status,
+                    goals_home = excluded.goals_home,
+                    goals_away = excluded.goals_away,
+                    kickoff_utc = excluded.kickoff_utc
+                """,
+                rows,
+            )
+            conn.commit()
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while upserting fixture results: {exc}") from exc
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=500, detail=f"Integrity error while upserting fixture results: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Unexpected error while upserting fixture results: {exc}",
+        ) from exc
+
+    return FixturesResultsUpsertResponse(upserted=len(rows))
 
 
 @router.get("/summary")
