@@ -10,7 +10,7 @@ from sqlalchemy import text
 
 from backend import database
 from backend.config import is_scheduler_enabled, parse_allowed_origins, validate_runtime_config
-from backend.routers import analisis, apuestas, ml_admin, partidos, partidos_admin, system, usuarios
+from backend.routers import analisis, apuestas, market, ml_admin, partidos, partidos_admin, system, usuarios
 
 # /ml router siempre disponible; scheduler opcional por entorno.
 ML_ENABLED = os.getenv("ML_ENABLED", "false").lower() == "true"
@@ -58,6 +58,7 @@ app.include_router(partidos.router)
 app.include_router(apuestas.router)
 app.include_router(partidos_admin.router)
 app.include_router(analisis.router)
+app.include_router(market.router)
 
 # Registrar routers secundarios
 app.include_router(system.router)
