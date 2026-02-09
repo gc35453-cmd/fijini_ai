@@ -3,7 +3,10 @@
 Compute market-based prematch value signals for Bundesliga (league_id=78, season=2025).
 
 Baseline (reference bookmaker): Pinnacle (bookmaker_id=4)
-Execution bookmaker: 1xBet (bookmaker_id=11)
+Execution bookmakers: one or more bookmaker IDs (default: 1xBet bookmaker_id=11).
+For each (fixture_id, market_id, selection), the script picks the best executable odd
+(MAX odd) across the configured execution bookmakers. Ties are broken by smaller
+bookmaker_id to keep deterministic selection.
 
 Markets:
   - bet_id=5  Goals Over/Under   selections: "Over 2.5", "Under 2.5"
@@ -26,7 +29,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 BASELINE_BOOKMAKER_ID = 4
 BASELINE_BOOKMAKER_NAME = "Pinnacle"
 EXEC_BOOKMAKER_ID = 11
-EXEC_BOOKMAKER_NAME = "1xBet"
+DEFAULT_EXEC_BOOKMAKER_IDS = (EXEC_BOOKMAKER_ID,)
 
 LEAGUE_ID = 78
 SEASON = 2025
@@ -138,12 +141,20 @@ def fetch_odds_rows(
     snapshot_date: str,
     league_id: int,
     season: int,
-    bookmaker_ids: Tuple[int, int],
-    bet_ids: Tuple[int, int],
+    bookmaker_ids: Iterable[int],
+    bet_ids: Iterable[int],
 ) -> List[sqlite3.Row]:
+    bookmaker_ids_list = [int(x) for x in bookmaker_ids]
+    bet_ids_list = [int(x) for x in bet_ids]
+    if not bookmaker_ids_list or not bet_ids_list:
+        return []
+
+    book_placeholders = ",".join(["?"] * len(bookmaker_ids_list))
+    bet_placeholders = ",".join(["?"] * len(bet_ids_list))
+
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
-        """
+        f"""
         SELECT snapshot_date, fixture_id, league_id, season,
                bookmaker_id, bookmaker_name,
                bet_id, bet_name,
@@ -152,12 +163,31 @@ def fetch_odds_rows(
         WHERE snapshot_date = ?
           AND league_id = ?
           AND season = ?
-          AND bookmaker_id IN (?, ?)
-          AND bet_id IN (?, ?)
+          AND bookmaker_id IN ({book_placeholders})
+          AND bet_id IN ({bet_placeholders})
         """,
-        (snapshot_date, league_id, season, bookmaker_ids[0], bookmaker_ids[1], bet_ids[0], bet_ids[1]),
+        [snapshot_date, league_id, season, *bookmaker_ids_list, *bet_ids_list],
     ).fetchall()
     return rows
+
+
+def parse_bookmaker_ids(raw: str) -> Tuple[int, ...]:
+    ids: List[int] = []
+    seen = set()
+    for token in (raw or "").split(","):
+        token = token.strip()
+        if not token:
+            continue
+        value = int(token)
+        if value <= 0:
+            raise ValueError("Bookmaker IDs must be positive integers.")
+        if value in seen:
+            continue
+        ids.append(value)
+        seen.add(value)
+    if not ids:
+        raise ValueError("At least one execution bookmaker ID is required.")
+    return tuple(ids)
 
 
 def implied_prob(odd: float) -> Optional[float]:
@@ -216,24 +246,43 @@ def compute_and_upsert(
     season: int = SEASON,
     baseline_book_id: int = BASELINE_BOOKMAKER_ID,
     exec_book_id: int = EXEC_BOOKMAKER_ID,
+    exec_book_ids: Optional[Iterable[int]] = None,
 ) -> Dict[str, Any]:
     ensure_schema(conn)
+    exec_ids = tuple(int(x) for x in exec_book_ids) if exec_book_ids is not None else (int(exec_book_id),)
+    if not exec_ids:
+        raise ValueError("At least one execution bookmaker ID is required.")
+    exec_id_set = set(exec_ids)
 
     rows = fetch_odds_rows(
         conn=conn,
         snapshot_date=snapshot_date,
         league_id=league_id,
         season=season,
-        bookmaker_ids=(baseline_book_id, exec_book_id),
+        bookmaker_ids=(baseline_book_id, *exec_ids),
         bet_ids=(5, 8),
     )
 
-    odds_map: Dict[Tuple[int, int, int, str], float] = {}
+    baseline_odds: Dict[Tuple[int, int, str], float] = {}
+    best_exec_odds: Dict[Tuple[int, int, str], Tuple[float, int, str]] = {}
     fixture_ids: List[int] = []
     for r in rows:
         fid = int(r["fixture_id"])
         fixture_ids.append(fid)
-        odds_map[(fid, int(r["bookmaker_id"]), int(r["bet_id"]), str(r["value"]))] = float(r["odd"])
+        bookmaker_id = int(r["bookmaker_id"])
+        bet_id = int(r["bet_id"])
+        value = str(r["value"])
+        odd = float(r["odd"])
+        bookmaker_name = str(r["bookmaker_name"])
+
+        key = (fid, bet_id, value)
+        if bookmaker_id == baseline_book_id:
+            baseline_odds[key] = odd
+
+        if bookmaker_id in exec_id_set:
+            prev = best_exec_odds.get(key)
+            if prev is None or odd > prev[0] or (odd == prev[0] and bookmaker_id < prev[1]):
+                best_exec_odds[key] = (odd, bookmaker_id, bookmaker_name)
 
     fixture_meta = fetch_fixture_meta(conn, fixture_ids)
 
@@ -253,12 +302,11 @@ def compute_and_upsert(
         for m in MARKETS:
             a_sel, b_sel = m.selections
 
-            odd_ref_a = odds_map.get((fid, baseline_book_id, m.bet_id, a_sel))
-            odd_ref_b = odds_map.get((fid, baseline_book_id, m.bet_id, b_sel))
-            odd_exec_a = odds_map.get((fid, exec_book_id, m.bet_id, a_sel))
-            odd_exec_b = odds_map.get((fid, exec_book_id, m.bet_id, b_sel))
-
-            exec_pairs = [(a_sel, odd_exec_a, odd_ref_a), (b_sel, odd_exec_b, odd_ref_b)]
+            odd_ref_a = baseline_odds.get((fid, m.bet_id, a_sel))
+            odd_ref_b = baseline_odds.get((fid, m.bet_id, b_sel))
+            exec_a = best_exec_odds.get((fid, m.bet_id, a_sel))
+            exec_b = best_exec_odds.get((fid, m.bet_id, b_sel))
+            exec_pairs = [(a_sel, exec_a, odd_ref_a), (b_sel, exec_b, odd_ref_b)]
 
             p_ref_a = implied_prob(odd_ref_a) if odd_ref_a is not None else None
             p_ref_b = implied_prob(odd_ref_b) if odd_ref_b is not None else None
@@ -268,9 +316,10 @@ def compute_and_upsert(
             if baseline_complete:
                 p_novig_a, p_novig_b = compute_no_vig_two_way(float(p_ref_a), float(p_ref_b))
 
-            for sel, odd_exec, odd_ref in exec_pairs:
-                if odd_exec is None:
+            for sel, exec_candidate, odd_ref in exec_pairs:
+                if exec_candidate is None:
                     continue
+                odd_exec, exec_bm_id, exec_bm_name = exec_candidate
 
                 p_raw = implied_prob(odd_ref) if odd_ref is not None else None
                 p_novig = None
@@ -335,7 +384,7 @@ def compute_and_upsert(
                         snapshot_date, fid, league_id, season,
                         kickoff_utc, home_team, away_team, status, goals_home, goals_away,
                         m.bet_id, m.bet_name, sel,
-                        baseline_book_id, BASELINE_BOOKMAKER_NAME, exec_book_id, EXEC_BOOKMAKER_NAME,
+                        baseline_book_id, BASELINE_BOOKMAKER_NAME, exec_bm_id, exec_bm_name,
                         odd_ref, odd_exec,
                         p_raw, p_novig, fair_odds, edge, ev_market,
                         outc, computed_at, note,
@@ -356,13 +405,19 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default=os.getenv("DATABASE_PATH", "database/fijini.db"))
     ap.add_argument("--snapshot-date", default=None)
+    ap.add_argument(
+        "--exec-bookmaker-ids",
+        default=os.getenv("EXEC_BOOKMAKER_IDS", ",".join(str(x) for x in DEFAULT_EXEC_BOOKMAKER_IDS)),
+        help='Comma-separated execution bookmaker IDs (example: "11,8,2").',
+    )
     args = ap.parse_args()
+    exec_book_ids = parse_bookmaker_ids(args.exec_bookmaker_ids)
 
     with sqlite3.connect(args.db) as conn:
         snapshot = args.snapshot_date or get_latest_snapshot_date(conn)
         if not snapshot:
             raise SystemExit("No snapshot_date found in odds_prematch.")
-        summary = compute_and_upsert(conn, snapshot_date=snapshot)
+        summary = compute_and_upsert(conn, snapshot_date=snapshot, exec_book_ids=exec_book_ids)
         print("summary " + " ".join(f"{k}={v}" for k, v in summary.items()))
     return 0
 
