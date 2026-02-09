@@ -1,0 +1,212 @@
+import sqlite3
+import tempfile
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.papertrade_bundesliga_value_signals import (  # noqa: E402
+    ensure_paper_bets_schema,
+    pick_paper_bets,
+    settle_pending_bets,
+)
+
+
+def _create_base_schema(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE prematch_value_signals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            snapshot_date TEXT NOT NULL,
+            fixture_id INTEGER NOT NULL,
+            market_id INTEGER NOT NULL,
+            market_name TEXT NOT NULL,
+            selection TEXT NOT NULL,
+            bookmaker_exec_id INTEGER NOT NULL,
+            bookmaker_exec_name TEXT NOT NULL,
+            odd_exec REAL NOT NULL,
+            fair_odds REAL,
+            edge REAL,
+            ev_market REAL,
+            kickoff_utc TEXT,
+            status TEXT,
+            p_ref_novig REAL,
+            note TEXT
+        );
+        """
+    )
+
+    conn.execute(
+        """
+        CREATE TABLE fixtures_results (
+            fixture_id INTEGER PRIMARY KEY,
+            status TEXT NOT NULL,
+            goals_home INTEGER,
+            goals_away INTEGER,
+            kickoff_utc TEXT
+        );
+        """
+    )
+    conn.commit()
+
+
+def test_pick_inserts_unique_rows_deterministically() -> None:
+    with tempfile.NamedTemporaryFile(suffix=".db") as tf:
+        with sqlite3.connect(tf.name) as conn:
+            _create_base_schema(conn)
+            ensure_paper_bets_schema(conn)
+
+            snapshot = "2026-02-07"
+            conn.executemany(
+                """
+                INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (1001, "NS", None, None, "2026-02-07T15:30:00+00:00"),
+                    (1002, "NS", None, None, "2026-02-07T17:30:00+00:00"),
+                    (1003, "NS", None, None, "2026-02-07T19:30:00+00:00"),
+                ],
+            )
+            conn.executemany(
+                """
+                INSERT INTO prematch_value_signals (
+                    snapshot_date, fixture_id, market_id, market_name, selection,
+                    bookmaker_exec_id, bookmaker_exec_name, odd_exec,
+                    fair_odds, edge, ev_market, kickoff_utc, status, p_ref_novig, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (snapshot, 1001, 5, "Goals Over/Under", "Over 2.5", 11, "1xBet", 2.00, 1.90, 0.11, 0.20, "2026-02-07T15:30:00+00:00", "NS", 0.50, None),
+                    (snapshot, 1002, 5, "Goals Over/Under", "Over 2.5", 11, "1xBet", 2.10, 1.90, 0.15, 0.20, "2026-02-07T17:30:00+00:00", "NS", 0.50, None),
+                    (snapshot, 1003, 5, "Goals Over/Under", "Over 2.5", 11, "1xBet", 1.80, 1.70, 0.05, 0.10, "2026-02-07T19:30:00+00:00", "NS", 0.58, None),
+                ],
+            )
+            conn.commit()
+
+            out_1 = pick_paper_bets(
+                conn,
+                snapshot_date=snapshot,
+                market_id=5,
+                min_edge=0.0,
+                min_ev=0.0,
+                only_complete_baseline=True,
+                include_incomplete=False,
+                limit=2,
+            )
+            assert out_1["picked_rows_inserted"] == 2
+
+            rows = conn.execute(
+                """
+                SELECT fixture_id
+                FROM paper_bets
+                ORDER BY id ASC
+                """
+            ).fetchall()
+            assert [r[0] for r in rows] == [1002, 1001]
+
+            out_2 = pick_paper_bets(
+                conn,
+                snapshot_date=snapshot,
+                market_id=5,
+                min_edge=0.0,
+                min_ev=0.0,
+                only_complete_baseline=True,
+                include_incomplete=False,
+                limit=2,
+            )
+            assert out_2["picked_rows_inserted"] == 0
+            count = conn.execute("SELECT COUNT(*) FROM paper_bets").fetchone()[0]
+            assert count == 2
+
+
+def test_settle_computes_result_and_roi_for_market_5_and_8() -> None:
+    with tempfile.NamedTemporaryFile(suffix=".db") as tf:
+        with sqlite3.connect(tf.name) as conn:
+            _create_base_schema(conn)
+            ensure_paper_bets_schema(conn)
+
+            conn.executemany(
+                """
+                INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (2001, "FT", 1, 1, "2026-02-07T15:30:00+00:00"),
+                    (2002, "FT", 2, 1, "2026-02-07T17:30:00+00:00"),
+                ],
+            )
+
+            conn.executemany(
+                """
+                INSERT INTO paper_bets (
+                    snapshot_date, fixture_id, market_id, market_name, selection,
+                    bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    ("2026-02-07", 2001, 5, "Goals Over/Under", "Over 2.5", 11, "1xBet", 1.80, 1.90, 0.02, 0.01, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None),
+                    ("2026-02-07", 2002, 8, "Both Teams Score", "Yes", 11, "1xBet", 2.10, 2.00, 0.05, 0.06, "2026-02-07T17:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None),
+                ],
+            )
+            conn.commit()
+
+            settled = settle_pending_bets(conn)
+            assert settled == 2
+
+            rows = conn.execute(
+                """
+                SELECT fixture_id, result, roi, settled_at_utc
+                FROM paper_bets
+                ORDER BY fixture_id
+                """
+            ).fetchall()
+            by_fixture = {r[0]: r for r in rows}
+
+            assert by_fixture[2001][1] == 0
+            assert by_fixture[2001][2] == -1.0
+            assert by_fixture[2001][3] is not None
+
+            assert by_fixture[2002][1] == 1
+            assert by_fixture[2002][2] == 1.1
+            assert by_fixture[2002][3] is not None
+
+
+def test_pending_stays_pending_when_fixture_not_ft() -> None:
+    with tempfile.NamedTemporaryFile(suffix=".db") as tf:
+        with sqlite3.connect(tf.name) as conn:
+            _create_base_schema(conn)
+            ensure_paper_bets_schema(conn)
+
+            conn.execute(
+                """
+                INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (3001, "NS", None, None, "2026-02-07T15:30:00+00:00"),
+            )
+            conn.execute(
+                """
+                INSERT INTO paper_bets (
+                    snapshot_date, fixture_id, market_id, market_name, selection,
+                    bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                ("2026-02-07", 3001, 8, "Both Teams Score", "Yes", 11, "1xBet", 1.95, 1.90, 0.02, 0.03, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None),
+            )
+            conn.commit()
+
+            settled = settle_pending_bets(conn)
+            assert settled == 0
+
+            row = conn.execute(
+                "SELECT result, roi, settled_at_utc FROM paper_bets WHERE fixture_id = ?",
+                (3001,),
+            ).fetchone()
+            assert row[0] is None
+            assert row[1] is None
+            assert row[2] is None

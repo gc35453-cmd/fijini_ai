@@ -16,6 +16,7 @@ import { useAuth } from "../hooks/useAuth";
 import { MePage } from "../features/me/MePage";
 import { DebugPage } from "../features/debug/DebugPage";
 import { useSettings } from "../hooks/useSettings";
+import { MarketValueSignalsPage } from "../features/market/MarketValueSignalsPage";
 
 const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -84,6 +85,7 @@ export const router = createBrowserRouter([
       // Apuestas
       { path: "apuestas", element: <ApuestasRecomendarPage /> }, // Default a recomendar
       { path: "apuestas/historial", element: <ApuestasHistorialPage /> },
+      { path: "market/value-signals", element: <MarketValueSignalsPage /> },
       
       // Admin
       { path: "ml", element: <Navigate to="/settings?tab=ml" replace /> },
