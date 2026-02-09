@@ -1,0 +1,254 @@
+from pathlib import Path
+import sqlite3
+import sys
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+if str(BASE_DIR) not in sys.path:
+    sys.path.append(str(BASE_DIR))
+
+from backend.routers import papertrade  # noqa: E402
+
+
+def _create_base_schema(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE prematch_value_signals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            snapshot_date TEXT NOT NULL,
+            fixture_id INTEGER NOT NULL,
+            market_id INTEGER NOT NULL,
+            market_name TEXT NOT NULL,
+            selection TEXT NOT NULL,
+            bookmaker_exec_id INTEGER NOT NULL,
+            bookmaker_exec_name TEXT NOT NULL,
+            odd_exec REAL NOT NULL,
+            fair_odds REAL,
+            edge REAL,
+            ev_market REAL,
+            kickoff_utc TEXT,
+            status TEXT,
+            p_ref_novig REAL,
+            note TEXT
+        );
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE fixtures_results (
+            fixture_id INTEGER PRIMARY KEY,
+            status TEXT NOT NULL,
+            goals_home INTEGER,
+            goals_away INTEGER,
+            kickoff_utc TEXT
+        );
+        """
+    )
+    conn.commit()
+
+
+def _insert_signal(
+    conn: sqlite3.Connection,
+    snapshot_date: str,
+    fixture_id: int,
+    market_id: int,
+    market_name: str,
+    selection: str,
+    odd_exec: float,
+    edge: float | None,
+    ev_market: float | None,
+    p_ref_novig: float | None,
+    note: str | None = None,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO prematch_value_signals (
+            snapshot_date, fixture_id, market_id, market_name, selection,
+            bookmaker_exec_id, bookmaker_exec_name, odd_exec,
+            fair_odds, edge, ev_market, kickoff_utc, status, p_ref_novig, note
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            snapshot_date,
+            fixture_id,
+            market_id,
+            market_name,
+            selection,
+            11,
+            "1xBet",
+            odd_exec,
+            2.0,
+            edge,
+            ev_market,
+            "2026-02-07T15:30:00+00:00",
+            "NS",
+            p_ref_novig,
+            note,
+        ),
+    )
+
+
+def test_papertrade_pick_is_idempotent_and_counts_rows(tmp_path, monkeypatch):
+    db_path = tmp_path / "papertrade_pick.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    with sqlite3.connect(db_path) as conn:
+        _create_base_schema(conn)
+        conn.executemany(
+            """
+            INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            [
+                (5001, "NS", None, None, "2026-02-07T15:30:00+00:00"),
+                (5002, "NS", None, None, "2026-02-07T17:30:00+00:00"),
+                (5003, "NS", None, None, "2026-02-07T19:30:00+00:00"),
+            ],
+        )
+        _insert_signal(conn, "2026-02-07", 5001, 5, "Goals Over/Under", "Over 2.5", 2.0, 0.10, 0.12, 0.52)
+        _insert_signal(conn, "2026-02-07", 5002, 8, "Both Teams Score", "Yes", 1.8, 0.08, 0.10, 0.56)
+        _insert_signal(
+            conn,
+            "2026-02-07",
+            5003,
+            8,
+            "Both Teams Score",
+            "No",
+            1.95,
+            None,
+            None,
+            None,
+            "missing baseline odds for no-vig (bookmaker_id=4)",
+        )
+        conn.commit()
+
+    payload = papertrade.PickRequest(
+        snapshot_date="2026-02-07",
+        min_edge=0,
+        min_ev=0,
+        only_complete_baseline=False,
+        include_incomplete=True,
+        limit=10,
+    )
+    out1 = papertrade.papertrade_pick(payload)
+    assert out1["snapshot_date_used"] == "2026-02-07"
+    assert out1["candidates_seen"] == 3
+    assert out1["skipped_incomplete"] == 1
+    assert out1["picked_rows_inserted"] == 2
+
+    out2 = papertrade.papertrade_pick(payload)
+    assert out2["picked_rows_inserted"] == 0
+
+    with sqlite3.connect(db_path) as conn:
+        total = conn.execute("SELECT COUNT(*) FROM paper_bets").fetchone()[0]
+        assert total == 2
+
+
+def test_papertrade_settle_updates_result_and_roi(tmp_path, monkeypatch):
+    db_path = tmp_path / "papertrade_settle.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    with sqlite3.connect(db_path) as conn:
+        _create_base_schema(conn)
+        conn.executemany(
+            """
+            INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            [
+                (5101, "FT", 2, 1, "2026-02-07T15:30:00+00:00"),
+                (5102, "FT", 1, 0, "2026-02-07T17:30:00+00:00"),
+            ],
+        )
+        _insert_signal(conn, "2026-02-07", 5101, 5, "Goals Over/Under", "Over 2.5", 2.00, 0.12, 0.13, 0.50)
+        _insert_signal(conn, "2026-02-07", 5102, 8, "Both Teams Score", "Yes", 1.90, 0.07, 0.05, 0.58)
+        conn.commit()
+
+    out_pick = papertrade.papertrade_pick(papertrade.PickRequest(snapshot_date="2026-02-07", limit=10))
+    assert out_pick["picked_rows_inserted"] == 2
+
+    out_settle = papertrade.papertrade_settle()
+    assert out_settle["settled_count"] == 2
+
+    with sqlite3.connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT fixture_id, result, roi
+            FROM paper_bets
+            ORDER BY fixture_id
+            """
+        ).fetchall()
+        by_fixture = {r[0]: r for r in rows}
+        assert by_fixture[5101][1] == 1
+        assert by_fixture[5101][2] == 1.0
+        assert by_fixture[5102][1] == 0
+        assert by_fixture[5102][2] == -1.0
+
+
+def test_papertrade_summary_returns_expected_aggregates(tmp_path, monkeypatch):
+    db_path = tmp_path / "papertrade_summary.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    with sqlite3.connect(db_path) as conn:
+        _create_base_schema(conn)
+        conn.executemany(
+            """
+            INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            [
+                (5201, "FT", 3, 1, "2026-02-07T15:30:00+00:00"),
+                (5202, "FT", 0, 2, "2026-02-07T17:30:00+00:00"),
+            ],
+        )
+        _insert_signal(conn, "2026-02-07", 5201, 5, "Goals Over/Under", "Over 2.5", 2.20, 0.10, 0.11, 0.48)
+        _insert_signal(conn, "2026-02-07", 5202, 8, "Both Teams Score", "Yes", 1.80, 0.04, 0.03, 0.60)
+        conn.commit()
+
+    papertrade.papertrade_pick(papertrade.PickRequest(snapshot_date="2026-02-07", limit=10))
+    papertrade.papertrade_settle()
+
+    data = papertrade.papertrade_summary(snapshot_date="2026-02-07")
+    assert data["total_bets"] == 2
+    assert data["pending"] == 0
+    assert data["wins"] == 1
+    assert data["losses"] == 1
+    assert data["win_rate"] == 0.5
+    assert isinstance(data["breakdown_by_market"], list)
+    assert isinstance(data["breakdown_by_book"], list)
+    assert len(data["breakdown_by_market"]) == 2
+    assert len(data["breakdown_by_book"]) == 1
+
+
+def test_papertrade_bets_filters_snapshot_and_result(tmp_path, monkeypatch):
+    db_path = tmp_path / "papertrade_bets.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    with sqlite3.connect(db_path) as conn:
+        _create_base_schema(conn)
+        conn.executemany(
+            """
+            INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            [
+                (5301, "FT", 2, 1, "2026-02-07T15:30:00+00:00"),
+                (5302, "FT", 0, 1, "2026-02-07T17:30:00+00:00"),
+                (5303, "NS", None, None, "2026-02-08T19:30:00+00:00"),
+            ],
+        )
+        _insert_signal(conn, "2026-02-07", 5301, 5, "Goals Over/Under", "Over 2.5", 2.00, 0.11, 0.10, 0.50)
+        _insert_signal(conn, "2026-02-07", 5302, 8, "Both Teams Score", "Yes", 1.90, 0.05, 0.04, 0.55)
+        _insert_signal(conn, "2026-02-08", 5303, 5, "Goals Over/Under", "Under 2.5", 1.85, 0.03, 0.02, 0.52)
+        conn.commit()
+
+    papertrade.papertrade_pick(papertrade.PickRequest(snapshot_date="2026-02-07", limit=10))
+    papertrade.papertrade_pick(papertrade.PickRequest(snapshot_date="2026-02-08", limit=10))
+    papertrade.papertrade_settle()
+
+    data_snapshot = papertrade.papertrade_bets(snapshot_date="2026-02-07", market_id=None, result=None, limit=100, offset=0)
+    assert data_snapshot["count"] == 2
+    assert all(item["snapshot_date"] == "2026-02-07" for item in data_snapshot["items"])
+
+    data_win = papertrade.papertrade_bets(snapshot_date=None, market_id=None, result="win", limit=100, offset=0)
+    assert data_win["count"] >= 1
+    assert all(item["result"] == 1 for item in data_win["items"])

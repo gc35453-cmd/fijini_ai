@@ -17,6 +17,7 @@ import { MePage } from "../features/me/MePage";
 import { DebugPage } from "../features/debug/DebugPage";
 import { useSettings } from "../hooks/useSettings";
 import { MarketValueSignalsPage } from "../features/market/MarketValueSignalsPage";
+import { PapertradePage } from "../features/papertrade/PapertradePage";
 
 const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -86,6 +87,7 @@ export const router = createBrowserRouter([
       { path: "apuestas", element: <ApuestasRecomendarPage /> }, // Default a recomendar
       { path: "apuestas/historial", element: <ApuestasHistorialPage /> },
       { path: "market/value-signals", element: <MarketValueSignalsPage /> },
+      { path: "papertrade", element: <PapertradePage /> },
       
       // Admin
       { path: "ml", element: <Navigate to="/settings?tab=ml" replace /> },

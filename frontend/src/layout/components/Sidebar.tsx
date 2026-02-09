@@ -8,6 +8,7 @@ import {
   History,
   Settings,
   BarChart3,
+  BadgeDollarSign,
 } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 
@@ -22,6 +23,7 @@ const NAV: NavItem[] = [
   { path: "/partidos", label: "Matches", icon: <Trophy size={20} /> },
   { path: "/apuestas", label: "Opportunities", icon: <LineChart size={20} /> },
   { path: "/market/value-signals", label: "Value Signals", icon: <BarChart3 size={20} /> },
+  { path: "/papertrade", label: "Papertrade", icon: <BadgeDollarSign size={20} /> },
   { path: "/analisis", label: "Analysis History", icon: <History size={20} /> },
   { path: "/settings", label: "Settings", icon: <Settings size={20} /> },
 ];
