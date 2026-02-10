@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 import os
 import sqlite3
 from typing import Any, Dict, List, Literal, Optional
@@ -28,21 +28,13 @@ def _get_database_path() -> str:
     return os.getenv("DATABASE_PATH", database.DATABASE_PATH)
 
 
-def _ensure_fixtures_results_upsert_support(conn: sqlite3.Connection) -> None:
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS fixtures_results (
-            fixture_id INTEGER PRIMARY KEY,
-            status TEXT NOT NULL,
-            goals_home INTEGER,
-            goals_away INTEGER,
-            kickoff_utc TEXT
-        )
-        """
-    )
-    conn.execute(
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_fixtures_results_fixture_id ON fixtures_results (fixture_id)"
-    )
+def _utc_now_z() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _fixtures_results_columns(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute("PRAGMA table_info(fixtures_results)").fetchall()
+    return {str(row[1]) for row in rows}
 
 
 class PickRequest(BaseModel):
@@ -160,38 +152,85 @@ def papertrade_upsert_fixtures_results(
     payload: FixturesResultsUpsertRequest,
 ) -> FixturesResultsUpsertResponse:
     db_path = _get_database_path()
-    rows = [
-        (
-            int(item.fixture_id),
-            str(item.status),
-            item.goals_home,
-            item.goals_away,
-            item.kickoff_utc,
-        )
-        for item in payload.items
-    ]
+    incoming_fixture_ids = [int(item.fixture_id) for item in payload.items]
+    unique_fixture_ids = sorted(set(incoming_fixture_ids))
 
     try:
         with sqlite3.connect(db_path) as conn:
-            _ensure_fixtures_results_upsert_support(conn)
-            conn.executemany(
-                """
-                INSERT INTO fixtures_results (
-                    fixture_id,
-                    status,
-                    goals_home,
-                    goals_away,
-                    kickoff_utc
-                ) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(fixture_id) DO UPDATE SET
-                    status = excluded.status,
-                    goals_home = excluded.goals_home,
-                    goals_away = excluded.goals_away,
-                    kickoff_utc = excluded.kickoff_utc
+            placeholders = ", ".join("?" for _ in unique_fixture_ids)
+            existing_rows = conn.execute(
+                f"""
+                SELECT fixture_id
+                FROM fixtures_results
+                WHERE fixture_id IN ({placeholders})
                 """,
-                rows,
-            )
+                unique_fixture_ids,
+            ).fetchall()
+            existing_fixture_ids = {int(row[0]) for row in existing_rows}
+            missing_fixture_ids = [fid for fid in unique_fixture_ids if fid not in existing_fixture_ids]
+            if missing_fixture_ids:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "message": "Some fixture_ids were not found in fixtures_results.",
+                        "missing_fixture_ids": missing_fixture_ids,
+                    },
+                )
+
+            has_updated_at_utc = "updated_at_utc" in _fixtures_results_columns(conn)
+            now_utc = _utc_now_z()
+
+            if has_updated_at_utc:
+                rows = [
+                    (
+                        str(item.status),
+                        item.goals_home,
+                        item.goals_away,
+                        item.kickoff_utc,
+                        now_utc,
+                        int(item.fixture_id),
+                    )
+                    for item in payload.items
+                ]
+                conn.executemany(
+                    """
+                    UPDATE fixtures_results
+                    SET
+                        status = ?,
+                        goals_home = ?,
+                        goals_away = ?,
+                        kickoff_utc = COALESCE(?, kickoff_utc),
+                        updated_at_utc = ?
+                    WHERE fixture_id = ?
+                    """,
+                    rows,
+                )
+            else:
+                rows = [
+                    (
+                        str(item.status),
+                        item.goals_home,
+                        item.goals_away,
+                        item.kickoff_utc,
+                        int(item.fixture_id),
+                    )
+                    for item in payload.items
+                ]
+                conn.executemany(
+                    """
+                    UPDATE fixtures_results
+                    SET
+                        status = ?,
+                        goals_home = ?,
+                        goals_away = ?,
+                        kickoff_utc = COALESCE(?, kickoff_utc)
+                    WHERE fixture_id = ?
+                    """,
+                    rows,
+                )
             conn.commit()
+    except HTTPException:
+        raise
     except sqlite3.OperationalError as exc:
         raise HTTPException(status_code=500, detail=f"Database error while upserting fixture results: {exc}") from exc
     except sqlite3.IntegrityError as exc:

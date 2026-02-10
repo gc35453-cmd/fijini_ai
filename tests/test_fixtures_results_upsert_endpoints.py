@@ -81,11 +81,16 @@ def _create_papertrade_schema(conn: sqlite3.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE fixtures_results (
-            fixture_id INTEGER NOT NULL,
+            fixture_id INTEGER PRIMARY KEY,
+            league_id INTEGER NOT NULL,
+            season INTEGER NOT NULL,
+            kickoff_utc TEXT NOT NULL,
+            home_team TEXT NOT NULL,
+            away_team TEXT NOT NULL,
             status TEXT NOT NULL,
             goals_home INTEGER,
             goals_away INTEGER,
-            kickoff_utc TEXT
+            updated_at_utc TEXT NOT NULL
         );
         """
     )
@@ -173,10 +178,24 @@ async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_pa
         _create_papertrade_schema(conn)
         conn.execute(
             """
-            INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO fixtures_results (
+                fixture_id, league_id, season, kickoff_utc, home_team, away_team,
+                status, goals_home, goals_away, updated_at_utc
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (7001, "NS", None, None, "2026-02-07T19:30:00Z"),
+            (
+                7001,
+                78,
+                2025,
+                "2026-02-07T19:30:00Z",
+                "Team A",
+                "Team B",
+                "NS",
+                None,
+                None,
+                "2026-02-01T00:00:00Z",
+            ),
         )
         _insert_signal(
             conn=conn,
@@ -239,6 +258,20 @@ async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_pa
             (pending_fixture_id,),
         ).fetchone()[0]
         assert fixture_rows == 1
+        fixture_after = conn.execute(
+            """
+            SELECT status, goals_home, goals_away, kickoff_utc, updated_at_utc
+            FROM fixtures_results
+            WHERE fixture_id = ?
+            """,
+            (pending_fixture_id,),
+        ).fetchone()
+        assert fixture_after is not None
+        assert fixture_after[0] == "FT"
+        assert fixture_after[1] == 2
+        assert fixture_after[2] == 1
+        assert fixture_after[3] is not None
+        assert isinstance(fixture_after[4], str) and fixture_after[4].endswith("Z")
 
     settle_response = await api_client.post("/papertrade/settle", headers=headers)
     assert settle_response.status_code == 200, settle_response.text
@@ -292,3 +325,57 @@ async def test_fixtures_results_upsert_requires_auth(monkeypatch, tmp_path, api_
         },
     )
     assert response.status_code == 401, response.text
+
+
+@pytest.mark.anyio
+async def test_fixtures_results_upsert_returns_422_when_fixture_is_missing(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_upsert_missing_fixture.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_papertrade_schema(conn)
+        conn.execute(
+            """
+            INSERT INTO fixtures_results (
+                fixture_id, league_id, season, kickoff_utc, home_team, away_team,
+                status, goals_home, goals_away, updated_at_utc
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                7001,
+                78,
+                2025,
+                "2026-02-07T19:30:00Z",
+                "Team A",
+                "Team B",
+                "NS",
+                None,
+                None,
+                "2026-02-01T00:00:00Z",
+            ),
+        )
+        conn.commit()
+
+    response = await api_client.post(
+        "/papertrade/fixtures-results",
+        json={
+            "items": [
+                {
+                    "fixture_id": 999999,
+                    "status": "FT",
+                    "goals_home": 1,
+                    "goals_away": 0,
+                    "kickoff_utc": "2026-02-07T19:30:00Z",
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert response.status_code == 422, response.text
+    data = response.json()
+    assert "detail" in data
+    assert "missing_fixture_ids" in data["detail"]
+    assert data["detail"]["missing_fixture_ids"] == [999999]
