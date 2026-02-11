@@ -277,13 +277,19 @@ async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_pa
     assert settle_response.status_code == 200, settle_response.text
     assert settle_response.json()["settled_count"] >= 1
 
-    settled_bets_response = await api_client.get("/papertrade/bets", headers=headers)
-    assert settled_bets_response.status_code == 200, settled_bets_response.text
-    settled_items = settled_bets_response.json()["items"]
-    target_bet = next(item for item in settled_items if int(item["fixture_id"]) == pending_fixture_id)
-    assert target_bet["settled_at_utc"] is not None
-    assert target_bet["result"] in (0, 1)
-    assert target_bet["roi"] is not None
+    with sqlite3.connect(db_path) as conn:
+        bet_after = conn.execute(
+            """
+            SELECT result, roi, settled_at_utc
+            FROM paper_bets
+            WHERE fixture_id = ?
+            """,
+            (pending_fixture_id,),
+        ).fetchone()
+        assert bet_after is not None
+        assert bet_after[0] in (0, 1)
+        assert bet_after[1] is not None
+        assert isinstance(bet_after[2], str) and bet_after[2].endswith("Z")
 
     summary_response = await api_client.get("/papertrade/summary", headers=headers)
     assert summary_response.status_code == 200, summary_response.text

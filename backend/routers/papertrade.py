@@ -138,7 +138,14 @@ def papertrade_settle() -> Dict[str, int]:
     try:
         with sqlite3.connect(db_path) as conn:
             ensure_paper_bets_schema(conn)
-            settled_count = settle_pending_bets(conn)
+            pending_before = conn.execute(
+                "SELECT COUNT(*) FROM paper_bets WHERE result IS NULL"
+            ).fetchone()[0]
+            settle_pending_bets(conn)
+            pending_after = conn.execute(
+                "SELECT COUNT(*) FROM paper_bets WHERE result IS NULL"
+            ).fetchone()[0]
+            settled_count = max(0, int(pending_before) - int(pending_after))
     except sqlite3.OperationalError as exc:
         raise HTTPException(status_code=500, detail=f"Database error while settling paper bets: {exc}") from exc
     except Exception as exc:
