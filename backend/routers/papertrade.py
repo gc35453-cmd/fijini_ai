@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend import database
 from backend.deps.auth import get_current_user
+from backend.services import api_football_service
 from scripts.papertrade_bundesliga_value_signals import (
     ensure_paper_bets_schema,
     get_latest_snapshot_date,
@@ -35,6 +36,64 @@ def _utc_now_z() -> str:
 def _fixtures_results_columns(conn: sqlite3.Connection) -> set[str]:
     rows = conn.execute("PRAGMA table_info(fixtures_results)").fetchall()
     return {str(row[1]) for row in rows}
+
+
+def _extract_fixture_id(item: Dict[str, Any]) -> Optional[int]:
+    try:
+        fixture = item.get("fixture", {}) if isinstance(item, dict) else {}
+        raw = fixture.get("id")
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _extract_fixture_status(item: Dict[str, Any]) -> Optional[str]:
+    if not isinstance(item, dict):
+        return None
+    status = item.get("fixture", {}).get("status", {}).get("short")
+    if status is None:
+        status = item.get("status")
+    if status is None:
+        return None
+    normalized = str(status).strip().upper()
+    return normalized if normalized else None
+
+
+def _extract_fixture_goals(item: Dict[str, Any]) -> tuple[Optional[int], Optional[int]]:
+    if not isinstance(item, dict):
+        return None, None
+    goals = item.get("goals", {})
+    goals_home_raw = goals.get("home") if isinstance(goals, dict) else None
+    goals_away_raw = goals.get("away") if isinstance(goals, dict) else None
+
+    goals_home: Optional[int] = None
+    goals_away: Optional[int] = None
+
+    try:
+        if goals_home_raw is not None:
+            goals_home = int(goals_home_raw)
+    except (TypeError, ValueError):
+        goals_home = None
+    try:
+        if goals_away_raw is not None:
+            goals_away = int(goals_away_raw)
+    except (TypeError, ValueError):
+        goals_away = None
+
+    return goals_home, goals_away
+
+
+def _extract_fixture_kickoff_utc(item: Dict[str, Any]) -> Optional[str]:
+    if not isinstance(item, dict):
+        return None
+    fixture = item.get("fixture", {})
+    if not isinstance(fixture, dict):
+        return None
+    raw = fixture.get("date")
+    if raw is None:
+        return None
+    kickoff = str(raw).strip()
+    return kickoff if kickoff else None
 
 
 class PickRequest(BaseModel):
@@ -92,6 +151,28 @@ class FixturesResultsUpsertRequest(BaseModel):
 
 class FixturesResultsUpsertResponse(BaseModel):
     upserted: int = Field(..., ge=0)
+
+
+class SyncResultsRequest(BaseModel):
+    fixture_ids: Optional[List[int]] = None
+
+    @field_validator("fixture_ids")
+    @classmethod
+    def normalize_fixture_ids(cls, value: Optional[List[int]]) -> Optional[List[int]]:
+        if value is None:
+            return None
+
+        out: List[int] = []
+        seen: set[int] = set()
+        for raw in value:
+            fixture_id = int(raw)
+            if fixture_id <= 0:
+                raise ValueError("fixture_ids must contain positive integers")
+            if fixture_id in seen:
+                continue
+            seen.add(fixture_id)
+            out.append(fixture_id)
+        return out
 
 
 @router.post("/pick")
@@ -249,6 +330,197 @@ def papertrade_upsert_fixtures_results(
         ) from exc
 
     return FixturesResultsUpsertResponse(upserted=len(rows))
+
+
+@router.post("/sync-results")
+def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dict[str, Any]:
+    if not api_football_service.has_api_key_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="API_FOOTBALL_KEY is required for /papertrade/sync-results.",
+        )
+
+    db_path = _get_database_path()
+    requested_ids = list(payload.fixture_ids) if payload and payload.fixture_ids else []
+
+    try:
+        with sqlite3.connect(db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            ensure_paper_bets_schema(conn)
+
+            if not requested_ids:
+                pending_rows = conn.execute(
+                    """
+                    SELECT DISTINCT fixture_id
+                    FROM paper_bets
+                    WHERE result IS NULL
+                    ORDER BY fixture_id ASC
+                    """
+                ).fetchall()
+                requested_ids = [int(row["fixture_id"]) for row in pending_rows]
+
+            requested = len(requested_ids)
+            if requested == 0:
+                return {
+                    "requested": 0,
+                    "targeted": 0,
+                    "missing_fixture_ids": [],
+                    "skipped_ft": 0,
+                    "api_calls": 0,
+                    "updated": 0,
+                    "rate_limited": False,
+                    "not_returned_fixture_ids": [],
+                }
+
+            placeholders = ", ".join("?" for _ in requested_ids)
+            fixture_rows = conn.execute(
+                f"""
+                SELECT fixture_id, status
+                FROM fixtures_results
+                WHERE fixture_id IN ({placeholders})
+                """,
+                requested_ids,
+            ).fetchall()
+            status_by_fixture = {int(row["fixture_id"]): str(row["status"]).strip().upper() for row in fixture_rows}
+
+            missing_fixture_ids = [fid for fid in requested_ids if fid not in status_by_fixture]
+            skipped_ft = sum(1 for fid in requested_ids if status_by_fixture.get(fid) == "FT")
+            target_ids = [fid for fid in requested_ids if fid in status_by_fixture and status_by_fixture[fid] != "FT"]
+
+            api_calls = 0
+            rate_limited = False
+            updated = 0
+            not_returned_fixture_ids: List[int] = []
+
+            if target_ids:
+                fetch_out = api_football_service.fetch_fixtures_by_ids_meta(target_ids)
+                api_calls = int(fetch_out["api_calls"])
+                rate_limited = bool(fetch_out["rate_limited"])
+                fixtures = fetch_out["fixtures"] if isinstance(fetch_out.get("fixtures"), list) else []
+
+                fixtures_by_id: Dict[int, Dict[str, Any]] = {}
+                for item in fixtures:
+                    fixture_id = _extract_fixture_id(item)
+                    if fixture_id is None:
+                        continue
+                    if fixture_id not in target_ids:
+                        continue
+                    fixtures_by_id[fixture_id] = item
+
+                not_returned_fixture_ids = [fid for fid in target_ids if fid not in fixtures_by_id]
+
+                has_updated_at_utc = "updated_at_utc" in _fixtures_results_columns(conn)
+                has_kickoff_utc = "kickoff_utc" in _fixtures_results_columns(conn)
+                now_utc = _utc_now_z()
+
+                for fixture_id in target_ids:
+                    item = fixtures_by_id.get(fixture_id)
+                    if not item:
+                        continue
+
+                    status_short = _extract_fixture_status(item)
+                    if not status_short:
+                        continue
+
+                    goals_home, goals_away = _extract_fixture_goals(item)
+                    kickoff_utc = _extract_fixture_kickoff_utc(item)
+
+                    if has_updated_at_utc and has_kickoff_utc:
+                        cur = conn.execute(
+                            """
+                            UPDATE fixtures_results
+                            SET
+                                status = ?,
+                                goals_home = COALESCE(?, goals_home),
+                                goals_away = COALESCE(?, goals_away),
+                                kickoff_utc = COALESCE(?, kickoff_utc),
+                                updated_at_utc = ?
+                            WHERE fixture_id = ?
+                            """,
+                            (
+                                status_short,
+                                goals_home,
+                                goals_away,
+                                kickoff_utc,
+                                now_utc,
+                                int(fixture_id),
+                            ),
+                        )
+                    elif has_updated_at_utc:
+                        cur = conn.execute(
+                            """
+                            UPDATE fixtures_results
+                            SET
+                                status = ?,
+                                goals_home = COALESCE(?, goals_home),
+                                goals_away = COALESCE(?, goals_away),
+                                updated_at_utc = ?
+                            WHERE fixture_id = ?
+                            """,
+                            (
+                                status_short,
+                                goals_home,
+                                goals_away,
+                                now_utc,
+                                int(fixture_id),
+                            ),
+                        )
+                    elif has_kickoff_utc:
+                        cur = conn.execute(
+                            """
+                            UPDATE fixtures_results
+                            SET
+                                status = ?,
+                                goals_home = COALESCE(?, goals_home),
+                                goals_away = COALESCE(?, goals_away),
+                                kickoff_utc = COALESCE(?, kickoff_utc)
+                            WHERE fixture_id = ?
+                            """,
+                            (
+                                status_short,
+                                goals_home,
+                                goals_away,
+                                kickoff_utc,
+                                int(fixture_id),
+                            ),
+                        )
+                    else:
+                        cur = conn.execute(
+                            """
+                            UPDATE fixtures_results
+                            SET
+                                status = ?,
+                                goals_home = COALESCE(?, goals_home),
+                                goals_away = COALESCE(?, goals_away)
+                            WHERE fixture_id = ?
+                            """,
+                            (
+                                status_short,
+                                goals_home,
+                                goals_away,
+                                int(fixture_id),
+                            ),
+                        )
+                    updated += int(cur.rowcount or 0)
+
+                conn.commit()
+    except HTTPException:
+        raise
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while syncing fixture results: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unexpected error while syncing fixture results: {exc}") from exc
+
+    return {
+        "requested": int(requested),
+        "targeted": int(len(target_ids)),
+        "missing_fixture_ids": missing_fixture_ids,
+        "skipped_ft": int(skipped_ft),
+        "api_calls": int(api_calls),
+        "updated": int(updated),
+        "rate_limited": bool(rate_limited),
+        "not_returned_fixture_ids": not_returned_fixture_ids,
+    }
 
 
 @router.get("/summary")
