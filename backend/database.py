@@ -53,6 +53,7 @@ def _ensure_columns(cursor: sqlite3.Cursor, table: str, required: Dict[str, str]
 def init_db() -> None:
     """Inicializa todas las tablas necesarias en fijini.db"""
     from backend import models  # importación diferida (evita bucles)
+    from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema
 
     Base.metadata.create_all(bind=engine)
 
@@ -121,6 +122,7 @@ def init_db() -> None:
             },
         )
         _migrate_analisis_fecha_analisis_to_datetime(conn)
+        ensure_odds_snapshots_schema(conn)
 
         conn.commit()
 
@@ -223,5 +225,4 @@ def get_db():
         yield db
     finally:
         db.close()
-
 
