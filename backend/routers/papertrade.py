@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 import os
 import sqlite3
 from typing import Any, Dict, List, Literal, Optional
@@ -11,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from backend import database
 from backend.deps.auth import get_current_user
 from backend.services import api_football_service
+from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema, sync_odds_for_fixture_ids
 from scripts.papertrade_bundesliga_value_signals import (
     FINAL_STATUSES,
     ensure_fixtures_results_integrity,
@@ -26,10 +28,17 @@ router = APIRouter(
     tags=["Papertrade"],
     dependencies=[Depends(get_current_user)],
 )
+logger = logging.getLogger(__name__)
 
 
 def _get_database_path() -> str:
     return os.getenv("DATABASE_PATH", database.DATABASE_PATH)
+
+
+def _normalize_sqlite_path(path: str) -> str:
+    if str(path).strip() == ":memory:":
+        return ":memory:"
+    return os.path.realpath(os.path.abspath(str(path)))
 
 
 def _utc_now_z() -> str:
@@ -39,6 +48,39 @@ def _utc_now_z() -> str:
 def _fixtures_results_columns(conn: sqlite3.Connection) -> set[str]:
     rows = conn.execute("PRAGMA table_info(fixtures_results)").fetchall()
     return {str(row[1]) for row in rows}
+
+
+def _load_fixture_teams_by_id(
+    conn: sqlite3.Connection,
+    fixture_ids: List[int],
+) -> Dict[int, tuple[Optional[str], Optional[str]]]:
+    normalized_ids = sorted({int(fixture_id) for fixture_id in fixture_ids if int(fixture_id) > 0})
+    if not normalized_ids:
+        return {}
+
+    placeholders = ", ".join("?" for _ in normalized_ids)
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT fixture_id, home_team, away_team
+            FROM fixtures_results
+            WHERE fixture_id IN ({placeholders})
+            """,
+            normalized_ids,
+        ).fetchall()
+    except sqlite3.OperationalError as exc:
+        message = str(exc).lower()
+        if "no such table" in message and "fixtures_results" in message:
+            return {}
+        raise
+
+    return {
+        int(row[0]): (
+            str(row[1]).strip() if row[1] is not None else None,
+            str(row[2]).strip() if row[2] is not None else None,
+        )
+        for row in rows
+    }
 
 
 def _extract_fixture_id(item: Dict[str, Any]) -> Optional[int]:
@@ -179,6 +221,53 @@ class SyncResultsRequest(BaseModel):
             seen.add(fixture_id)
             out.append(fixture_id)
         return out
+
+
+class SyncOddsRequest(BaseModel):
+    fixture_ids: List[int] = Field(..., min_length=1)
+    captured_at_utc: Optional[str] = None
+    is_closing: bool = False
+    source: str = "api_football"
+
+    @field_validator("fixture_ids")
+    @classmethod
+    def normalize_fixture_ids(cls, value: List[int]) -> List[int]:
+        out: List[int] = []
+        seen: set[int] = set()
+        for raw in value:
+            fixture_id = int(raw)
+            if fixture_id <= 0:
+                raise ValueError("fixture_ids must contain positive integers")
+            if fixture_id in seen:
+                continue
+            seen.add(fixture_id)
+            out.append(fixture_id)
+        return sorted(out)
+
+    @field_validator("captured_at_utc")
+    @classmethod
+    def validate_captured_at_utc(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+
+        captured_at = value.strip()
+        if not captured_at:
+            raise ValueError("captured_at_utc must be an ISO-8601 string or null")
+
+        try:
+            datetime.fromisoformat(captured_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("captured_at_utc must be an ISO-8601 string or null") from exc
+
+        return captured_at
+
+    @field_validator("source")
+    @classmethod
+    def validate_source(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("source must be a non-empty string")
+        return normalized
 
 
 @router.post("/pick")
@@ -577,6 +666,65 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
         "rate_limited": bool(rate_limited),
         "not_returned_fixture_ids": not_returned_fixture_ids,
         "api_error": None,
+    }
+
+
+@router.post("/sync-odds")
+def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
+    db_path_raw = _get_database_path()
+    db_path = _normalize_sqlite_path(db_path_raw)
+    if db_path != ":memory:" and not os.path.exists(db_path):
+        logger.warning(
+            "Skipping /papertrade/sync-odds because DB file does not exist: path=%s raw_path=%s",
+            db_path,
+            db_path_raw,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Database path does not exist for /papertrade/sync-odds. Refusing to create a new SQLite file.",
+        )
+
+    if not api_football_service.has_api_key_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="API_FOOTBALL_KEY is required for /papertrade/sync-odds.",
+        )
+
+    captured_at_utc = payload.captured_at_utc or _utc_now_z()
+
+    try:
+        with sqlite3.connect(db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            ensure_odds_snapshots_schema(conn)
+
+            fixture_teams_by_id = _load_fixture_teams_by_id(conn, list(payload.fixture_ids))
+            out = sync_odds_for_fixture_ids(
+                conn=conn,
+                fixture_ids=list(payload.fixture_ids),
+                fetch_fixture_odds=api_football_service.fetch_odds_by_fixture_meta,
+                source=str(payload.source),
+                captured_at_utc=captured_at_utc,
+                is_closing=bool(payload.is_closing),
+                fixture_teams_by_id=fixture_teams_by_id,
+            )
+            conn.commit()
+    except HTTPException:
+        raise
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while syncing odds snapshots: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unexpected error while syncing odds snapshots: {exc}") from exc
+
+    return {
+        "requested": int(out["requested"]),
+        "processed": int(out["processed"]),
+        "inserted": int(out["inserted"]),
+        "updated": int(out["updated"]),
+        "skipped": int(out["skipped"]),
+        "errors": out["errors"],
+        "captured_at_utc": captured_at_utc,
+        "source": str(payload.source),
+        "is_closing": bool(payload.is_closing),
     }
 
 

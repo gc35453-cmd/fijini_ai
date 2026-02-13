@@ -435,6 +435,63 @@ def fetch_fixtures_by_ids(ids: List[int]) -> List[Dict[str, Any]]:
     return out["fixtures"]
 
 
+def fetch_odds_by_fixture_meta(fixture_id: int) -> Dict[str, Any]:
+    try:
+        normalized_fixture_id = int(fixture_id)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("fixture_id must be a positive integer") from exc
+    if normalized_fixture_id <= 0:
+        raise ValueError("fixture_id must be a positive integer")
+
+    params = {"fixture": normalized_fixture_id}
+    try:
+        data, _, headers = _request_json("odds", params)
+    except HTTPException as exc:
+        return {
+            "payload": {"response": []},
+            "api_calls": 1,
+            "rate_limited": False,
+            "api_error": {
+                "reason": "http_error",
+                "detail": str(exc.detail),
+            },
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "payload": {"response": []},
+            "api_calls": 1,
+            "rate_limited": False,
+            "api_error": {
+                "reason": "request_exception",
+                "detail": str(exc),
+            },
+        }
+
+    api_errors = _extract_api_errors(data)
+    if api_errors:
+        return {
+            "payload": data if isinstance(data, dict) else {"response": []},
+            "api_calls": 1,
+            "rate_limited": _remaining_below_threshold(headers),
+            "api_error": {
+                "reason": "api_response_errors",
+                "detail": "API-Football returned errors for odds by fixture.",
+                "errors": api_errors,
+                "source": "network",
+            },
+        }
+
+    payload = data if isinstance(data, dict) else {"response": []}
+    if not isinstance(payload.get("response"), list):
+        payload = {"response": []}
+    return {
+        "payload": payload,
+        "api_calls": 1,
+        "rate_limited": _remaining_below_threshold(headers),
+        "api_error": None,
+    }
+
+
 def obtener_partidos_por_fecha(fecha_iso: str, liga: Optional[int] = None) -> List[Dict[str, Any]]:
     """Devuelve todos los partidos (fixtures) jugados en una fecha específica."""
     params = {"date": fecha_iso, "timezone": "UTC"}
