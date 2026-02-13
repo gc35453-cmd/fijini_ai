@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sqlite3
 import sys
@@ -82,6 +83,7 @@ def _insert_fixture_result_row(
     conn: sqlite3.Connection,
     fixture_id: int,
     status: str = "NS",
+    kickoff_utc: str = "2020-02-07T19:30:00Z",
 ) -> None:
     conn.execute(
         """
@@ -95,7 +97,7 @@ def _insert_fixture_result_row(
             int(fixture_id),
             78,
             2025,
-            "2026-02-07T19:30:00Z",
+            str(kickoff_utc),
             "Team A",
             "Team B",
             str(status),
@@ -198,8 +200,7 @@ async def test_sync_results_then_settle_happy_path(monkeypatch, tmp_path, api_cl
         _insert_pending_bet(conn, fixture_id=91001)
         conn.commit()
 
-    monkeypatch.setattr(api_football_service, "API_KEY", "fake-key", raising=False)
-    monkeypatch.setattr(api_football_service, "HEADERS", {"x-apisports-key": "fake-key"}, raising=False)
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
 
     def fake_get(url, headers=None, params=None, timeout=None):
         assert "fixtures" in url
@@ -260,8 +261,7 @@ async def test_sync_results_reports_missing_fixture_ids(monkeypatch, tmp_path, a
         _insert_pending_bet(conn, fixture_id=92001)
         conn.commit()
 
-    monkeypatch.setattr(api_football_service, "API_KEY", "fake-key", raising=False)
-    monkeypatch.setattr(api_football_service, "HEADERS", {"x-apisports-key": "fake-key"}, raising=False)
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
 
     network_calls = {"count": 0}
 
@@ -271,7 +271,11 @@ async def test_sync_results_reports_missing_fixture_ids(monkeypatch, tmp_path, a
 
     monkeypatch.setattr(api_football_service.requests, "get", fake_get, raising=False)
 
-    sync_response = await api_client.post("/papertrade/sync-results", headers=headers)
+    sync_response = await api_client.post(
+        "/papertrade/sync-results",
+        json={"fixture_ids": [92001]},
+        headers=headers,
+    )
     assert sync_response.status_code == 200, sync_response.text
     data = sync_response.json()
     assert data["requested"] == 1
@@ -294,8 +298,7 @@ async def test_sync_results_uses_cache_for_same_fixture_ids(monkeypatch, tmp_pat
         _insert_pending_bet(conn, fixture_id=93001)
         conn.commit()
 
-    monkeypatch.setattr(api_football_service, "API_KEY", "fake-key", raising=False)
-    monkeypatch.setattr(api_football_service, "HEADERS", {"x-apisports-key": "fake-key"}, raising=False)
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
 
     network_calls = {"count": 0}
 
@@ -326,3 +329,237 @@ async def test_sync_results_uses_cache_for_same_fixture_ids(monkeypatch, tmp_pat
     assert second.status_code == 200, second.text
     assert second.json()["api_calls"] == 0
     assert network_calls["count"] == 1
+
+
+@pytest.mark.anyio
+async def test_sync_results_formats_ids_with_hyphens_and_sorted_unique(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_ids_hyphen.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_sync_schema(conn)
+        _insert_fixture_result_row(conn, fixture_id=94003, status="NS")
+        _insert_fixture_result_row(conn, fixture_id=94001, status="NS")
+        _insert_fixture_result_row(conn, fixture_id=94002, status="NS")
+        conn.commit()
+
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        assert "fixtures" in url
+        assert params["ids"] == "94001-94002-94003"
+        return _dummy_response(
+            {
+                "response": [
+                    {
+                        "fixture": {"id": 94001, "status": {"short": "NS"}, "date": "2026-02-07T19:30:00Z"},
+                        "goals": {"home": None, "away": None},
+                    },
+                    {
+                        "fixture": {"id": 94002, "status": {"short": "NS"}, "date": "2026-02-07T19:30:00Z"},
+                        "goals": {"home": None, "away": None},
+                    },
+                    {
+                        "fixture": {"id": 94003, "status": {"short": "NS"}, "date": "2026-02-07T19:30:00Z"},
+                        "goals": {"home": None, "away": None},
+                    },
+                ]
+            },
+            headers={
+                "x-ratelimit-requests-remaining": "900",
+                "x-ratelimit-minute-remaining": "90",
+            },
+        )
+
+    monkeypatch.setattr(api_football_service.requests, "get", fake_get, raising=False)
+
+    sync_response = await api_client.post(
+        "/papertrade/sync-results",
+        json={"fixture_ids": [94003, 94001, 94002, 94003]},
+        headers=headers,
+    )
+    assert sync_response.status_code == 200, sync_response.text
+    data = sync_response.json()
+    assert data["targeted"] == 3
+    assert data["api_calls"] == 1
+    assert data["api_error"] is None
+
+
+@pytest.mark.anyio
+async def test_sync_results_reports_api_error_when_fixture_fetch_returns_errors(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_api_errors.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_sync_schema(conn)
+        _insert_fixture_result_row(conn, fixture_id=95001, status="NS")
+        conn.commit()
+
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        assert "fixtures" in url
+        assert params["ids"] == "95001"
+        return _dummy_response(
+            {
+                "response": [],
+                "errors": {"ids": "Invalid ids format"},
+            },
+            headers={
+                "x-ratelimit-requests-remaining": "900",
+                "x-ratelimit-minute-remaining": "90",
+            },
+        )
+
+    monkeypatch.setattr(api_football_service.requests, "get", fake_get, raising=False)
+
+    sync_response = await api_client.post(
+        "/papertrade/sync-results",
+        json={"fixture_ids": [95001]},
+        headers=headers,
+    )
+    assert sync_response.status_code == 200, sync_response.text
+    data = sync_response.json()
+    assert data["targeted"] == 1
+    assert data["updated"] == 0
+    assert data["not_returned_fixture_ids"] == []
+    assert data["api_error"]["reason"] == "api_response_errors"
+    assert data["api_error"]["errors"]["ids"] == "Invalid ids format"
+
+
+@pytest.mark.anyio
+async def test_sync_results_batches_more_than_20_fixture_ids(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_batches.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    fixture_ids = list(range(96001, 96026))
+    with sqlite3.connect(db_path) as conn:
+        _create_sync_schema(conn)
+        for fixture_id in fixture_ids:
+            _insert_fixture_result_row(conn, fixture_id=fixture_id, status="NS")
+        conn.commit()
+
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+
+    ids_params_seen: list[str] = []
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        assert "fixtures" in url
+        ids_param = str(params["ids"])
+        ids_params_seen.append(ids_param)
+        ids_chunk = [int(part) for part in ids_param.split("-") if part]
+
+        return _dummy_response(
+            {
+                "response": [
+                    {
+                        "fixture": {"id": fixture_id, "status": {"short": "FT"}, "date": "2026-02-07T19:30:00Z"},
+                        "goals": {"home": 1, "away": 0},
+                    }
+                    for fixture_id in ids_chunk
+                ]
+            },
+            headers={
+                "x-ratelimit-requests-remaining": "900",
+                "x-ratelimit-minute-remaining": "90",
+            },
+        )
+
+    monkeypatch.setattr(api_football_service.requests, "get", fake_get, raising=False)
+
+    sync_response = await api_client.post(
+        "/papertrade/sync-results",
+        json={"fixture_ids": fixture_ids},
+        headers=headers,
+    )
+    assert sync_response.status_code == 200, sync_response.text
+    data = sync_response.json()
+    assert data["requested"] == 25
+    assert data["targeted"] == 25
+    assert data["api_calls"] == 2
+    assert data["updated"] == 25
+    assert data["api_error"] is None
+    assert len(ids_params_seen) == 2
+    assert len(ids_params_seen[0].split("-")) == 20
+    assert len(ids_params_seen[1].split("-")) == 5
+
+    with sqlite3.connect(db_path) as conn:
+        cached_rows = conn.execute(
+            """
+            SELECT COUNT(*)
+            FROM api_cache
+            WHERE provider = ? AND path = 'fixtures'
+            """,
+            ("api_football",),
+        ).fetchone()[0]
+    assert int(cached_rows) == 2
+
+
+@pytest.mark.anyio
+async def test_sync_results_auto_selects_only_due_fixtures(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_due_only.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    now_utc = datetime.now(timezone.utc)
+    past_kickoff = (now_utc - timedelta(hours=2)).isoformat().replace("+00:00", "Z")
+    future_kickoff = (now_utc + timedelta(hours=2)).isoformat().replace("+00:00", "Z")
+
+    with sqlite3.connect(db_path) as conn:
+        _create_sync_schema(conn)
+        _insert_fixture_result_row(conn, fixture_id=97001, status="NS", kickoff_utc=past_kickoff)
+        _insert_fixture_result_row(conn, fixture_id=97002, status="NS", kickoff_utc=future_kickoff)
+        _insert_pending_bet(conn, fixture_id=97001)
+        _insert_pending_bet(conn, fixture_id=97002)
+        conn.commit()
+
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        assert "fixtures" in url
+        # Only due fixture should be auto-selected when payload fixture_ids is omitted.
+        assert params["ids"] == "97001"
+        return _dummy_response(
+            {
+                "response": [
+                    {
+                        "fixture": {"id": 97001, "status": {"short": "FT"}, "date": past_kickoff},
+                        "goals": {"home": 2, "away": 1},
+                    }
+                ]
+            },
+            headers={
+                "x-ratelimit-requests-remaining": "900",
+                "x-ratelimit-minute-remaining": "90",
+            },
+        )
+
+    monkeypatch.setattr(api_football_service.requests, "get", fake_get, raising=False)
+
+    sync_response = await api_client.post("/papertrade/sync-results", headers=headers)
+    assert sync_response.status_code == 200, sync_response.text
+    data = sync_response.json()
+    assert data["requested"] == 1
+    assert data["targeted"] == 1
+    assert data["updated"] == 1
+    assert data["api_error"] is None
+
+    with sqlite3.connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT fixture_id, status
+            FROM fixtures_results
+            WHERE fixture_id IN (?, ?)
+            ORDER BY fixture_id ASC
+            """,
+            (97001, 97002),
+        ).fetchall()
+    assert rows[0][0] == 97001 and rows[0][1] == "FT"
+    assert rows[1][0] == 97002 and rows[1][1] == "NS"

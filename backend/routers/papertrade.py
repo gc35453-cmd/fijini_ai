@@ -351,10 +351,13 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
             if not requested_ids:
                 pending_rows = conn.execute(
                     """
-                    SELECT DISTINCT fixture_id
-                    FROM paper_bets
-                    WHERE result IS NULL
-                    ORDER BY fixture_id ASC
+                    SELECT DISTINCT pb.fixture_id
+                    FROM paper_bets pb
+                    JOIN fixtures_results fr ON fr.fixture_id = pb.fixture_id
+                    WHERE pb.result IS NULL
+                      AND fr.kickoff_utc IS NOT NULL
+                      AND julianday(fr.kickoff_utc) <= julianday('now')
+                    ORDER BY julianday(fr.kickoff_utc) ASC, pb.fixture_id ASC
                     """
                 ).fetchall()
                 requested_ids = [int(row["fixture_id"]) for row in pending_rows]
@@ -370,6 +373,7 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
                     "updated": 0,
                     "rate_limited": False,
                     "not_returned_fixture_ids": [],
+                    "api_error": None,
                 }
 
             placeholders = ", ".join("?" for _ in requested_ids)
@@ -391,11 +395,26 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
             rate_limited = False
             updated = 0
             not_returned_fixture_ids: List[int] = []
+            api_error: Optional[Dict[str, Any]] = None
 
             if target_ids:
-                fetch_out = api_football_service.fetch_fixtures_by_ids_meta(target_ids)
+                try:
+                    fetch_out = api_football_service.fetch_fixtures_by_ids_meta(target_ids)
+                except ValueError as exc:
+                    fetch_out = {
+                        "fixtures": [],
+                        "api_calls": 0,
+                        "rate_limited": False,
+                        "api_error": {
+                            "reason": "invalid_ids",
+                            "detail": str(exc),
+                        },
+                    }
                 api_calls = int(fetch_out["api_calls"])
                 rate_limited = bool(fetch_out["rate_limited"])
+                raw_api_error = fetch_out.get("api_error")
+                if isinstance(raw_api_error, dict) and raw_api_error:
+                    api_error = raw_api_error
                 fixtures = fetch_out["fixtures"] if isinstance(fetch_out.get("fixtures"), list) else []
 
                 fixtures_by_id: Dict[int, Dict[str, Any]] = {}
@@ -407,11 +426,26 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
                         continue
                     fixtures_by_id[fixture_id] = item
 
-                not_returned_fixture_ids = [fid for fid in target_ids if fid not in fixtures_by_id]
+                if api_error is None:
+                    not_returned_fixture_ids = [fid for fid in target_ids if fid not in fixtures_by_id]
 
                 has_updated_at_utc = "updated_at_utc" in _fixtures_results_columns(conn)
                 has_kickoff_utc = "kickoff_utc" in _fixtures_results_columns(conn)
                 now_utc = _utc_now_z()
+
+                if api_error is not None:
+                    conn.commit()
+                    return {
+                        "requested": int(requested),
+                        "targeted": int(len(target_ids)),
+                        "missing_fixture_ids": missing_fixture_ids,
+                        "skipped_ft": int(skipped_ft),
+                        "api_calls": int(api_calls),
+                        "updated": int(updated),
+                        "rate_limited": bool(rate_limited),
+                        "not_returned_fixture_ids": not_returned_fixture_ids,
+                        "api_error": api_error,
+                    }
 
                 for fixture_id in target_ids:
                     item = fixtures_by_id.get(fixture_id)
@@ -520,6 +554,7 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
         "updated": int(updated),
         "rate_limited": bool(rate_limited),
         "not_returned_fixture_ids": not_returned_fixture_ids,
+        "api_error": None,
     }
 
 
