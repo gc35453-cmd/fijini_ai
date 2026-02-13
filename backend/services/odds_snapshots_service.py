@@ -422,7 +422,7 @@ def persist_odds_snapshots(
             }
             existing = conn.execute(
                 """
-                SELECT 1
+                SELECT id
                 FROM odds_snapshots
                 WHERE fixture_id = :fixture_id
                   AND market_id = :market_id
@@ -442,59 +442,64 @@ def persist_odds_snapshots(
                 "captured_at_utc": captured_at_utc,
                 "is_closing": 1 if is_closing else 0,
             }
-            conn.execute(
-                """
-                INSERT INTO odds_snapshots (
-                    fixture_id,
-                    market_id,
-                    market_key,
-                    line,
-                    selection_key,
-                    provider_selection,
-                    bookmaker_id,
-                    bookmaker_name,
-                    odds,
-                    captured_at_utc,
-                    is_closing,
-                    source,
-                    raw_json
-                )
-                VALUES (
-                    :fixture_id,
-                    :market_id,
-                    :market_key,
-                    :line,
-                    :selection_key,
-                    :provider_selection,
-                    :bookmaker_id,
-                    :bookmaker_name,
-                    :odds,
-                    :captured_at_utc,
-                    :is_closing,
-                    :source,
-                    :raw_json
-                )
-                ON CONFLICT(
-                    fixture_id,
-                    market_id,
-                    line,
-                    selection_key,
-                    provider_selection,
-                    bookmaker_id,
-                    captured_at_utc,
-                    source
-                )
-                DO UPDATE SET
-                    odds = excluded.odds,
-                    raw_json = excluded.raw_json,
-                    is_closing = excluded.is_closing,
-                    bookmaker_name = excluded.bookmaker_name
-                """,
-                payload,
-            )
             if existing:
+                conn.execute(
+                    """
+                    UPDATE odds_snapshots
+                    SET
+                        market_key = :market_key,
+                        odds = :odds,
+                        raw_json = :raw_json,
+                        is_closing = :is_closing,
+                        bookmaker_name = :bookmaker_name
+                    WHERE id = :row_id
+                    """,
+                    {
+                        "market_key": payload["market_key"],
+                        "odds": payload["odds"],
+                        "raw_json": payload["raw_json"],
+                        "is_closing": payload["is_closing"],
+                        "bookmaker_name": payload["bookmaker_name"],
+                        "row_id": int(existing[0]),
+                    },
+                )
                 updated += 1
             else:
+                conn.execute(
+                    """
+                    INSERT INTO odds_snapshots (
+                        fixture_id,
+                        market_id,
+                        market_key,
+                        line,
+                        selection_key,
+                        provider_selection,
+                        bookmaker_id,
+                        bookmaker_name,
+                        odds,
+                        captured_at_utc,
+                        is_closing,
+                        source,
+                        raw_json
+                    )
+                    VALUES (
+                        :fixture_id,
+                        :market_id,
+                        :market_key,
+                        :line,
+                        :selection_key,
+                        :provider_selection,
+                        :bookmaker_id,
+                        :bookmaker_name,
+                        :odds,
+                        :captured_at_utc,
+                        :is_closing,
+                        :source,
+                        :raw_json
+                    )
+                    """,
+                    payload,
+                )
                 inserted += 1
 
         conn.execute(f"RELEASE SAVEPOINT {savepoint_name}")
