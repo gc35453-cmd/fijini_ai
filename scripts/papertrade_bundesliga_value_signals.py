@@ -16,9 +16,73 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
+FINAL_STATUSES: set[str] = {"FT"}
+
+
+def _normalized_final_statuses() -> List[str]:
+    normalized = {
+        str(status).strip().upper()
+        for status in FINAL_STATUSES
+        if str(status).strip()
+    }
+    return sorted(normalized)
+
+
+def _final_statuses_sql_list() -> str:
+    statuses = _normalized_final_statuses() or ["FT"]
+    return ", ".join("'" + status.replace("'", "''") + "'" for status in statuses)
+
+
+def is_final_status(status: Optional[str]) -> bool:
+    normalized = str(status).strip().upper() if status is not None else ""
+    return bool(normalized) and normalized in set(_normalized_final_statuses())
+
 
 def utc_now_z() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def ensure_fixtures_results_integrity(conn: sqlite3.Connection) -> None:
+    final_statuses_sql = _final_statuses_sql_list()
+    conn.execute(
+        f"""
+        CREATE TRIGGER IF NOT EXISTS trg_fixtures_results_goals_null_non_final_ai
+        AFTER INSERT ON fixtures_results
+        FOR EACH ROW
+        WHEN UPPER(COALESCE(NEW.status, '')) NOT IN ({final_statuses_sql})
+             AND (NEW.goals_home IS NOT NULL OR NEW.goals_away IS NOT NULL)
+        BEGIN
+            UPDATE fixtures_results
+            SET goals_home = NULL,
+                goals_away = NULL
+            WHERE fixture_id = NEW.fixture_id;
+        END;
+        """
+    )
+    conn.execute(
+        f"""
+        CREATE TRIGGER IF NOT EXISTS trg_fixtures_results_goals_null_non_final_au
+        AFTER UPDATE ON fixtures_results
+        FOR EACH ROW
+        WHEN UPPER(COALESCE(NEW.status, '')) NOT IN ({final_statuses_sql})
+             AND (NEW.goals_home IS NOT NULL OR NEW.goals_away IS NOT NULL)
+        BEGIN
+            UPDATE fixtures_results
+            SET goals_home = NULL,
+                goals_away = NULL
+            WHERE fixture_id = NEW.fixture_id;
+        END;
+        """
+    )
+    conn.execute(
+        f"""
+        UPDATE fixtures_results
+        SET goals_home = NULL,
+            goals_away = NULL
+        WHERE UPPER(COALESCE(status, '')) NOT IN ({final_statuses_sql})
+          AND (goals_home IS NOT NULL OR goals_away IS NOT NULL)
+        """
+    )
 
 
 def ensure_paper_bets_schema(conn: sqlite3.Connection) -> None:

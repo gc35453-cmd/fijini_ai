@@ -21,7 +21,10 @@ from backend import database, schemas  # noqa: E402
 from backend.main import app  # noqa: E402
 from backend.routers import usuarios  # noqa: E402
 from backend.services import api_football_service  # noqa: E402
-from scripts.papertrade_bundesliga_value_signals import ensure_paper_bets_schema  # noqa: E402
+from scripts.papertrade_bundesliga_value_signals import (  # noqa: E402
+    ensure_fixtures_results_integrity,
+    ensure_paper_bets_schema,
+)
 
 
 @pytest.fixture()
@@ -563,3 +566,151 @@ async def test_sync_results_auto_selects_only_due_fixtures(monkeypatch, tmp_path
         ).fetchall()
     assert rows[0][0] == 97001 and rows[0][1] == "FT"
     assert rows[1][0] == 97002 and rows[1][1] == "NS"
+
+
+@pytest.mark.anyio
+async def test_sync_results_non_final_status_forces_goals_null(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_non_final_goals_null.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_sync_schema(conn)
+        _insert_fixture_result_row(conn, fixture_id=98001, status="NS")
+        conn.commit()
+
+    def fake_fetch_fixtures_by_ids_meta(ids):
+        assert ids == [98001]
+        return {
+            "fixtures": [
+                {
+                    "fixture": {"id": 98001, "status": {"short": "NS"}, "date": "2026-02-07T19:30:00Z"},
+                    "goals": {"home": 2, "away": 1},
+                }
+            ],
+            "api_calls": 1,
+            "rate_limited": False,
+            "api_error": None,
+        }
+
+    monkeypatch.setattr(
+        api_football_service,
+        "fetch_fixtures_by_ids_meta",
+        fake_fetch_fixtures_by_ids_meta,
+    )
+
+    response = await api_client.post(
+        "/papertrade/sync-results",
+        json={"fixture_ids": [98001]},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT status, goals_home, goals_away
+            FROM fixtures_results
+            WHERE fixture_id = ?
+            """,
+            (98001,),
+        ).fetchone()
+    assert row is not None
+    assert row[0] == "NS"
+    assert row[1] is None
+    assert row[2] is None
+
+
+@pytest.mark.anyio
+async def test_sync_results_final_status_persists_goals(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_final_goals_set.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_sync_schema(conn)
+        _insert_fixture_result_row(conn, fixture_id=98002, status="NS")
+        conn.commit()
+
+    def fake_fetch_fixtures_by_ids_meta(ids):
+        assert ids == [98002]
+        return {
+            "fixtures": [
+                {
+                    "fixture": {"id": 98002, "status": {"short": "FT"}, "date": "2026-02-07T19:30:00Z"},
+                    "goals": {"home": 2, "away": 1},
+                }
+            ],
+            "api_calls": 1,
+            "rate_limited": False,
+            "api_error": None,
+        }
+
+    monkeypatch.setattr(
+        api_football_service,
+        "fetch_fixtures_by_ids_meta",
+        fake_fetch_fixtures_by_ids_meta,
+    )
+
+    response = await api_client.post(
+        "/papertrade/sync-results",
+        json={"fixture_ids": [98002]},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT status, goals_home, goals_away
+            FROM fixtures_results
+            WHERE fixture_id = ?
+            """,
+            (98002,),
+        ).fetchone()
+    assert row is not None
+    assert row[0] == "FT"
+    assert row[1] == 2
+    assert row[2] == 1
+
+
+def test_fixtures_results_trigger_clears_non_final_goals(tmp_path):
+    db_path = tmp_path / "papertrade_sync_trigger_enforcement.db"
+
+    with sqlite3.connect(db_path) as conn:
+        _create_sync_schema(conn)
+        _insert_fixture_result_row(conn, fixture_id=98003, status="FT")
+        conn.execute(
+            """
+            UPDATE fixtures_results
+            SET goals_home = ?, goals_away = ?
+            WHERE fixture_id = ?
+            """,
+            (1, 0, 98003),
+        )
+        ensure_fixtures_results_integrity(conn)
+        conn.execute(
+            """
+            UPDATE fixtures_results
+            SET status = ?, goals_home = ?, goals_away = ?
+            WHERE fixture_id = ?
+            """,
+            ("NS", 9, 9, 98003),
+        )
+        row = conn.execute(
+            """
+            SELECT status, goals_home, goals_away
+            FROM fixtures_results
+            WHERE fixture_id = ?
+            """,
+            (98003,),
+        ).fetchone()
+
+    assert row is not None
+    assert row[0] == "NS"
+    assert row[1] is None
+    assert row[2] is None

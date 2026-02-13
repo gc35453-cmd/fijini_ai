@@ -313,6 +313,72 @@ async def test_fixtures_results_upsert_rejects_ft_without_goals(monkeypatch, tmp
 
 
 @pytest.mark.anyio
+async def test_fixtures_results_upsert_non_final_forces_goals_null(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_upsert_non_final_goals_null.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_papertrade_schema(conn)
+        conn.execute(
+            """
+            INSERT INTO fixtures_results (
+                fixture_id, league_id, season, kickoff_utc, home_team, away_team,
+                status, goals_home, goals_away, updated_at_utc
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                7101,
+                78,
+                2025,
+                "2026-02-07T19:30:00Z",
+                "Team A",
+                "Team B",
+                "NS",
+                None,
+                None,
+                "2026-02-01T00:00:00Z",
+            ),
+        )
+        conn.commit()
+
+    response = await api_client.post(
+        "/papertrade/fixtures-results",
+        json={
+            "items": [
+                {
+                    "fixture_id": 7101,
+                    "status": "NS",
+                    "goals_home": 4,
+                    "goals_away": 3,
+                    "kickoff_utc": "2026-02-07T19:30:00Z",
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"upserted": 1}
+
+    with sqlite3.connect(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT status, goals_home, goals_away
+            FROM fixtures_results
+            WHERE fixture_id = ?
+            """,
+            (7101,),
+        ).fetchone()
+
+    assert row is not None
+    assert row[0] == "NS"
+    assert row[1] is None
+    assert row[2] is None
+
+
+@pytest.mark.anyio
 async def test_fixtures_results_upsert_requires_auth(monkeypatch, tmp_path, api_client):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "papertrade_upsert_noauth.db"))
 

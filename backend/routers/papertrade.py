@@ -12,8 +12,11 @@ from backend import database
 from backend.deps.auth import get_current_user
 from backend.services import api_football_service
 from scripts.papertrade_bundesliga_value_signals import (
+    FINAL_STATUSES,
+    ensure_fixtures_results_integrity,
     ensure_paper_bets_schema,
     get_latest_snapshot_date,
+    is_final_status,
     pick_paper_bets,
     settle_pending_bets,
 )
@@ -140,8 +143,11 @@ class FixtureResultUpsertItem(BaseModel):
 
     @model_validator(mode="after")
     def validate_goals_for_ft_status(self) -> "FixtureResultUpsertItem":
-        if self.status == "FT" and (self.goals_home is None or self.goals_away is None):
-            raise ValueError("goals_home and goals_away are required when status is FT")
+        if is_final_status(self.status) and (self.goals_home is None or self.goals_away is None):
+            final_statuses = ", ".join(sorted({str(status).strip().upper() for status in FINAL_STATUSES if str(status).strip()}))
+            raise ValueError(
+                f"goals_home and goals_away are required when status is final ({final_statuses})"
+            )
         return self
 
 
@@ -219,6 +225,7 @@ def papertrade_settle() -> Dict[str, int]:
     try:
         with sqlite3.connect(db_path) as conn:
             ensure_paper_bets_schema(conn)
+            ensure_fixtures_results_integrity(conn)
             pending_before = conn.execute(
                 "SELECT COUNT(*) FROM paper_bets WHERE result IS NULL"
             ).fetchone()[0]
@@ -245,6 +252,7 @@ def papertrade_upsert_fixtures_results(
 
     try:
         with sqlite3.connect(db_path) as conn:
+            ensure_fixtures_results_integrity(conn)
             placeholders = ", ".join("?" for _ in unique_fixture_ids)
             existing_rows = conn.execute(
                 f"""
@@ -268,12 +276,16 @@ def papertrade_upsert_fixtures_results(
             has_updated_at_utc = "updated_at_utc" in _fixtures_results_columns(conn)
             now_utc = _utc_now_z()
 
+            def _effective_goals(item: FixtureResultUpsertItem) -> tuple[Optional[int], Optional[int]]:
+                if is_final_status(item.status):
+                    return item.goals_home, item.goals_away
+                return None, None
+
             if has_updated_at_utc:
                 rows = [
                     (
                         str(item.status),
-                        item.goals_home,
-                        item.goals_away,
+                        *_effective_goals(item),
                         item.kickoff_utc,
                         now_utc,
                         int(item.fixture_id),
@@ -297,8 +309,7 @@ def papertrade_upsert_fixtures_results(
                 rows = [
                     (
                         str(item.status),
-                        item.goals_home,
-                        item.goals_away,
+                        *_effective_goals(item),
                         item.kickoff_utc,
                         int(item.fixture_id),
                     )
@@ -347,6 +358,8 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
         with sqlite3.connect(db_path) as conn:
             conn.row_factory = sqlite3.Row
             ensure_paper_bets_schema(conn)
+            ensure_fixtures_results_integrity(conn)
+            conn.commit()
 
             if not requested_ids:
                 pending_rows = conn.execute(
@@ -458,6 +471,7 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
 
                     goals_home, goals_away = _extract_fixture_goals(item)
                     kickoff_utc = _extract_fixture_kickoff_utc(item)
+                    is_final_flag = 1 if is_final_status(status_short) else 0
 
                     if has_updated_at_utc and has_kickoff_utc:
                         cur = conn.execute(
@@ -465,15 +479,17 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
                             UPDATE fixtures_results
                             SET
                                 status = ?,
-                                goals_home = COALESCE(?, goals_home),
-                                goals_away = COALESCE(?, goals_away),
+                                goals_home = CASE WHEN ? = 1 THEN COALESCE(?, goals_home) ELSE NULL END,
+                                goals_away = CASE WHEN ? = 1 THEN COALESCE(?, goals_away) ELSE NULL END,
                                 kickoff_utc = COALESCE(?, kickoff_utc),
                                 updated_at_utc = ?
                             WHERE fixture_id = ?
                             """,
                             (
                                 status_short,
+                                is_final_flag,
                                 goals_home,
+                                is_final_flag,
                                 goals_away,
                                 kickoff_utc,
                                 now_utc,
@@ -486,14 +502,16 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
                             UPDATE fixtures_results
                             SET
                                 status = ?,
-                                goals_home = COALESCE(?, goals_home),
-                                goals_away = COALESCE(?, goals_away),
+                                goals_home = CASE WHEN ? = 1 THEN COALESCE(?, goals_home) ELSE NULL END,
+                                goals_away = CASE WHEN ? = 1 THEN COALESCE(?, goals_away) ELSE NULL END,
                                 updated_at_utc = ?
                             WHERE fixture_id = ?
                             """,
                             (
                                 status_short,
+                                is_final_flag,
                                 goals_home,
+                                is_final_flag,
                                 goals_away,
                                 now_utc,
                                 int(fixture_id),
@@ -505,14 +523,16 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
                             UPDATE fixtures_results
                             SET
                                 status = ?,
-                                goals_home = COALESCE(?, goals_home),
-                                goals_away = COALESCE(?, goals_away),
+                                goals_home = CASE WHEN ? = 1 THEN COALESCE(?, goals_home) ELSE NULL END,
+                                goals_away = CASE WHEN ? = 1 THEN COALESCE(?, goals_away) ELSE NULL END,
                                 kickoff_utc = COALESCE(?, kickoff_utc)
                             WHERE fixture_id = ?
                             """,
                             (
                                 status_short,
+                                is_final_flag,
                                 goals_home,
+                                is_final_flag,
                                 goals_away,
                                 kickoff_utc,
                                 int(fixture_id),
@@ -524,13 +544,15 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
                             UPDATE fixtures_results
                             SET
                                 status = ?,
-                                goals_home = COALESCE(?, goals_home),
-                                goals_away = COALESCE(?, goals_away)
+                                goals_home = CASE WHEN ? = 1 THEN COALESCE(?, goals_home) ELSE NULL END,
+                                goals_away = CASE WHEN ? = 1 THEN COALESCE(?, goals_away) ELSE NULL END
                             WHERE fixture_id = ?
                             """,
                             (
                                 status_short,
+                                is_final_flag,
                                 goals_home,
+                                is_final_flag,
                                 goals_away,
                                 int(fixture_id),
                             ),
