@@ -13,6 +13,7 @@ from backend import database, schemas
 from backend.deps.auth import get_current_user
 from backend.services import api_football_service
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema, sync_odds_for_fixture_ids
+from backend.services.sqlite_path import normalize_sqlite_path
 from backend.services.value_report_service import build_value_report
 from scripts.papertrade_bundesliga_value_signals import (
     FINAL_STATUSES,
@@ -34,12 +35,6 @@ logger = logging.getLogger(__name__)
 
 def _get_database_path() -> str:
     return os.getenv("DATABASE_PATH", database.DATABASE_PATH)
-
-
-def _normalize_sqlite_path(path: str) -> str:
-    if str(path).strip() == ":memory:":
-        return ":memory:"
-    return os.path.realpath(os.path.abspath(str(path)))
 
 
 def _utc_now_z() -> str:
@@ -673,7 +668,7 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
 @router.post("/sync-odds")
 def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
     db_path_raw = _get_database_path()
-    db_path = _normalize_sqlite_path(db_path_raw)
+    db_path = normalize_sqlite_path(db_path_raw)
     if db_path != ":memory:" and not os.path.exists(db_path):
         logger.warning(
             "Skipping /papertrade/sync-odds because DB file does not exist: path=%s raw_path=%s",
@@ -744,7 +739,7 @@ def papertrade_value_report(
         )
 
     db_path_raw = _get_database_path()
-    db_path = _normalize_sqlite_path(db_path_raw)
+    db_path = normalize_sqlite_path(db_path_raw)
     if db_path != ":memory:" and not os.path.exists(db_path):
         logger.warning(
             "Skipping /papertrade/value-report because DB file does not exist: path=%s raw_path=%s",

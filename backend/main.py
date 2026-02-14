@@ -12,6 +12,7 @@ from sqlalchemy import text
 from backend import database
 from backend.config import is_scheduler_enabled, parse_allowed_origins, validate_runtime_config
 from backend.routers import analisis, apuestas, market, ml_admin, papertrade, partidos, partidos_admin, system, usuarios
+from backend.services.sqlite_path import normalize_sqlite_path
 from scripts.papertrade_bundesliga_value_signals import ensure_fixtures_results_integrity
 
 # /ml router siempre disponible; scheduler opcional por entorno.
@@ -35,13 +36,6 @@ app = FastAPI(
     version="2.0.0",
 )
 
-
-def _normalize_sqlite_path(path: str) -> str:
-    if str(path).strip() == ":memory:":
-        return ":memory:"
-    return os.path.realpath(os.path.abspath(str(path)))
-
-
 def _is_missing_fixtures_results_error(exc: sqlite3.OperationalError) -> bool:
     message = str(exc).lower()
     return "no such table" in message and "fixtures_results" in message
@@ -53,8 +47,8 @@ def on_startup():
     database.init_db()
 
     papertrade_db_path_raw = papertrade._get_database_path()
-    papertrade_db_path = _normalize_sqlite_path(papertrade_db_path_raw)
-    core_db_path = _normalize_sqlite_path(database.DATABASE_PATH)
+    papertrade_db_path = normalize_sqlite_path(papertrade_db_path_raw)
+    core_db_path = normalize_sqlite_path(database.DATABASE_PATH)
     if papertrade_db_path != core_db_path:
         logger.warning(
             "Papertrade DB path differs from core DB path: papertrade_db_path=%s core_db_path=%s",
