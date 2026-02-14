@@ -1,0 +1,415 @@
+from __future__ import annotations
+
+import sqlite3
+from collections import defaultdict
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+from backend.schemas import WarningReason
+
+TARGET_MARKET_IDS: Tuple[int, ...] = (1, 5, 8, 45)
+REQUIRED_SELECTIONS_BY_MARKET: Dict[int, Tuple[str, ...]] = {
+    1: ("home", "draw", "away"),
+    5: ("over", "under"),
+    8: ("yes", "no"),
+    45: ("over", "under"),
+}
+SELECTION_ORDER_BY_MARKET: Dict[int, Dict[str, int]] = {
+    1: {"home": 0, "draw": 1, "away": 2},
+    5: {"over": 0, "under": 1},
+    8: {"yes": 0, "no": 1},
+    45: {"over": 0, "under": 1},
+}
+MODEL_ADJUSTMENTS: Dict[int, Dict[str, float]] = {
+    1: {"home": 0.02, "draw": -0.01, "away": -0.01},
+    5: {"over": 0.015, "under": -0.015},
+    8: {"yes": 0.01, "no": -0.01},
+    45: {"over": 0.01, "under": -0.01},
+}
+
+
+def _normalize_selection_key(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def _to_line(value: Any) -> Optional[float]:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _market_line_key(row: Mapping[str, Any]) -> Tuple[int, int, Optional[float], int, str]:
+    return (
+        int(row["fixture_id"]),
+        int(row["market_id"]),
+        _to_line(row.get("line")),
+        int(row["bookmaker_id"]),
+        str(row["source"]),
+    )
+
+
+def _is_better_selection_row(new_row: Mapping[str, Any], current_row: Mapping[str, Any]) -> bool:
+    new_ts = str(new_row.get("captured_at_utc") or "")
+    cur_ts = str(current_row.get("captured_at_utc") or "")
+    if new_ts != cur_ts:
+        return new_ts > cur_ts
+
+    new_provider = str(new_row.get("provider_selection") or "")
+    cur_provider = str(current_row.get("provider_selection") or "")
+    if new_provider != cur_provider:
+        return new_provider < cur_provider
+
+    return int(new_row.get("id") or 0) < int(current_row.get("id") or 0)
+
+
+def _pick_rows_by_selection(
+    rows: Sequence[Mapping[str, Any]],
+    required_keys: Iterable[str],
+) -> Dict[str, Dict[str, Any]]:
+    required = {_normalize_selection_key(k) for k in required_keys}
+    chosen: Dict[str, Dict[str, Any]] = {}
+
+    for row in rows:
+        sel = _normalize_selection_key(row.get("selection_key"))
+        if sel not in required:
+            continue
+
+        payload = dict(row)
+        payload["selection_key"] = sel
+        existing = chosen.get(sel)
+        if existing is None or _is_better_selection_row(payload, existing):
+            chosen[sel] = payload
+
+    return chosen
+
+
+def _is_complete_selection_set(rows_by_selection: Mapping[str, Mapping[str, Any]], required_keys: Sequence[str]) -> bool:
+    required = {_normalize_selection_key(k) for k in required_keys}
+    return set(rows_by_selection.keys()) == required
+
+
+def _implied_prob(odds: Any) -> Optional[float]:
+    try:
+        odd = float(odds)
+    except (TypeError, ValueError):
+        return None
+    if odd <= 0:
+        return None
+    return 1.0 / odd
+
+
+def _normalize_probabilities(raw_probs: Dict[str, float]) -> Dict[str, float]:
+    floored = {k: max(1e-9, float(v)) for k, v in raw_probs.items()}
+    total = sum(floored.values())
+    if total <= 0:
+        uniform = 1.0 / float(len(floored)) if floored else 0.0
+        return {k: uniform for k in floored}
+    return {k: v / total for k, v in floored.items()}
+
+
+def _compute_model_probs(market_id: int, devig_probs: Dict[str, float]) -> Dict[str, float]:
+    adjustments = MODEL_ADJUSTMENTS.get(int(market_id), {})
+    adjusted: Dict[str, float] = {}
+    for selection_key, prob in devig_probs.items():
+        adjusted[selection_key] = float(prob) + float(adjustments.get(selection_key, 0.0))
+    return _normalize_probabilities(adjusted)
+
+
+def _decision_and_reason(*, ev: Optional[float], model_prob: Optional[float], min_prob: float) -> Tuple[bool, str]:
+    if ev is None or model_prob is None:
+        return False, "reject: insufficient data to compute EV/model_prob"
+
+    ev_ok = float(ev) > 0.0
+    prob_ok = float(model_prob) >= float(min_prob)
+
+    if ev_ok and prob_ok:
+        return True, f"recommend: EV>0 ({ev:.4f}) and model_prob>={min_prob:.2f} ({model_prob:.4f})"
+    if not ev_ok and not prob_ok:
+        return False, f"reject: EV<=0 ({ev:.4f}) and model_prob<{min_prob:.2f} ({model_prob:.4f})"
+    if not ev_ok:
+        return False, f"reject: EV<=0 ({ev:.4f})"
+    return False, f"reject: model_prob<{min_prob:.2f} ({model_prob:.4f})"
+
+
+def _selection_rank(market_id: int, selection_key: str) -> int:
+    return SELECTION_ORDER_BY_MARKET.get(int(market_id), {}).get(selection_key, 999)
+
+
+def _line_sort_key(line: Optional[float]) -> Tuple[int, float]:
+    if line is None:
+        return (0, 0.0)
+    return (1, float(line))
+
+
+def _load_latest_rows(
+    conn: sqlite3.Connection,
+    *,
+    fixture_id: int,
+    bookmaker_id: int,
+    source: str,
+) -> List[Dict[str, Any]]:
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        """
+        WITH filtered AS (
+            SELECT
+                id,
+                fixture_id,
+                market_id,
+                line,
+                selection_key,
+                provider_selection,
+                bookmaker_id,
+                odds,
+                captured_at_utc,
+                source,
+                is_closing
+            FROM odds_snapshots
+            WHERE fixture_id = ?
+              AND bookmaker_id = ?
+              AND source = ?
+              AND market_id IN (1, 5, 8, 45)
+              AND (market_id <> 5 OR (line IS NOT NULL AND ABS(line - 2.5) < 1e-9))
+        ),
+        latest AS (
+            SELECT
+                id,
+                fixture_id,
+                market_id,
+                line,
+                selection_key,
+                provider_selection,
+                bookmaker_id,
+                odds,
+                captured_at_utc,
+                source,
+                is_closing,
+                ROW_NUMBER() OVER (
+                    PARTITION BY
+                        fixture_id,
+                        market_id,
+                        line,
+                        selection_key,
+                        provider_selection,
+                        bookmaker_id,
+                        source,
+                        is_closing
+                    ORDER BY captured_at_utc DESC, id DESC
+                ) AS rn
+            FROM filtered
+        )
+        SELECT
+            id,
+            fixture_id,
+            market_id,
+            line,
+            selection_key,
+            provider_selection,
+            bookmaker_id,
+            odds,
+            captured_at_utc,
+            source,
+            is_closing
+        FROM latest
+        WHERE rn = 1
+        ORDER BY
+            market_id ASC,
+            line ASC,
+            selection_key ASC,
+            provider_selection ASC,
+            is_closing ASC
+        """,
+        (int(fixture_id), int(bookmaker_id), str(source)),
+    ).fetchall()
+
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        payload = dict(row)
+        payload["selection_key"] = _normalize_selection_key(payload.get("selection_key"))
+        payload["line"] = _to_line(payload.get("line"))
+        payload["is_closing"] = int(payload.get("is_closing") or 0)
+        out.append(payload)
+    return out
+
+
+def build_value_report(
+    conn: sqlite3.Connection,
+    *,
+    fixture_id: int,
+    bookmaker_id: int,
+    source: str,
+    prefer_is_closing: bool,
+    min_prob: float,
+) -> Dict[str, Any]:
+    rows = _load_latest_rows(
+        conn,
+        fixture_id=int(fixture_id),
+        bookmaker_id=int(bookmaker_id),
+        source=str(source),
+    )
+
+    grouped_rows: Dict[Tuple[int, int, Optional[float], int, str], List[Dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        grouped_rows[_market_line_key(row)].append(row)
+
+    warnings: List[Dict[str, Any]] = []
+    chosen_market_lines: Dict[Tuple[int, int, Optional[float], int, str], List[Dict[str, Any]]] = {}
+
+    for key in sorted(grouped_rows.keys(), key=lambda x: (x[1], _line_sort_key(x[2]), x[0], x[3], x[4])):
+        market_rows = grouped_rows[key]
+        market_id = int(key[1])
+        required_keys = REQUIRED_SELECTIONS_BY_MARKET.get(market_id)
+        if not required_keys:
+            continue
+
+        closing_rows = [r for r in market_rows if int(r.get("is_closing") or 0) == 1]
+        non_closing_rows = [r for r in market_rows if int(r.get("is_closing") or 0) == 0]
+
+        closing_by_selection = _pick_rows_by_selection(closing_rows, required_keys)
+        non_closing_by_selection = _pick_rows_by_selection(non_closing_rows, required_keys)
+
+        closing_complete = _is_complete_selection_set(closing_by_selection, required_keys)
+        non_closing_complete = _is_complete_selection_set(non_closing_by_selection, required_keys)
+
+        chosen: Optional[Dict[str, Dict[str, Any]]] = None
+        if prefer_is_closing:
+            if closing_complete:
+                chosen = closing_by_selection
+            elif non_closing_complete:
+                chosen = non_closing_by_selection
+        else:
+            if non_closing_complete:
+                chosen = non_closing_by_selection
+
+        if chosen is None:
+            warnings.append(
+                {
+                    "fixture_id": int(key[0]),
+                    "market_id": int(key[1]),
+                    "line": key[2],
+                    "reason": WarningReason.INCOMPLETE_MARKET_LINE,
+                    "required_selection_count": len(required_keys),
+                    "closing_selection_count": len(closing_by_selection),
+                    "non_closing_selection_count": len(non_closing_by_selection),
+                }
+            )
+            continue
+
+        chosen_market_lines[key] = [
+            chosen[selection_key]
+            for selection_key in required_keys
+            if selection_key in chosen
+        ]
+
+    items: List[Dict[str, Any]] = []
+    chosen_closing_flags: List[int] = []
+
+    for key in sorted(chosen_market_lines.keys(), key=lambda x: (x[1], _line_sort_key(x[2]), x[0], x[3], x[4])):
+        market_line_rows = list(chosen_market_lines[key])
+
+        implied_by_selection: Dict[str, float] = {}
+        for row in market_line_rows:
+            implied = _implied_prob(row.get("odds"))
+            if implied is None:
+                continue
+            implied_by_selection[str(row["selection_key"])] = implied
+
+        overround: Optional[float] = None
+        if len(implied_by_selection) == len(market_line_rows):
+            overround = float(sum(implied_by_selection.values()))
+
+        devig_by_selection: Dict[str, float] = {}
+        if overround is not None and overround > 0:
+            for row in market_line_rows:
+                sel = str(row["selection_key"])
+                implied = implied_by_selection.get(sel)
+                if implied is None:
+                    continue
+                devig_by_selection[sel] = implied / overround
+
+        model_probs = _compute_model_probs(int(key[1]), devig_by_selection) if devig_by_selection else {}
+
+        for row in market_line_rows:
+            sel = str(row["selection_key"])
+            implied = implied_by_selection.get(sel)
+            devig = devig_by_selection.get(sel)
+            model_prob = model_probs.get(sel)
+
+            ev: Optional[float] = None
+            if model_prob is not None:
+                try:
+                    ev = float(model_prob) * float(row["odds"]) - 1.0
+                except (TypeError, ValueError):
+                    ev = None
+
+            decision, reason = _decision_and_reason(ev=ev, model_prob=model_prob, min_prob=float(min_prob))
+
+            chosen_closing_flags.append(int(row["is_closing"]))
+            items.append(
+                {
+                    "odds_snapshot_id": int(row["id"]),
+                    "fixture_id": int(row["fixture_id"]),
+                    "market_id": int(row["market_id"]),
+                    "line": _to_line(row.get("line")),
+                    "selection_key": sel,
+                    "provider_selection": str(row["provider_selection"]),
+                    "bookmaker_id": int(row["bookmaker_id"]),
+                    "captured_at_utc": str(row["captured_at_utc"]),
+                    "source": str(row["source"]),
+                    "is_closing": bool(int(row["is_closing"])),
+                    "odds": float(row["odds"]),
+                    "implied_prob": implied,
+                    "overround": overround,
+                    "devig_prob": devig,
+                    "model_prob": model_prob,
+                    "ev": ev,
+                    "decision": bool(decision),
+                    "reason": reason,
+                }
+            )
+
+    items.sort(
+        key=lambda item: (
+            int(item["market_id"]),
+            _line_sort_key(_to_line(item.get("line"))),
+            _selection_rank(int(item["market_id"]), str(item.get("selection_key") or "")),
+            str(item.get("provider_selection") or ""),
+            str(item.get("captured_at_utc") or ""),
+            int(item.get("odds_snapshot_id") or 0),
+        )
+    )
+
+    warnings.sort(
+        key=lambda warning: (
+            int(warning["market_id"]),
+            _line_sort_key(_to_line(warning.get("line"))),
+        )
+    )
+
+    as_of: Optional[str] = None
+    if items:
+        as_of = max(str(item["captured_at_utc"]) for item in items)
+
+    chosen_is_closing: Optional[bool] = None
+    if chosen_closing_flags:
+        if all(flag == 1 for flag in chosen_closing_flags):
+            chosen_is_closing = True
+        elif all(flag == 0 for flag in chosen_closing_flags):
+            chosen_is_closing = False
+        else:
+            chosen_is_closing = None
+
+    return {
+        "fixture_id": int(fixture_id),
+        "bookmaker_id": int(bookmaker_id),
+        "source": str(source),
+        "prefer_is_closing": bool(prefer_is_closing),
+        "chosen_is_closing": chosen_is_closing,
+        "as_of_captured_at_utc": as_of,
+        "min_prob": float(min_prob),
+        "count": len(items),
+        "warnings": warnings,
+        "items": items,
+    }
