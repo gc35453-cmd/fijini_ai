@@ -9,10 +9,11 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from backend import database
+from backend import database, schemas
 from backend.deps.auth import get_current_user
 from backend.services import api_football_service
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema, sync_odds_for_fixture_ids
+from backend.services.value_report_service import build_value_report
 from scripts.papertrade_bundesliga_value_signals import (
     FINAL_STATUSES,
     ensure_fixtures_results_integrity,
@@ -726,6 +727,59 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
         "source": str(payload.source),
         "is_closing": bool(payload.is_closing),
     }
+
+
+@router.get("/value-report", response_model=schemas.ValueReportResponse)
+def papertrade_value_report(
+    fixture_id: int = Query(..., gt=0),
+    bookmaker_id: int = Query(11, ge=1),
+    source: schemas.ValueReportSource = Query(default=schemas.ValueReportSource.API_FOOTBALL),
+    prefer_is_closing: bool = Query(False),
+    min_prob: float = Query(0.40, ge=0.0, le=1.0),
+) -> schemas.ValueReportResponse:
+    if int(bookmaker_id) != 11:
+        raise HTTPException(
+            status_code=422,
+            detail="bookmaker_id must be 11 for /papertrade/value-report.",
+        )
+
+    db_path_raw = _get_database_path()
+    db_path = _normalize_sqlite_path(db_path_raw)
+    if db_path != ":memory:" and not os.path.exists(db_path):
+        logger.warning(
+            "Skipping /papertrade/value-report because DB file does not exist: path=%s raw_path=%s",
+            db_path,
+            db_path_raw,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Database path does not exist for /papertrade/value-report. Refusing to create a new SQLite file.",
+        )
+
+    try:
+        with sqlite3.connect(db_path) as conn:
+            report = build_value_report(
+                conn=conn,
+                fixture_id=int(fixture_id),
+                bookmaker_id=int(bookmaker_id),
+                source=str(source.value),
+                prefer_is_closing=bool(prefer_is_closing),
+                min_prob=float(min_prob),
+            )
+    except sqlite3.OperationalError as exc:
+        message = str(exc).lower()
+        if "no such table" in message and "odds_snapshots" in message:
+            raise HTTPException(
+                status_code=404,
+                detail="No odds snapshots available: table odds_snapshots does not exist.",
+            ) from exc
+        raise HTTPException(status_code=500, detail=f"Database error while building value report: {exc}") from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unexpected error while building value report: {exc}") from exc
+
+    return schemas.ValueReportResponse.model_validate(report)
 
 
 @router.get("/summary")
