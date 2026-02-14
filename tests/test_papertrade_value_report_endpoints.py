@@ -247,6 +247,10 @@ async def test_value_report_count_chosen_is_closing_warning_and_as_of(monkeypatc
     assert len(data["warnings"]) == 1
     warning = data["warnings"][0]
     assert warning["reason"] == "incomplete market-line (no complete selection set)"
+    assert all(
+        ("[model_source=heuristic_fallback;" in item["reason"]) or ("[model_source=calibrated_b2]" in item["reason"])
+        for item in data["items"]
+    )
 
     expected_as_of = max(item["captured_at_utc"] for item in data["items"])
     assert data["as_of_captured_at_utc"] == expected_as_of
@@ -419,3 +423,64 @@ async def test_openapi_value_report_query_constraints(api_client):
         source_enum = [source_schema_obj["const"]]
     assert source_enum is not None
     assert "api_football" in source_enum
+
+
+@pytest.mark.anyio
+async def test_value_report_same_request_twice_returns_identical_json(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "value_report_idempotent.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    fixture_id = 3001
+    with sqlite3.connect(db_path) as conn:
+        ensure_odds_snapshots_schema(conn)
+        _insert_snapshot(
+            conn,
+            fixture_id=fixture_id,
+            market_id=1,
+            line=None,
+            selection_key="home",
+            provider_selection="Home",
+            bookmaker_id=11,
+            odds=2.15,
+            captured_at_utc="2026-02-14T01:00:00Z",
+            is_closing=0,
+        )
+        _insert_snapshot(
+            conn,
+            fixture_id=fixture_id,
+            market_id=1,
+            line=None,
+            selection_key="draw",
+            provider_selection="Draw",
+            bookmaker_id=11,
+            odds=3.20,
+            captured_at_utc="2026-02-14T01:00:00Z",
+            is_closing=0,
+        )
+        _insert_snapshot(
+            conn,
+            fixture_id=fixture_id,
+            market_id=1,
+            line=None,
+            selection_key="away",
+            provider_selection="Away",
+            bookmaker_id=11,
+            odds=3.40,
+            captured_at_utc="2026-02-14T01:00:00Z",
+            is_closing=0,
+        )
+        conn.commit()
+
+    params = {
+        "fixture_id": fixture_id,
+        "bookmaker_id": 11,
+        "source": "api_football",
+        "prefer_is_closing": "false",
+        "min_prob": 0.4,
+    }
+    first = await api_client.get("/papertrade/value-report", params=params)
+    second = await api_client.get("/papertrade/value-report", params=params)
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json() == second.json()

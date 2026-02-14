@@ -4,7 +4,12 @@ import sqlite3
 from collections import defaultdict
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+import pandas as pd
+
+from backend.ml.b2.constants import DEFAULT_LAST_N
+from backend.ml.b2.dataset import build_runtime_feature_vector
 from backend.schemas import WarningReason
+from backend.services.papertrade_b2_model_registry import get_market_bundle
 
 TARGET_MARKET_IDS: Tuple[int, ...] = (1, 5, 8, 45)
 REQUIRED_SELECTIONS_BY_MARKET: Dict[int, Tuple[str, ...]] = {
@@ -25,6 +30,7 @@ MODEL_ADJUSTMENTS: Dict[int, Dict[str, float]] = {
     8: {"yes": 0.01, "no": -0.01},
     45: {"over": 0.01, "under": -0.01},
 }
+B2_MODEL_MARKET_IDS: Tuple[int, ...] = (1, 5, 8)
 
 
 def _normalize_selection_key(value: Any) -> str:
@@ -109,12 +115,107 @@ def _normalize_probabilities(raw_probs: Dict[str, float]) -> Dict[str, float]:
     return {k: v / total for k, v in floored.items()}
 
 
-def _compute_model_probs(market_id: int, devig_probs: Dict[str, float]) -> Dict[str, float]:
+def _compute_heuristic_model_probs(market_id: int, devig_probs: Dict[str, float]) -> Dict[str, float]:
     adjustments = MODEL_ADJUSTMENTS.get(int(market_id), {})
     adjusted: Dict[str, float] = {}
     for selection_key, prob in devig_probs.items():
         adjusted[selection_key] = float(prob) + float(adjustments.get(selection_key, 0.0))
     return _normalize_probabilities(adjusted)
+
+
+def _reason_with_provenance(reason: str, *, model_source: str, fallback_reason: Optional[str] = None) -> str:
+    if model_source == "calibrated_b2":
+        suffix = "[model_source=calibrated_b2]"
+    else:
+        suffix = f"[model_source=heuristic_fallback; fallback_reason={str(fallback_reason or 'UNKNOWN')}]"
+    base = str(reason or "").strip()
+    if not base:
+        return suffix
+    return f"{base} {suffix}"
+
+
+def _binary_pair_probs(selection_a: str, selection_b: str, probs: Mapping[str, float]) -> Dict[str, float]:
+    if selection_a not in probs or selection_b not in probs:
+        return {}
+    a = max(1e-9, float(probs[selection_a]))
+    b = max(1e-9, float(probs[selection_b]))
+    total = a + b
+    if total <= 0:
+        return {selection_a: 0.5, selection_b: 0.5}
+    a_norm = a / total
+    return {
+        selection_a: a_norm,
+        selection_b: 1.0 - a_norm,
+    }
+
+
+def _decode_model_probs(
+    market_id: int,
+    *,
+    class_order: Sequence[str],
+    raw_proba: Sequence[float],
+) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    for idx, class_name in enumerate(class_order):
+        if idx >= len(raw_proba):
+            return {}
+        out[str(class_name)] = float(raw_proba[idx])
+
+    if int(market_id) == 1:
+        required = ("home", "draw", "away")
+        if any(key not in out for key in required):
+            return {}
+        return _normalize_probabilities({key: float(out[key]) for key in required})
+    if int(market_id) == 5:
+        return _binary_pair_probs("over", "under", out)
+    if int(market_id) == 8:
+        return _binary_pair_probs("yes", "no", out)
+    return {}
+
+
+def _predict_b2_market_probs(
+    conn: sqlite3.Connection,
+    *,
+    fixture_id: int,
+    market_id: int,
+) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
+    bundle, registry_error = get_market_bundle(int(market_id))
+    if bundle is None:
+        return None, str(registry_error or "B2_MODEL_NOT_FOUND")
+
+    metadata = bundle["metadata"]
+    model = bundle["model"]
+    feature_names = list(metadata.get("feature_names") or [])
+    class_order = list(metadata.get("class_order") or [])
+    last_n = int(metadata.get("last_n") or DEFAULT_LAST_N)
+
+    feature_vector = build_runtime_feature_vector(
+        conn,
+        fixture_id=int(fixture_id),
+        last_n=int(last_n),
+    )
+    if feature_vector is None:
+        return None, "B2_FEATURES_UNAVAILABLE"
+
+    try:
+        X = pd.DataFrame(
+            [{feature_name: float(feature_vector[feature_name]) for feature_name in feature_names}],
+            columns=feature_names,
+        )
+        raw_proba = model.predict_proba(X)
+    except Exception:
+        return None, "B2_PREDICT_FAILED"
+
+    if len(raw_proba) != 1:
+        return None, "B2_PROBA_INVALID"
+    decoded = _decode_model_probs(
+        int(market_id),
+        class_order=class_order,
+        raw_proba=list(raw_proba[0]),
+    )
+    if not decoded:
+        return None, "B2_PROBA_INVALID"
+    return decoded, None
 
 
 def _decision_and_reason(*, ev: Optional[float], model_prob: Optional[float], min_prob: float) -> Tuple[bool, str]:
@@ -329,7 +430,34 @@ def build_value_report(
                     continue
                 devig_by_selection[sel] = implied / overround
 
-        model_probs = _compute_model_probs(int(key[1]), devig_by_selection) if devig_by_selection else {}
+        market_id = int(key[1])
+        heuristic_probs = _compute_heuristic_model_probs(market_id, devig_by_selection) if devig_by_selection else {}
+        model_probs: Dict[str, float] = {}
+        model_source = "heuristic_fallback"
+        fallback_reason = "B2_MODEL_NOT_FOUND"
+
+        if market_id == 45:
+            model_probs = heuristic_probs
+            model_source = "heuristic_fallback"
+            fallback_reason = "HEURISTIC_ONLY_MARKET_45"
+        elif market_id in B2_MODEL_MARKET_IDS:
+            predicted_probs, prediction_error = _predict_b2_market_probs(
+                conn,
+                fixture_id=int(key[0]),
+                market_id=market_id,
+            )
+            if predicted_probs is not None:
+                model_probs = predicted_probs
+                model_source = "calibrated_b2"
+                fallback_reason = None
+            else:
+                model_probs = heuristic_probs
+                model_source = "heuristic_fallback"
+                fallback_reason = str(prediction_error or "B2_MODEL_NOT_FOUND")
+        else:
+            model_probs = heuristic_probs
+            model_source = "heuristic_fallback"
+            fallback_reason = "B2_MODEL_NOT_FOUND"
 
         for row in market_line_rows:
             sel = str(row["selection_key"])
@@ -345,6 +473,11 @@ def build_value_report(
                     ev = None
 
             decision, reason = _decision_and_reason(ev=ev, model_prob=model_prob, min_prob=float(min_prob))
+            reason = _reason_with_provenance(
+                reason,
+                model_source=model_source,
+                fallback_reason=fallback_reason,
+            )
 
             chosen_closing_flags.append(int(row["is_closing"]))
             items.append(

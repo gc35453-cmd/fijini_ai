@@ -159,6 +159,7 @@ def train_market_calibrated_model(
     *,
     market_id: int,
     seed: int,
+    last_n: int = 10,
     calibration: str = "sigmoid",
 ) -> Dict[str, Any]:
     market_id = int(market_id)
@@ -224,6 +225,7 @@ def train_market_calibrated_model(
         "label_to_int": label_to_int,
         "int_to_label": int_to_label,
         "seed": int(seed),
+        "last_n": int(last_n),
         "calibration_method": str(calibration),
         "calibration_cv": "prefit",
         "split_strategy": CHRONOLOGICAL_SPLIT_STRATEGY,
@@ -271,6 +273,7 @@ def train_all_markets(
             rows,
             market_id=market_id,
             seed=int(seed),
+            last_n=int(last_n),
             calibration=str(calibration),
         )
         market_results[str(market_id)] = result
@@ -288,4 +291,3 @@ def train_all_markets(
         "excluded_kickoff_unparsable_count": int(excluded_kickoff_unparsable_count),
         "markets": market_results,
     }
-

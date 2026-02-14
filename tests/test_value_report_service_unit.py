@@ -2,12 +2,17 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import pandas as pd
+import pytest
+
 BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
     sys.path.append(str(BASE_DIR))
 
+from backend.ml.b2.constants import FEATURE_NAMES
 from backend.schemas import WarningReason
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema
+import backend.services.value_report_service as value_report_service
 from backend.services.value_report_service import build_value_report
 
 
@@ -237,3 +242,91 @@ def test_skips_market_line_when_no_complete_set_and_emits_typed_warning() -> Non
     assert warning["required_selection_count"] == 2
     assert warning["closing_selection_count"] == 1
     assert warning["non_closing_selection_count"] == 1
+
+
+def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypatch) -> None:
+    class StubModel:
+        def predict_proba(self, X):
+            assert isinstance(X, pd.DataFrame)
+            return [[0.7, 0.3]]
+
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+
+    fixture_id = 1388601
+    bookmaker_id = 11
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=8,
+        line=None,
+        selection_key="yes",
+        provider_selection="Yes",
+        bookmaker_id=bookmaker_id,
+        odds=1.80,
+        captured_at_utc="2026-02-14T01:00:00Z",
+        is_closing=0,
+    )
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=8,
+        line=None,
+        selection_key="no",
+        provider_selection="No",
+        bookmaker_id=bookmaker_id,
+        odds=2.00,
+        captured_at_utc="2026-02-14T01:00:00Z",
+        is_closing=0,
+    )
+    conn.commit()
+
+    def fake_get_market_bundle(market_id: int):
+        if int(market_id) != 8:
+            return None, "B2_MODEL_NOT_FOUND"
+        return (
+            {
+                "model": StubModel(),
+                "metadata": {
+                    "feature_names": list(FEATURE_NAMES),
+                    "class_order": ["yes", "no"],
+                    "last_n": 10,
+                },
+            },
+            None,
+        )
+
+    monkeypatch.setattr(value_report_service, "get_market_bundle", fake_get_market_bundle)
+    monkeypatch.setattr(
+        value_report_service,
+        "build_runtime_feature_vector",
+        lambda conn, fixture_id, last_n: {feature: float(idx + 1) for idx, feature in enumerate(FEATURE_NAMES)},
+    )
+
+    out_model = build_value_report(
+        conn,
+        fixture_id=fixture_id,
+        bookmaker_id=bookmaker_id,
+        source="api_football",
+        prefer_is_closing=False,
+        min_prob=0.40,
+    )
+    probs_by_sel = {item["selection_key"]: item["model_prob"] for item in out_model["items"]}
+    assert probs_by_sel["yes"] == pytest.approx(0.7)
+    assert probs_by_sel["no"] == pytest.approx(0.3)
+    assert all(item["reason"].endswith("[model_source=calibrated_b2]") for item in out_model["items"])
+
+    monkeypatch.setattr(value_report_service, "get_market_bundle", lambda market_id: (None, "B2_MODEL_NOT_FOUND"))
+
+    out_fallback = build_value_report(
+        conn,
+        fixture_id=fixture_id,
+        bookmaker_id=bookmaker_id,
+        source="api_football",
+        prefer_is_closing=False,
+        min_prob=0.40,
+    )
+    assert all(
+        "[model_source=heuristic_fallback; fallback_reason=B2_MODEL_NOT_FOUND]" in item["reason"]
+        for item in out_fallback["items"]
+    )
