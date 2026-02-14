@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, List, Optional, Dict
 from enum import Enum
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # ===============================
 # MODELOS DE PARTIDOS
@@ -292,3 +292,57 @@ class AnalisisExportResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class WarningReason(str, Enum):
+    INCOMPLETE_MARKET_LINE = "incomplete market-line (no complete selection set)"
+
+
+class ValueReportSource(str, Enum):
+    API_FOOTBALL = "api_football"
+
+
+class WarningItem(BaseModel):
+    fixture_id: int
+    market_id: int
+    line: Optional[float] = None
+    reason: WarningReason
+    required_selection_count: int
+    closing_selection_count: int
+    non_closing_selection_count: int
+
+
+class ValueReportItem(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+    odds_snapshot_id: int
+    fixture_id: int
+    market_id: int
+    line: Optional[float] = None
+    selection_key: str
+    provider_selection: str
+    bookmaker_id: int
+    captured_at_utc: str
+    source: str
+    is_closing: bool
+    odds: float
+    implied_prob: Optional[float] = None
+    overround: Optional[float] = None
+    devig_prob: Optional[float] = None
+    model_prob: Optional[float] = None
+    ev: Optional[float] = None
+    decision: bool
+    reason: str
+
+
+class ValueReportResponse(BaseModel):
+    fixture_id: int
+    bookmaker_id: int
+    source: ValueReportSource
+    prefer_is_closing: bool
+    chosen_is_closing: Optional[bool] = None
+    as_of_captured_at_utc: Optional[str] = None
+    min_prob: float
+    count: int
+    warnings: List[WarningItem] = Field(default_factory=list)
+    items: List[ValueReportItem] = Field(default_factory=list)
