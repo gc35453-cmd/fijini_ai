@@ -92,6 +92,8 @@ ml_model/artifacts/*
 ml_model/logs/*
 !ml_model/artifacts/.gitkeep
 !ml_model/logs/.gitkeep
+ml_model/artifacts/b2/
+ml_model/artifacts/b2/**
 
 # local outputs
 OUTPUTS*.txt
