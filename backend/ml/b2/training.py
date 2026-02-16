@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from math import floor
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
@@ -33,11 +34,37 @@ def _row_key(row: Mapping[str, Any]) -> Tuple[Any, Any]:
     return (row["kickoff_utc_dt"], int(row["fixture_id"]))
 
 
+def format_utc_z(dt: datetime) -> str:
+    if not isinstance(dt, datetime):
+        raise TypeError(f"format_utc_z expects datetime, got {type(dt).__name__}")
+    if dt.tzinfo is None:
+        dt_utc = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt_utc = dt.astimezone(timezone.utc)
+    return dt_utc.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _coerce_utc_datetime(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        text = str(value or "").strip()
+        if not text:
+            raise ValueError("kickoff_utc must not be empty")
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def _cutoff_payload(row: Mapping[str, Any] | None) -> Dict[str, Any] | None:
     if row is None:
         return None
+    kickoff_source = row.get("kickoff_utc_dt")
+    if kickoff_source is None:
+        kickoff_source = row.get("kickoff_utc")
     return {
-        "kickoff_utc": str(row["kickoff_utc"]),
+        "kickoff_utc": format_utc_z(_coerce_utc_datetime(kickoff_source)),
         "fixture_id": int(row["fixture_id"]),
     }
 
@@ -100,11 +127,47 @@ def _label_key_for_market(market_id: int) -> str:
 
 
 def _class_distribution(labels: Sequence[str], class_order: Sequence[str]) -> Dict[str, int]:
-    distribution = {label: 0 for label in class_order}
+    distribution = {str(label): 0 for label in class_order}
     for label in labels:
         if label in distribution:
-            distribution[label] += 1
-    return distribution
+            distribution[label] = int(distribution[label]) + 1
+    return {str(label): int(count) for label, count in distribution.items()}
+
+
+def _split_summary(
+    split: Mapping[str, Any],
+    *,
+    class_counts_train: Mapping[str, int] | None = None,
+    class_counts_calibrate: Mapping[str, int] | None = None,
+    class_counts_test: Mapping[str, int] | None = None,
+) -> Dict[str, Any]:
+    train_rows = list(split["train_rows"])
+    calibrate_rows = list(split["calibrate_rows"])
+    test_rows = list(split["test_rows"])
+    out: Dict[str, Any] = {
+        "n_rows_total": int(len(train_rows) + len(calibrate_rows) + len(test_rows)),
+        "n_train": int(len(train_rows)),
+        "n_calibrate": int(len(calibrate_rows)),
+        "n_test": int(len(test_rows)),
+        "train_count": int(len(train_rows)),
+        "calibrate_count": int(len(calibrate_rows)),
+        "test_count": int(len(test_rows)),
+        "train_end": _cutoff_payload(train_rows[-1] if train_rows else None),
+        "calibrate_end": _cutoff_payload(calibrate_rows[-1] if calibrate_rows else None),
+        "test_start": _cutoff_payload(test_rows[0] if test_rows else None),
+        "groups": list(split["groups"]),
+        "class_counts_train": None if class_counts_train is None else {str(label): int(count) for label, count in class_counts_train.items()},
+        "class_counts_calibrate": (
+            None if class_counts_calibrate is None else {str(label): int(count) for label, count in class_counts_calibrate.items()}
+        ),
+        "class_counts_test": None if class_counts_test is None else {str(label): int(count) for label, count in class_counts_test.items()},
+    }
+    out["class_distribution"] = {
+        "train": out["class_counts_train"],
+        "calibrate": out["class_counts_calibrate"],
+        "test": out["class_counts_test"],
+    }
+    return out
 
 
 def _validate_required_classes(labels: Sequence[str], class_order: Sequence[str]) -> bool:
@@ -176,24 +239,61 @@ def train_market_calibrated_model(
     train_rows = list(split["train_rows"])
     calibrate_rows = list(split["calibrate_rows"])
     test_rows = list(split["test_rows"])
+    empty_split_summary = _split_summary(split)
 
     if not train_rows:
-        return {"status": "skipped", "market_id": market_id, "skip_reason": "EMPTY_TRAIN_SPLIT", "metadata": {"split": split}}
+        return {
+            "status": "skipped",
+            "market_id": int(market_id),
+            "skip_reason": "EMPTY_TRAIN_SPLIT",
+            "metadata": {"split": empty_split_summary},
+        }
     if not calibrate_rows:
-        return {"status": "skipped", "market_id": market_id, "skip_reason": "EMPTY_CALIBRATE_SPLIT", "metadata": {"split": split}}
+        return {
+            "status": "skipped",
+            "market_id": int(market_id),
+            "skip_reason": "EMPTY_CALIBRATE_SPLIT",
+            "metadata": {"split": empty_split_summary},
+        }
     if not test_rows:
-        return {"status": "skipped", "market_id": market_id, "skip_reason": "EMPTY_TEST_SPLIT", "metadata": {"split": split}}
+        return {
+            "status": "skipped",
+            "market_id": int(market_id),
+            "skip_reason": "EMPTY_TEST_SPLIT",
+            "metadata": {"split": empty_split_summary},
+        }
 
     train_labels = [str(row[label_key]) for row in train_rows]
     calibrate_labels = [str(row[label_key]) for row in calibrate_rows]
     test_labels = [str(row[label_key]) for row in test_rows]
+    split_summary = _split_summary(
+        split,
+        class_counts_train=_class_distribution(train_labels, class_order),
+        class_counts_calibrate=_class_distribution(calibrate_labels, class_order),
+        class_counts_test=_class_distribution(test_labels, class_order),
+    )
 
     if not _validate_required_classes(train_labels, class_order):
-        return {"status": "skipped", "market_id": market_id, "skip_reason": "MISSING_CLASS_IN_TRAIN", "metadata": {"split": split}}
+        return {
+            "status": "skipped",
+            "market_id": int(market_id),
+            "skip_reason": "MISSING_CLASS_IN_TRAIN",
+            "metadata": {"split": split_summary},
+        }
     if not _validate_required_classes(calibrate_labels, class_order):
-        return {"status": "skipped", "market_id": market_id, "skip_reason": "MISSING_CLASS_IN_CALIBRATE", "metadata": {"split": split}}
+        return {
+            "status": "skipped",
+            "market_id": int(market_id),
+            "skip_reason": "MISSING_CLASS_IN_CALIBRATE",
+            "metadata": {"split": split_summary},
+        }
     if not _validate_required_classes(test_labels, class_order):
-        return {"status": "skipped", "market_id": market_id, "skip_reason": "MISSING_CLASS_IN_TEST", "metadata": {"split": split}}
+        return {
+            "status": "skipped",
+            "market_id": int(market_id),
+            "skip_reason": "MISSING_CLASS_IN_TEST",
+            "metadata": {"split": split_summary},
+        }
 
     X_train, y_train, _ = _rows_to_xy(train_rows, label_key, label_to_int)
     X_calibrate, y_calibrate, _ = _rows_to_xy(calibrate_rows, label_key, label_to_int)
@@ -212,14 +312,19 @@ def train_market_calibrated_model(
 
     y_proba = calibrator.predict_proba(X_test)
     if y_proba.shape[1] != n_classes:
-        return {"status": "skipped", "market_id": market_id, "skip_reason": "PREDICT_PROBA_CLASS_DIM_MISMATCH", "metadata": {"split": split}}
+        return {
+            "status": "skipped",
+            "market_id": int(market_id),
+            "skip_reason": "PREDICT_PROBA_CLASS_DIM_MISMATCH",
+            "metadata": {"split": split_summary},
+        }
 
     ll = float(log_loss(y_test, y_proba, labels=list(range(n_classes))))
-    brier = _multiclass_brier(y_test, y_proba)
+    brier = float(_multiclass_brier(y_test, y_proba))
 
     metadata = {
         "schema_version": SCHEMA_VERSION,
-        "market_id": market_id,
+        "market_id": int(market_id),
         "feature_names": list(FEATURE_NAMES),
         "class_order": class_order,
         "label_to_int": label_to_int,
@@ -231,25 +336,17 @@ def train_market_calibrated_model(
         "split_strategy": CHRONOLOGICAL_SPLIT_STRATEGY,
         "split_sort_key": list(ROW_SORT_KEY),
         "split": {
-            "train_count": len(train_rows),
-            "calibrate_count": len(calibrate_rows),
-            "test_count": len(test_rows),
-            "groups": split["groups"],
-            "class_distribution": {
-                "train": _class_distribution(train_labels, class_order),
-                "calibrate": _class_distribution(calibrate_labels, class_order),
-                "test": _class_distribution(test_labels, class_order),
-            },
+            **split_summary,
         },
         "metrics": {
-            "log_loss": ll,
-            "brier_score": brier,
+            "log_loss": float(ll),
+            "brier_score": float(brier),
         },
     }
 
     return {
         "status": "trained",
-        "market_id": market_id,
+        "market_id": int(market_id),
         "metadata": metadata,
         "bundle": {
             "model": calibrator,

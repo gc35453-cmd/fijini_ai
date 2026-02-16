@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import re
 import sys
 from pathlib import Path
 
@@ -11,6 +12,9 @@ if str(BASE_DIR) not in sys.path:
 
 from backend.ml.b2.constants import FEATURE_NAMES
 from backend.ml.b2.training import train_market_calibrated_model
+
+
+_CUTOFF_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$")
 
 
 def _make_row(idx: int) -> dict:
@@ -39,6 +43,17 @@ def _make_row(idx: int) -> dict:
     return row
 
 
+def _assert_cutoff_ref(value: object) -> None:
+    if value is None:
+        return
+    assert isinstance(value, dict)
+    assert set(value.keys()) == {"kickoff_utc", "fixture_id"}
+    assert isinstance(value["kickoff_utc"], str)
+    assert _CUTOFF_RE.match(value["kickoff_utc"])
+    assert "+00:00" not in value["kickoff_utc"]
+    assert isinstance(value["fixture_id"], int)
+
+
 def test_market_training_uses_chronological_split_and_persists_cutoffs() -> None:
     rows = [_make_row(idx) for idx in range(20)]
     result = train_market_calibrated_model(rows, market_id=1, seed=42, calibration="sigmoid")
@@ -53,8 +68,18 @@ def test_market_training_uses_chronological_split_and_persists_cutoffs() -> None
     assert split["calibrate_count"] == 3
     assert split["test_count"] == 3
 
+    _assert_cutoff_ref(split["train_end"])
+    _assert_cutoff_ref(split["calibrate_end"])
+    _assert_cutoff_ref(split["test_start"])
+
     assert len(split["groups"]) == 1
     group = split["groups"][0]
+    _assert_cutoff_ref(group["train_end"])
+    _assert_cutoff_ref(group["calibrate_end"])
+    _assert_cutoff_ref(group["test_start"])
+    assert split["train_end"] == group["train_end"]
+    assert split["calibrate_end"] == group["calibrate_end"]
+    assert split["test_start"] == group["test_start"]
     assert group["train_end"]["fixture_id"] == 1013
     assert group["calibrate_end"]["fixture_id"] == 1016
     assert group["test_start"]["fixture_id"] == 1017
