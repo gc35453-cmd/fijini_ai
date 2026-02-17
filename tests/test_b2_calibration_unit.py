@@ -11,7 +11,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.append(str(BASE_DIR))
 
 from backend.ml.b2.constants import FEATURE_NAMES
-from backend.ml.b2.training import train_market_calibrated_model
+from backend.ml.b2.training import split_rows_chronologically, train_market_calibrated_model
 
 
 _CUTOFF_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$")
@@ -52,6 +52,10 @@ def _assert_cutoff_ref(value: object) -> None:
     assert _CUTOFF_RE.match(value["kickoff_utc"])
     assert "+00:00" not in value["kickoff_utc"]
     assert isinstance(value["fixture_id"], int)
+
+
+def _ordering_key(row: dict) -> tuple:
+    return (row["kickoff_utc_dt"], int(row["fixture_id"]))
 
 
 def test_market_training_uses_chronological_split_and_persists_cutoffs() -> None:
@@ -109,3 +113,31 @@ def test_market_training_binary_bundle_predicts_probability_shape() -> None:
     proba = model.predict_proba(X_one)
     assert proba.shape == (1, 2)
     assert pytest.approx(float(proba[0][0]) + float(proba[0][1]), rel=1e-6) == 1.0
+
+
+def test_split_rows_chronologically_has_strict_non_overlap_boundaries() -> None:
+    rows = [_make_row(idx) for idx in range(15)]
+    shuffled = list(reversed(rows))
+
+    split = split_rows_chronologically(shuffled)
+    train_rows = list(split["train_rows"])
+    calibrate_rows = list(split["calibrate_rows"])
+    test_rows = list(split["test_rows"])
+
+    assert train_rows
+    assert calibrate_rows
+    assert test_rows
+    assert max(_ordering_key(row) for row in train_rows) < min(_ordering_key(row) for row in calibrate_rows)
+    assert max(_ordering_key(row) for row in calibrate_rows) < min(_ordering_key(row) for row in test_rows)
+
+
+@pytest.mark.parametrize("n_rows", [1, 2])
+def test_split_rows_chronologically_handles_small_n_without_index_errors(n_rows: int) -> None:
+    rows = [_make_row(idx) for idx in range(n_rows)]
+
+    split = split_rows_chronologically(rows)
+    train_rows = list(split["train_rows"])
+    calibrate_rows = list(split["calibrate_rows"])
+    test_rows = list(split["test_rows"])
+
+    assert len(train_rows) + len(calibrate_rows) + len(test_rows) == n_rows

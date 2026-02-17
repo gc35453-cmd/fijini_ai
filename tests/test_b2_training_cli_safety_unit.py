@@ -257,6 +257,15 @@ def test_persist_outputs_enforces_cutoffref_shape_in_manifest_and_metadata(tmp_p
     for field in ("train_end", "calibrate_end", "test_start"):
         _assert_cutoff_ref(trained_split[field])
 
+    bundle_path_str = trained_market["bundle_path"]
+    metadata_path_str = trained_market["metadata_path"]
+    assert isinstance(bundle_path_str, str)
+    assert bundle_path_str.endswith("market_1_bundle.joblib")
+    assert Path(bundle_path_str).exists()
+    assert isinstance(metadata_path_str, str)
+    assert metadata_path_str.endswith("market_1_metadata.json")
+    assert Path(metadata_path_str).exists()
+
     assert trained_split["groups"]
     for field in ("train_end", "calibrate_end", "test_start"):
         _assert_cutoff_ref(trained_split["groups"][0][field])

@@ -14,6 +14,8 @@ from xgboost import XGBClassifier
 from backend.ml.b2.constants import FEATURE_NAMES, MARKET_CLASS_CONTRACTS, SCHEMA_VERSION, TARGET_MARKET_IDS
 
 CHRONOLOGICAL_SPLIT_STRATEGY = "chronological_70_15_15_per_competition"
+# Fractions ordered as (train, calibrate, test).
+CHRONOLOGICAL_SPLIT_FRACTIONS = (0.70, 0.15, 0.15)
 ROW_SORT_KEY = ("kickoff_utc_dt", "fixture_id")
 
 
@@ -32,6 +34,29 @@ class GroupSplit:
 
 def _row_key(row: Mapping[str, Any]) -> Tuple[Any, Any]:
     return (row["kickoff_utc_dt"], int(row["fixture_id"]))
+
+
+def _league_season_key(row: Mapping[str, Any]) -> Tuple[int, int]:
+    return (int(float(row["league_id"])), int(float(row["season"])))
+
+
+def _split_indices(n_rows: int) -> Tuple[int, int]:
+    train_fraction, calibrate_fraction, _ = CHRONOLOGICAL_SPLIT_FRACTIONS
+    if n_rows <= 0:
+        return (0, 0)
+
+    train_end_idx = int(floor(float(n_rows) * float(train_fraction)))
+    calibrate_end_idx = int(floor(float(n_rows) * float(train_fraction + calibrate_fraction)))
+
+    train_end_idx = max(0, min(int(train_end_idx), int(n_rows)))
+    calibrate_end_idx = max(int(train_end_idx), min(int(calibrate_end_idx), int(n_rows)))
+
+    if n_rows >= 3:
+        # Keep all three splits non-empty when the dataset is large enough.
+        train_end_idx = max(1, min(int(train_end_idx), int(n_rows) - 2))
+        calibrate_end_idx = max(int(train_end_idx) + 1, min(int(calibrate_end_idx), int(n_rows) - 1))
+
+    return (int(train_end_idx), int(calibrate_end_idx))
 
 
 def format_utc_z(dt: datetime) -> str:
@@ -72,28 +97,34 @@ def _cutoff_payload(row: Mapping[str, Any] | None) -> Dict[str, Any] | None:
 def split_rows_chronologically(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     grouped: Dict[Tuple[int, int], List[Mapping[str, Any]]] = {}
     for row in rows:
-        group_key = (int(float(row["league_id"])), int(float(row["season"])))
+        group_key = _league_season_key(row)
         grouped.setdefault(group_key, []).append(row)
 
-    train_rows: List[Mapping[str, Any]] = []
-    calibrate_rows: List[Mapping[str, Any]] = []
-    test_rows: List[Mapping[str, Any]] = []
+    sorted_rows = sorted(list(rows), key=_row_key)
+    train_end_idx, calibrate_end_idx = _split_indices(len(sorted_rows))
+    train_rows: List[Mapping[str, Any]] = sorted_rows[:train_end_idx]
+    calibrate_rows: List[Mapping[str, Any]] = sorted_rows[train_end_idx:calibrate_end_idx]
+    test_rows: List[Mapping[str, Any]] = sorted_rows[calibrate_end_idx:]
+
+    per_group_split_rows: Dict[Tuple[int, int], Dict[str, List[Mapping[str, Any]]]] = {
+        key: {"train": [], "calibrate": [], "test": []}
+        for key in grouped.keys()
+    }
+
+    for row in train_rows:
+        per_group_split_rows[_league_season_key(row)]["train"].append(row)
+    for row in calibrate_rows:
+        per_group_split_rows[_league_season_key(row)]["calibrate"].append(row)
+    for row in test_rows:
+        per_group_split_rows[_league_season_key(row)]["test"].append(row)
+
     groups_meta: List[GroupSplit] = []
-
     for league_season in sorted(grouped.keys()):
-        group_rows = sorted(grouped[league_season], key=_row_key)
-        n_rows = len(group_rows)
-        train_end_idx = int(floor(n_rows * 0.70))
-        calibrate_end_idx = int(floor(n_rows * 0.85))
-
-        g_train = group_rows[:train_end_idx]
-        g_calibrate = group_rows[train_end_idx:calibrate_end_idx]
-        g_test = group_rows[calibrate_end_idx:]
-
-        train_rows.extend(g_train)
-        calibrate_rows.extend(g_calibrate)
-        test_rows.extend(g_test)
-
+        split_rows = per_group_split_rows.get(league_season, {})
+        g_train = list(split_rows.get("train", []))
+        g_calibrate = list(split_rows.get("calibrate", []))
+        g_test = list(split_rows.get("test", []))
+        n_rows = len(grouped.get(league_season, []))
         groups_meta.append(
             GroupSplit(
                 league_id=int(league_season[0]),

@@ -360,6 +360,8 @@ def _persist_training_outputs(artifact_dir: str, manifest: Dict[str, Any]) -> Di
                 "status": "trained",
                 "trained": True,
                 "metadata": metadata,
+                "bundle_path": str(bundle_path),
+                "metadata_path": str(metadata_path),
                 "n_rows_total": int(split["n_rows_total"]),
                 "n_train": int(split["n_train"]),
                 "n_calibrate": int(split["n_calibrate"]),
