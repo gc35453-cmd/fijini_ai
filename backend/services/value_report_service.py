@@ -189,13 +189,18 @@ def _predict_b2_market_probs(
     class_order = list(metadata.get("class_order") or [])
     last_n = int(metadata.get("last_n") or DEFAULT_LAST_N)
 
-    feature_vector = build_runtime_feature_vector(
-        conn,
-        fixture_id=int(fixture_id),
-        last_n=int(last_n),
-    )
+    try:
+        feature_vector = build_runtime_feature_vector(
+            conn,
+            fixture_id=int(fixture_id),
+            last_n=int(last_n),
+        )
+    except sqlite3.OperationalError:
+        return {}, "B2_FEATURE_VECTOR_UNAVAILABLE"
+    except Exception:
+        return {}, "B2_FEATURE_VECTOR_BUILD_FAILED"
     if feature_vector is None:
-        return None, "B2_FEATURES_UNAVAILABLE"
+        return {}, "B2_FEATURE_VECTOR_UNAVAILABLE"
 
     try:
         X = pd.DataFrame(
@@ -446,14 +451,14 @@ def build_value_report(
                 fixture_id=int(key[0]),
                 market_id=market_id,
             )
-            if predicted_probs is not None:
-                model_probs = predicted_probs
-                model_source = "calibrated_b2"
-                fallback_reason = None
-            else:
+            if prediction_error is not None:
                 model_probs = heuristic_probs
                 model_source = "heuristic_fallback"
                 fallback_reason = str(prediction_error or "B2_MODEL_NOT_FOUND")
+            else:
+                model_probs = dict(predicted_probs or {})
+                model_source = "calibrated_b2"
+                fallback_reason = None
         else:
             model_probs = heuristic_probs
             model_source = "heuristic_fallback"
