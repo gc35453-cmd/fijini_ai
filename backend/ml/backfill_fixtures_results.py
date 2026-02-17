@@ -265,7 +265,6 @@ def _print_fetch_failure_diagnostic(
     *,
     config: BackfillConfig,
     season: int,
-    page: int,
     fetch_out: Dict[str, Any],
     api_error: Optional[Dict[str, Any]],
     rate_limited: bool,
@@ -281,7 +280,6 @@ def _print_fetch_failure_diagnostic(
         "backfill_fetch_diagnostic "
         f"league_id={config.league_id} "
         f"season={season} "
-        f"page={page} "
         f"paging_current={paging_current} "
         f"paging_total={paging_total} "
         f"reason={reason} "
@@ -296,101 +294,80 @@ def _fetch_and_normalize(config: BackfillConfig) -> tuple[List[NormalizedFixture
     dedupe_key_by_id: Dict[int, tuple[int, int, int]] = {}
     dedupe_pos_by_id: Dict[int, int] = {}
 
-    pages_remaining = config.max_pages
     request_index = 0
 
     for season_order_index, season in enumerate(config.seasons):
-        page = 1
-        total_pages: Optional[int] = None
+        if request_index > 0 and config.sleep_ms > 0:
+            time.sleep(float(config.sleep_ms) / 1000.0)
 
-        while True:
-            if pages_remaining is not None and pages_remaining <= 0:
-                return list(deduped.values()), stats
+        fetch_out = api_football_service.fetch_fixtures_by_league_season_meta(
+            league_id=config.league_id,
+            season=season,
+            from_date=config.from_date,
+            to_date=config.to_date,
+            status="FT",
+        )
+        request_index += 1
 
-            if request_index > 0 and config.sleep_ms > 0:
-                time.sleep(float(config.sleep_ms) / 1000.0)
-
-            fetch_out = api_football_service.fetch_fixtures_by_league_season_meta(
-                league_id=config.league_id,
+        raw_api_error = fetch_out.get("api_error")
+        fetch_rate_limited = bool(fetch_out.get("rate_limited", False))
+        if isinstance(raw_api_error, dict) and raw_api_error:
+            _print_fetch_failure_diagnostic(
+                config=config,
                 season=season,
-                from_date=config.from_date,
-                to_date=config.to_date,
-                page=page,
-                status="FT",
+                fetch_out=fetch_out,
+                api_error=raw_api_error,
+                rate_limited=fetch_rate_limited,
             )
-            request_index += 1
+            reason = str(raw_api_error.get("reason") or "api_error")
+            raise BackfillError(f"backfill_error api_error={reason}")
 
-            raw_api_error = fetch_out.get("api_error")
-            fetch_rate_limited = bool(fetch_out.get("rate_limited", False))
-            if isinstance(raw_api_error, dict) and raw_api_error:
-                _print_fetch_failure_diagnostic(
-                    config=config,
-                    season=season,
-                    page=page,
-                    fetch_out=fetch_out,
-                    api_error=raw_api_error,
-                    rate_limited=fetch_rate_limited,
-                )
-                reason = str(raw_api_error.get("reason") or "api_error")
-                raise BackfillError(f"backfill_error api_error={reason}")
+        if fetch_rate_limited:
+            _print_fetch_failure_diagnostic(
+                config=config,
+                season=season,
+                fetch_out=fetch_out,
+                api_error=None,
+                rate_limited=True,
+            )
+            raise BackfillError("backfill_error rate_limited=true")
 
-            if fetch_rate_limited:
-                _print_fetch_failure_diagnostic(
-                    config=config,
-                    season=season,
-                    page=page,
-                    fetch_out=fetch_out,
-                    api_error=None,
-                    rate_limited=True,
-                )
-                raise BackfillError("backfill_error rate_limited=true")
+        fixtures = fetch_out.get("fixtures")
+        if not isinstance(fixtures, list):
+            fixtures = []
+        stats.fetched += len(fixtures)
 
-            # Global max-pages decrements only after successful page fetch.
-            if pages_remaining is not None:
-                pages_remaining -= 1
+        for item_index, item in enumerate(fixtures):
+            if not isinstance(item, dict):
+                continue
+            normalized_row = _normalize_fixture_row(
+                item,
+                fallback_league_id=config.league_id,
+                fallback_season=season,
+                season_order_index=season_order_index,
+                page_number=1,
+                item_index=item_index,
+                stats=stats,
+            )
+            if normalized_row is None:
+                continue
 
-            fixtures = fetch_out.get("fixtures")
-            if not isinstance(fixtures, list):
-                fixtures = []
-            stats.fetched += len(fixtures)
-
-            for item_index, item in enumerate(fixtures):
-                if not isinstance(item, dict):
-                    continue
-                normalized_row = _normalize_fixture_row(
-                    item,
-                    fallback_league_id=config.league_id,
-                    fallback_season=season,
-                    season_order_index=season_order_index,
-                    page_number=page,
-                    item_index=item_index,
-                    stats=stats,
-                )
-                if normalized_row is None:
-                    continue
-
-                row_key = (
-                    int(normalized_row.season_order_index),
-                    int(normalized_row.page_number),
-                    int(normalized_row.fixture_id),
-                )
-                fixture_id = int(normalized_row.fixture_id)
-                existing_key = dedupe_key_by_id.get(fixture_id)
-                existing_pos = dedupe_pos_by_id.get(fixture_id, -1)
-                if (
-                    existing_key is None
-                    or row_key > existing_key
-                    or (row_key == existing_key and int(normalized_row.item_index) > existing_pos)
-                ):
-                    deduped[fixture_id] = normalized_row
-                    dedupe_key_by_id[fixture_id] = row_key
-                    dedupe_pos_by_id[fixture_id] = int(normalized_row.item_index)
-
-            if total_pages is None:
-                total_pages = _paging_total_or_single_page(fetch_out)
-            if page >= total_pages:
-                break
-            page += 1
+            row_key = (
+                int(normalized_row.season_order_index),
+                int(normalized_row.page_number),
+                int(normalized_row.fixture_id),
+            )
+            fixture_id = int(normalized_row.fixture_id)
+            existing_key = dedupe_key_by_id.get(fixture_id)
+            existing_pos = dedupe_pos_by_id.get(fixture_id, -1)
+            if (
+                existing_key is None
+                or row_key > existing_key
+                or (row_key == existing_key and int(normalized_row.item_index) > existing_pos)
+            ):
+                deduped[fixture_id] = normalized_row
+                dedupe_key_by_id[fixture_id] = row_key
+                dedupe_pos_by_id[fixture_id] = int(normalized_row.item_index)
 
     return list(deduped.values()), stats
 
@@ -623,6 +600,12 @@ def _summary_line(config: BackfillConfig, stats: BackfillStats) -> str:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         config = _parse_config(argv)
+        if config.max_pages is not None:
+            print(
+                "backfill_warning max_pages_ignored pagination_not_supported "
+                f"value={config.max_pages}",
+                file=sys.stderr,
+            )
         stats = run_backfill(config)
     except BackfillError as exc:
         print(str(exc), file=sys.stderr)

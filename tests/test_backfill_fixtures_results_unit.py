@@ -76,8 +76,8 @@ def _run_cli(
     per_page: Dict[Tuple[int, int], Dict[str, Any]],
     seasons: List[int],
     extra_args: List[str] | None = None,
-) -> Tuple[int, List[Tuple[int, int, int, str | None]]]:
-    calls: List[Tuple[int, int, int, str | None]] = []
+) -> Tuple[int, List[Tuple[int, int, str | None]]]:
+    calls: List[Tuple[int, int, str | None]] = []
 
     def fake_fetch_fixtures_by_league_season_meta(
         league_id: int,
@@ -88,7 +88,7 @@ def _run_cli(
         status: str | None = None,
     ) -> Dict[str, Any]:
         page_no = int(page or 1)
-        calls.append((int(league_id), int(season), page_no, str(status) if status is not None else None))
+        calls.append((int(league_id), int(season), str(status) if status is not None else None))
         return dict(
             per_page.get(
                 (int(season), page_no),
@@ -159,7 +159,7 @@ def test_backfill_inserts_only_valid_ft_rows_and_is_idempotent(tmp_path, monkeyp
     )
     captured_1 = capsys.readouterr()
     assert rc_1 == 0
-    assert calls_1 == [(78, 2024, 1, "FT")]
+    assert calls_1 == [(78, 2024, "FT")]
     assert "inserted=2" in captured_1.out
     assert "updated=0" in captured_1.out
     assert "skipped_non_ft=1" in captured_1.out
@@ -359,7 +359,6 @@ def test_backfill_api_error_exits_non_zero_without_db_mutation(tmp_path, monkeyp
     assert "backfill_fetch_diagnostic" in captured.err
     assert "league_id=78" in captured.err
     assert "season=2024" in captured.err
-    assert "page=1" in captured.err
     assert "paging_current=1" in captured.err
     assert "paging_total=3" in captured.err
     assert "reason=api_response_errors" in captured.err
@@ -390,7 +389,6 @@ def test_backfill_rate_limited_true_exits_non_zero_without_db_mutation(tmp_path,
     assert "backfill_fetch_diagnostic" in captured.err
     assert "league_id=78" in captured.err
     assert "season=2024" in captured.err
-    assert "page=1" in captured.err
     assert "paging_current=1" in captured.err
     assert "paging_total=2" in captured.err
     assert "reason=rate_limited" in captured.err
@@ -464,13 +462,7 @@ def test_backfill_latest_wins_dedupe_uses_deterministic_page_order(tmp_path, mon
                     status="FT",
                     goals_home=1,
                     goals_away=0,
-                )
-            ],
-            current=1,
-            total=2,
-        ),
-        (2024, 2): _meta(
-            fixtures=[
+                ),
                 _fixture(
                     fixture_id=7001,
                     season=2024,
@@ -480,15 +472,15 @@ def test_backfill_latest_wins_dedupe_uses_deterministic_page_order(tmp_path, mon
                     goals_away=3,
                 )
             ],
-            current=2,
-            total=2,
+            current=1,
+            total=1,
         ),
     }
 
     rc, calls = _run_cli(monkeypatch=monkeypatch, db_path=db_path, per_page=payload_map, seasons=[2024])
     capsys.readouterr()
     assert rc == 0
-    assert calls == [(78, 2024, 1, "FT"), (78, 2024, 2, "FT")]
+    assert calls == [(78, 2024, "FT")]
 
     with sqlite3.connect(str(db_path)) as conn:
         row = conn.execute(
@@ -511,13 +503,7 @@ def test_backfill_global_caps_and_season_order_are_deterministic(tmp_path, monke
                     status="FT",
                     goals_home=1,
                     goals_away=0,
-                )
-            ],
-            current=1,
-            total=2,
-        ),
-        (2024, 2): _meta(
-            fixtures=[
+                ),
                 _fixture(
                     fixture_id=2401,
                     season=2024,
@@ -527,8 +513,8 @@ def test_backfill_global_caps_and_season_order_are_deterministic(tmp_path, monke
                     goals_away=1,
                 )
             ],
-            current=2,
-            total=2,
+            current=1,
+            total=1,
         ),
         (2025, 1): _meta(
             fixtures=[
@@ -556,9 +542,10 @@ def test_backfill_global_caps_and_season_order_are_deterministic(tmp_path, monke
     captured = capsys.readouterr()
 
     assert rc == 0
-    assert calls == [(78, 2024, 1, "FT"), (78, 2024, 2, "FT")]
-    assert "fetched=2" in captured.out
+    assert calls == [(78, 2024, "FT"), (78, 2025, "FT")]
+    assert "fetched=3" in captured.out
     assert "inserted=1" in captured.out
+    assert "backfill_warning max_pages_ignored pagination_not_supported value=2" in captured.err
 
     with sqlite3.connect(str(db_path)) as conn:
         rows = conn.execute(

@@ -273,6 +273,45 @@ def _extract_api_errors(payload: Any) -> Optional[Dict[str, Any]]:
     return normalized or None
 
 
+def _normalize_paging(payload: Any) -> Dict[str, Optional[int]]:
+    if not isinstance(payload, dict):
+        return {
+            "current": None,
+            "total": None,
+        }
+
+    paging = payload.get("paging")
+    if not isinstance(paging, dict):
+        return {
+            "current": None,
+            "total": None,
+        }
+
+    current_raw = paging.get("current")
+    total_raw = paging.get("total")
+
+    current: Optional[int]
+    total: Optional[int]
+    try:
+        current = int(current_raw) if current_raw is not None else None
+    except (TypeError, ValueError):
+        current = None
+    try:
+        total = int(total_raw) if total_raw is not None else None
+    except (TypeError, ValueError):
+        total = None
+
+    if current is not None and current <= 0:
+        current = None
+    if total is not None and total <= 0:
+        total = None
+
+    return {
+        "current": current,
+        "total": total,
+    }
+
+
 def _chunked(values: List[int], size: int) -> Iterable[List[int]]:
     for i in range(0, len(values), size):
         yield values[i:i + size]
@@ -433,6 +472,99 @@ def fetch_fixtures_by_ids_meta(ids: List[int]) -> Dict[str, Any]:
 def fetch_fixtures_by_ids(ids: List[int]) -> List[Dict[str, Any]]:
     out = fetch_fixtures_by_ids_meta(ids)
     return out["fixtures"]
+
+
+def fetch_fixtures_by_league_season_meta(
+    league_id: int,
+    season: int,
+    from_date: Optional[str] = None,
+    to_date: Optional[str] = None,
+    page: Optional[int] = None,
+    status: Optional[str] = None,
+) -> Dict[str, Any]:
+    try:
+        normalized_league_id = int(league_id)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("league_id must be a positive integer") from exc
+    if normalized_league_id <= 0:
+        raise ValueError("league_id must be a positive integer")
+
+    try:
+        normalized_season = int(season)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("season must be a positive integer") from exc
+    if normalized_season <= 0:
+        raise ValueError("season must be a positive integer")
+
+    params: Dict[str, Any] = {
+        "league": normalized_league_id,
+        "season": normalized_season,
+    }
+    if from_date is not None:
+        params["from"] = str(from_date)
+    if to_date is not None:
+        params["to"] = str(to_date)
+    if status is not None:
+        params["status"] = str(status)
+
+    try:
+        data, _, headers = _request_json("fixtures", params)
+    except HTTPException as exc:
+        return {
+            "fixtures": [],
+            "api_calls": 1,
+            "rate_limited": False,
+            "api_error": {
+                "reason": "http_error",
+                "detail": str(exc.detail),
+            },
+            "paging": {
+                "current": None,
+                "total": None,
+            },
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "fixtures": [],
+            "api_calls": 1,
+            "rate_limited": False,
+            "api_error": {
+                "reason": "request_exception",
+                "detail": str(exc),
+            },
+            "paging": {
+                "current": None,
+                "total": None,
+            },
+        }
+
+    api_errors = _extract_api_errors(data)
+    paging = _normalize_paging(data)
+    if api_errors:
+        return {
+            "fixtures": [],
+            "api_calls": 1,
+            "rate_limited": _remaining_below_threshold(headers),
+            "api_error": {
+                "reason": "api_response_errors",
+                "detail": "API-Football returned errors for fixtures by league and season.",
+                "errors": api_errors,
+                "source": "network",
+            },
+            "paging": paging,
+        }
+
+    fixtures = data.get("response", []) if isinstance(data, dict) else []
+    if not isinstance(fixtures, list):
+        fixtures = []
+
+    return {
+        "fixtures": fixtures,
+        "api_calls": 1,
+        "rate_limited": _remaining_below_threshold(headers),
+        "api_error": None,
+        "paging": paging,
+    }
 
 
 def fetch_odds_by_fixture_meta(fixture_id: int) -> Dict[str, Any]:
