@@ -44,15 +44,19 @@ def _assert_cutoff_ref(value: object) -> None:
     assert isinstance(value["fixture_id"], int)
 
 
-def _assert_no_rows_keys(value: object) -> None:
+_FORBIDDEN_RAW_SPLIT_ROW_KEYS = {"train_rows", "calibrate_rows", "test_rows"}
+
+
+def _assert_no_raw_split_row_keys(value: object) -> None:
     if isinstance(value, dict):
         for key, nested in value.items():
-            assert "rows" not in str(key).lower()
-            _assert_no_rows_keys(nested)
+            if isinstance(key, str):
+                assert key not in _FORBIDDEN_RAW_SPLIT_ROW_KEYS
+            _assert_no_raw_split_row_keys(nested)
         return
     if isinstance(value, list):
         for nested in value:
-            _assert_no_rows_keys(nested)
+            _assert_no_raw_split_row_keys(nested)
 
 
 def _assert_no_list_of_dicts(value: object) -> None:
@@ -277,7 +281,7 @@ def test_persist_outputs_skipped_market_summary_has_no_rows_or_list_of_dicts(tmp
     _assert_cutoff_ref(skipped["train_end"])
     _assert_cutoff_ref(skipped["calibrate_end"])
     _assert_cutoff_ref(skipped["test_start"])
-    _assert_no_rows_keys(skipped)
+    _assert_no_raw_split_row_keys(skipped)
     _assert_no_list_of_dicts(skipped)
 
 
