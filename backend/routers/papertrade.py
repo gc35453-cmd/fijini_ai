@@ -47,6 +47,18 @@ def _fixtures_results_columns(conn: sqlite3.Connection) -> set[str]:
     return {str(row[1]) for row in rows}
 
 
+def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM sqlite_master
+        WHERE type = 'table' AND name = ?
+        """,
+        (str(table_name),),
+    ).fetchone()
+    return row is not None
+
+
 def _load_fixture_teams_by_id(
     conn: sqlite3.Connection,
     fixture_ids: List[int],
@@ -330,6 +342,189 @@ def papertrade_settle() -> Dict[str, int]:
     return {"settled_count": int(settled_count)}
 
 
+@router.get("/pending")
+def papertrade_pending(
+    snapshot_date: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> Dict[str, Any]:
+    db_path = _get_database_path()
+    try:
+        with sqlite3.connect(db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            ensure_paper_bets_schema(conn)
+
+            snapshot_date_used = snapshot_date
+            if not snapshot_date_used:
+                latest_row = conn.execute(
+                    """
+                    SELECT MAX(snapshot_date) AS snapshot_date
+                    FROM paper_bets
+                    """
+                ).fetchone()
+                snapshot_date_used = (
+                    str(latest_row["snapshot_date"])
+                    if latest_row and latest_row["snapshot_date"] is not None
+                    else None
+                )
+
+            if not snapshot_date_used:
+                return {
+                    "snapshot_date": None,
+                    "pending_count": 0,
+                    "fixture_count": 0,
+                    "limit": int(limit),
+                    "fixtures": [],
+                }
+
+            pending_count = int(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) AS n
+                    FROM paper_bets
+                    WHERE snapshot_date = ?
+                      AND result IS NULL
+                    """,
+                    (str(snapshot_date_used),),
+                ).fetchone()["n"]
+                or 0
+            )
+
+            if pending_count == 0:
+                return {
+                    "snapshot_date": str(snapshot_date_used),
+                    "pending_count": 0,
+                    "fixture_count": 0,
+                    "limit": int(limit),
+                    "fixtures": [],
+                }
+
+            has_fixtures_results = _table_exists(conn, "fixtures_results")
+            if has_fixtures_results:
+                rows = conn.execute(
+                    """
+                    WITH pending_fixture_scope AS (
+                        SELECT
+                            pb.fixture_id,
+                            COALESCE(fr.kickoff_utc, MAX(pb.kickoff_utc)) AS kickoff_utc,
+                            fr.status AS status
+                        FROM paper_bets pb
+                        LEFT JOIN fixtures_results fr
+                          ON fr.fixture_id = pb.fixture_id
+                        WHERE pb.snapshot_date = ?
+                          AND pb.result IS NULL
+                        GROUP BY pb.fixture_id, fr.kickoff_utc, fr.status
+                    ),
+                    limited_fixture_scope AS (
+                        SELECT fixture_id, kickoff_utc, status
+                        FROM pending_fixture_scope
+                        ORDER BY
+                            (kickoff_utc IS NULL) ASC,
+                            kickoff_utc ASC,
+                            fixture_id ASC
+                        LIMIT ?
+                    )
+                    SELECT
+                        lf.fixture_id,
+                        lf.kickoff_utc,
+                        lf.status,
+                        pb.market_id,
+                        COUNT(*) AS market_count
+                    FROM limited_fixture_scope lf
+                    JOIN paper_bets pb
+                      ON pb.fixture_id = lf.fixture_id
+                    WHERE pb.snapshot_date = ?
+                      AND pb.result IS NULL
+                    GROUP BY
+                        lf.fixture_id,
+                        lf.kickoff_utc,
+                        lf.status,
+                        pb.market_id
+                    ORDER BY
+                        (lf.kickoff_utc IS NULL) ASC,
+                        lf.kickoff_utc ASC,
+                        lf.fixture_id ASC,
+                        pb.market_id ASC
+                    """,
+                    (str(snapshot_date_used), int(limit), str(snapshot_date_used)),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    WITH pending_fixture_scope AS (
+                        SELECT
+                            pb.fixture_id,
+                            MAX(pb.kickoff_utc) AS kickoff_utc
+                        FROM paper_bets pb
+                        WHERE pb.snapshot_date = ?
+                          AND pb.result IS NULL
+                        GROUP BY pb.fixture_id
+                    ),
+                    limited_fixture_scope AS (
+                        SELECT fixture_id, kickoff_utc
+                        FROM pending_fixture_scope
+                        ORDER BY
+                            (kickoff_utc IS NULL) ASC,
+                            kickoff_utc ASC,
+                            fixture_id ASC
+                        LIMIT ?
+                    )
+                    SELECT
+                        lf.fixture_id,
+                        lf.kickoff_utc,
+                        NULL AS status,
+                        pb.market_id,
+                        COUNT(*) AS market_count
+                    FROM limited_fixture_scope lf
+                    JOIN paper_bets pb
+                      ON pb.fixture_id = lf.fixture_id
+                    WHERE pb.snapshot_date = ?
+                      AND pb.result IS NULL
+                    GROUP BY
+                        lf.fixture_id,
+                        lf.kickoff_utc,
+                        pb.market_id
+                    ORDER BY
+                        (lf.kickoff_utc IS NULL) ASC,
+                        lf.kickoff_utc ASC,
+                        lf.fixture_id ASC,
+                        pb.market_id ASC
+                    """,
+                    (str(snapshot_date_used), int(limit), str(snapshot_date_used)),
+                ).fetchall()
+    except sqlite3.OperationalError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while reading pending paper bets: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unexpected error while reading pending paper bets: {exc}") from exc
+
+    fixtures_by_id: Dict[int, Dict[str, Any]] = {}
+    fixture_order: List[int] = []
+    for row in rows:
+        fixture_id = int(row["fixture_id"])
+        if fixture_id not in fixtures_by_id:
+            fixtures_by_id[fixture_id] = {
+                "fixture_id": fixture_id,
+                "kickoff_utc": row["kickoff_utc"],
+                "status": str(row["status"]).strip().upper() if row["status"] is not None else None,
+                "counts_by_market_id": {},
+                "pending_rows": 0,
+            }
+            fixture_order.append(fixture_id)
+
+        market_id = int(row["market_id"])
+        market_count = int(row["market_count"] or 0)
+        fixtures_by_id[fixture_id]["counts_by_market_id"][str(market_id)] = market_count
+        fixtures_by_id[fixture_id]["pending_rows"] += market_count
+
+    fixtures = [fixtures_by_id[fixture_id] for fixture_id in fixture_order]
+    return {
+        "snapshot_date": str(snapshot_date_used),
+        "pending_count": int(pending_count),
+        "fixture_count": len(fixtures),
+        "limit": int(limit),
+        "fixtures": fixtures,
+    }
+
+
 @router.post("/fixtures-results", response_model=FixturesResultsUpsertResponse)
 def papertrade_upsert_fixtures_results(
     payload: FixturesResultsUpsertRequest,
@@ -432,8 +627,11 @@ def papertrade_upsert_fixtures_results(
 
 
 @router.post("/sync-results")
-def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dict[str, Any]:
-    if not api_football_service.has_api_key_configured():
+def papertrade_sync_results(
+    payload: Optional[SyncResultsRequest] = None,
+    dry_run: bool = Query(default=False),
+) -> Dict[str, Any]:
+    if not dry_run and not api_football_service.has_api_key_configured():
         raise HTTPException(
             status_code=400,
             detail="API_FOOTBALL_KEY is required for /papertrade/sync-results.",
@@ -441,6 +639,7 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
 
     db_path = _get_database_path()
     requested_ids = list(payload.fixture_ids) if payload and payload.fixture_ids else []
+    requested_from_payload = bool(payload and payload.fixture_ids)
 
     try:
         with sqlite3.connect(db_path) as conn:
@@ -465,7 +664,7 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
 
             requested = len(requested_ids)
             if requested == 0:
-                return {
+                out: Dict[str, Any] = {
                     "requested": 0,
                     "targeted": 0,
                     "missing_fixture_ids": [],
@@ -476,21 +675,94 @@ def papertrade_sync_results(payload: Optional[SyncResultsRequest] = None) -> Dic
                     "not_returned_fixture_ids": [],
                     "api_error": None,
                 }
+                if dry_run:
+                    out.update(
+                        {
+                            "dry_run": True,
+                            "targeted_fixture_ids": [],
+                            "fixture_decisions": [],
+                        }
+                    )
+                return out
 
             placeholders = ", ".join("?" for _ in requested_ids)
             fixture_rows = conn.execute(
                 f"""
-                SELECT fixture_id, status
+                SELECT fixture_id, status, kickoff_utc
                 FROM fixtures_results
                 WHERE fixture_id IN ({placeholders})
                 """,
                 requested_ids,
             ).fetchall()
             status_by_fixture = {int(row["fixture_id"]): str(row["status"]).strip().upper() for row in fixture_rows}
+            kickoff_by_fixture = {
+                int(row["fixture_id"]): (
+                    str(row["kickoff_utc"]).strip() if row["kickoff_utc"] is not None else None
+                )
+                for row in fixture_rows
+            }
 
             missing_fixture_ids = [fid for fid in requested_ids if fid not in status_by_fixture]
             skipped_ft = sum(1 for fid in requested_ids if status_by_fixture.get(fid) == "FT")
             target_ids = [fid for fid in requested_ids if fid in status_by_fixture and status_by_fixture[fid] != "FT"]
+
+            if dry_run:
+                fixture_decisions: List[Dict[str, Any]] = []
+                for fixture_id in requested_ids:
+                    status = status_by_fixture.get(fixture_id)
+                    kickoff_utc = kickoff_by_fixture.get(fixture_id)
+                    if fixture_id not in status_by_fixture:
+                        fixture_decisions.append(
+                            {
+                                "fixture_id": int(fixture_id),
+                                "status": None,
+                                "kickoff_utc": None,
+                                "targeted": False,
+                                "reason": "missing_in_fixtures_results",
+                            }
+                        )
+                        continue
+
+                    if status == "FT":
+                        fixture_decisions.append(
+                            {
+                                "fixture_id": int(fixture_id),
+                                "status": status,
+                                "kickoff_utc": kickoff_utc,
+                                "targeted": False,
+                                "reason": "status_is_final_ft",
+                            }
+                        )
+                        continue
+
+                    if requested_from_payload:
+                        reason = "eligible_non_final_status_explicit_payload"
+                    else:
+                        reason = "eligible_non_final_status_and_due_kickoff_gate"
+                    fixture_decisions.append(
+                        {
+                            "fixture_id": int(fixture_id),
+                            "status": status,
+                            "kickoff_utc": kickoff_utc,
+                            "targeted": True,
+                            "reason": reason,
+                        }
+                    )
+
+                return {
+                    "requested": int(requested),
+                    "targeted": int(len(target_ids)),
+                    "missing_fixture_ids": missing_fixture_ids,
+                    "skipped_ft": int(skipped_ft),
+                    "api_calls": 0,
+                    "updated": 0,
+                    "rate_limited": False,
+                    "not_returned_fixture_ids": [],
+                    "api_error": None,
+                    "dry_run": True,
+                    "targeted_fixture_ids": [int(fid) for fid in target_ids],
+                    "fixture_decisions": fixture_decisions,
+                }
 
             api_calls = 0
             rate_limited = False

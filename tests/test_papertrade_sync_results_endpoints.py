@@ -111,7 +111,23 @@ def _insert_fixture_result_row(
     )
 
 
-def _insert_pending_bet(conn: sqlite3.Connection, fixture_id: int) -> None:
+def _insert_pending_bet(
+    conn: sqlite3.Connection,
+    fixture_id: int,
+    *,
+    snapshot_date: str = "2026-02-07",
+    market_id: int = 5,
+    selection_override: str | None = None,
+    result: int | None = None,
+) -> None:
+    market_name_by_id = {
+        5: "Goals Over/Under",
+        8: "Both Teams Score",
+    }
+    selection_by_id = {
+        5: "Over 2.5",
+        8: "Yes",
+    }
     conn.execute(
         """
         INSERT INTO paper_bets (
@@ -123,20 +139,24 @@ def _insert_pending_bet(conn: sqlite3.Connection, fixture_id: int) -> None:
             bookmaker_exec_id,
             bookmaker_exec_name,
             odd_exec,
-            picked_at_utc
+            picked_at_utc,
+            result
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
-            "2026-02-07",
+            str(snapshot_date),
             int(fixture_id),
-            5,
-            "Goals Over/Under",
-            "Over 2.5",
+            int(market_id),
+            market_name_by_id.get(int(market_id), "Unknown"),
+            str(selection_override)
+            if selection_override is not None
+            else selection_by_id.get(int(market_id), "Unknown"),
             11,
             "1xBet",
             2.0,
             "2026-02-07T10:00:00Z",
+            result,
         ),
     )
 
@@ -566,6 +586,142 @@ async def test_sync_results_auto_selects_only_due_fixtures(monkeypatch, tmp_path
         ).fetchall()
     assert rows[0][0] == 97001 and rows[0][1] == "FT"
     assert rows[1][0] == 97002 and rows[1][1] == "NS"
+
+
+@pytest.mark.anyio
+async def test_papertrade_pending_returns_distinct_fixture_rows_with_market_counts(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_pending_compact.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_sync_schema(conn)
+        _insert_fixture_result_row(
+            conn,
+            fixture_id=97101,
+            status="NS",
+            kickoff_utc="2026-02-07T19:30:00Z",
+        )
+        _insert_fixture_result_row(
+            conn,
+            fixture_id=97102,
+            status="HT",
+            kickoff_utc="2026-02-07T17:30:00Z",
+        )
+        _insert_fixture_result_row(
+            conn,
+            fixture_id=97103,
+            status="NS",
+            kickoff_utc="2026-02-08T19:30:00Z",
+        )
+        _insert_pending_bet(conn, fixture_id=97101, snapshot_date="2026-02-07", market_id=5)
+        _insert_pending_bet(conn, fixture_id=97101, snapshot_date="2026-02-07", market_id=8)
+        _insert_pending_bet(conn, fixture_id=97102, snapshot_date="2026-02-07", market_id=5)
+        _insert_pending_bet(
+            conn,
+            fixture_id=97102,
+            snapshot_date="2026-02-07",
+            market_id=5,
+            selection_override="Under 2.5",
+        )
+        _insert_pending_bet(conn, fixture_id=97103, snapshot_date="2026-02-08", market_id=8)
+        _insert_pending_bet(
+            conn,
+            fixture_id=97103,
+            snapshot_date="2026-02-08",
+            market_id=8,
+            selection_override="No",
+            result=1,
+        )
+        conn.commit()
+
+    response_filtered = await api_client.get(
+        "/papertrade/pending",
+        params={"snapshot_date": "2026-02-07"},
+        headers=headers,
+    )
+    assert response_filtered.status_code == 200, response_filtered.text
+    filtered = response_filtered.json()
+    assert filtered["snapshot_date"] == "2026-02-07"
+    assert filtered["pending_count"] == 4
+    assert filtered["fixture_count"] == 2
+    assert filtered["limit"] == 50
+
+    by_fixture = {int(item["fixture_id"]): item for item in filtered["fixtures"]}
+    assert set(by_fixture.keys()) == {97101, 97102}
+    assert by_fixture[97101]["status"] == "NS"
+    assert by_fixture[97101]["kickoff_utc"] == "2026-02-07T19:30:00Z"
+    assert by_fixture[97101]["counts_by_market_id"] == {"5": 1, "8": 1}
+    assert by_fixture[97101]["pending_rows"] == 2
+    assert by_fixture[97102]["status"] == "HT"
+    assert by_fixture[97102]["counts_by_market_id"] == {"5": 2}
+    assert by_fixture[97102]["pending_rows"] == 2
+
+    response_latest = await api_client.get("/papertrade/pending", headers=headers)
+    assert response_latest.status_code == 200, response_latest.text
+    latest = response_latest.json()
+    assert latest["snapshot_date"] == "2026-02-08"
+    assert latest["pending_count"] == 1
+    assert latest["fixture_count"] == 1
+    assert int(latest["fixtures"][0]["fixture_id"]) == 97103
+    assert latest["fixtures"][0]["counts_by_market_id"] == {"8": 1}
+
+
+@pytest.mark.anyio
+async def test_sync_results_dry_run_returns_targeted_fixture_ids_without_api_calls(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_dry_run.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.delenv("API_FOOTBALL_KEY", raising=False)
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    now_utc = datetime.now(timezone.utc)
+    past_kickoff = (now_utc - timedelta(hours=2)).isoformat().replace("+00:00", "Z")
+    future_kickoff = (now_utc + timedelta(hours=2)).isoformat().replace("+00:00", "Z")
+
+    with sqlite3.connect(db_path) as conn:
+        _create_sync_schema(conn)
+        _insert_fixture_result_row(conn, fixture_id=97201, status="NS", kickoff_utc=past_kickoff)
+        _insert_fixture_result_row(conn, fixture_id=97202, status="FT", kickoff_utc=past_kickoff)
+        _insert_fixture_result_row(conn, fixture_id=97203, status="NS", kickoff_utc=future_kickoff)
+        _insert_pending_bet(conn, fixture_id=97201)
+        _insert_pending_bet(conn, fixture_id=97202)
+        _insert_pending_bet(conn, fixture_id=97203)
+        conn.commit()
+
+    api_calls = {"count": 0}
+
+    def fake_fetch_fixtures_by_ids_meta(_fixture_ids):
+        api_calls["count"] += 1
+        raise AssertionError("fetch_fixtures_by_ids_meta should not be called in dry_run mode")
+
+    monkeypatch.setattr(
+        api_football_service,
+        "fetch_fixtures_by_ids_meta",
+        fake_fetch_fixtures_by_ids_meta,
+    )
+
+    response = await api_client.post("/papertrade/sync-results?dry_run=true", headers=headers)
+    assert response.status_code == 200, response.text
+    data = response.json()
+
+    assert data["dry_run"] is True
+    assert data["requested"] == 2
+    assert data["targeted"] == 1
+    assert data["api_calls"] == 0
+    assert data["updated"] == 0
+    assert data["targeted_fixture_ids"] == [97201]
+    assert api_calls["count"] == 0
+
+    decisions = {int(item["fixture_id"]): item for item in data["fixture_decisions"]}
+    assert decisions[97201]["targeted"] is True
+    assert decisions[97201]["status"] == "NS"
+    assert "due_kickoff_gate" in str(decisions[97201]["reason"])
+    assert decisions[97202]["targeted"] is False
+    assert decisions[97202]["status"] == "FT"
+    assert decisions[97202]["reason"] == "status_is_final_ft"
+    assert 97203 not in decisions
 
 
 @pytest.mark.anyio
