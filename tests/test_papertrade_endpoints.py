@@ -143,6 +143,73 @@ def test_papertrade_pick_is_idempotent_and_counts_rows(tmp_path, monkeypatch):
         assert total == 2
 
 
+def test_papertrade_pick_excludes_market_45_candidates(tmp_path, monkeypatch):
+    db_path = tmp_path / "papertrade_pick_excludes_45.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    snapshot = "2026-02-07"
+    with sqlite3.connect(db_path) as conn:
+        _create_base_schema(conn)
+        conn.executemany(
+            """
+            INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            [
+                (5051, "NS", None, None, "2026-02-07T15:30:00+00:00"),
+                (5052, "NS", None, None, "2026-02-07T17:30:00+00:00"),
+            ],
+        )
+        _insert_signal(conn, snapshot, 5051, 45, "Corners Over/Under", "Over 9.5", 2.05, 0.18, 0.22, 0.49)
+        _insert_signal(conn, snapshot, 5052, 8, "Both Teams Score", "Yes", 1.86, 0.08, 0.10, 0.55)
+        conn.commit()
+
+    out_45 = papertrade.papertrade_pick(
+        papertrade.PickRequest(
+            snapshot_date=snapshot,
+            market_id=45,
+            min_edge=-1.0,
+            min_ev=-1.0,
+            only_complete_baseline=True,
+            include_incomplete=False,
+            limit=10,
+        )
+    )
+    assert out_45["candidates_seen"] == 0
+    assert out_45["picked_rows_inserted"] == 0
+
+    out_all = papertrade.papertrade_pick(
+        papertrade.PickRequest(
+            snapshot_date=snapshot,
+            min_edge=-1.0,
+            min_ev=-1.0,
+            only_complete_baseline=True,
+            include_incomplete=False,
+            limit=10,
+        )
+    )
+    assert out_all["picked_rows_inserted"] == 1
+
+    with sqlite3.connect(db_path) as conn:
+        picked_market_ids = [
+            int(row[0])
+            for row in conn.execute(
+                "SELECT market_id FROM paper_bets ORDER BY id ASC"
+            ).fetchall()
+        ]
+        stored_market_45_rows = conn.execute(
+            """
+            SELECT COUNT(*)
+            FROM prematch_value_signals
+            WHERE snapshot_date = ? AND market_id = 45 AND status = 'NS'
+            """,
+            (snapshot,),
+        ).fetchone()[0]
+
+    assert picked_market_ids == [8]
+    assert stored_market_45_rows == 1
+
+
 def test_papertrade_settle_updates_result_and_roi(tmp_path, monkeypatch):
     db_path = tmp_path / "papertrade_settle.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))

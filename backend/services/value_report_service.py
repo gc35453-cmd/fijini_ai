@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -31,6 +31,13 @@ MODEL_ADJUSTMENTS: Dict[int, Dict[str, float]] = {
     45: {"over": 0.01, "under": -0.01},
 }
 B2_MODEL_MARKET_IDS: Tuple[int, ...] = (1, 5, 8)
+MARKET_45_BASELINE_BOOKMAKER_ID = 4  # Pinnacle
+MARKET_45_FALLBACK_REASON = "HEURISTIC_ONLY_MARKET_45"
+
+Market45BaselineProvider = Callable[
+    [sqlite3.Connection, int, Optional[float], str],
+    Tuple[Optional[Dict[str, float]], Optional[str]],
+]
 
 
 def _normalize_selection_key(value: Any) -> str:
@@ -126,6 +133,8 @@ def _compute_heuristic_model_probs(market_id: int, devig_probs: Dict[str, float]
 def _reason_with_provenance(reason: str, *, model_source: str, fallback_reason: Optional[str] = None) -> str:
     if model_source == "calibrated_b2":
         suffix = "[model_source=calibrated_b2]"
+    elif model_source == "baseline_bookmaker_4":
+        suffix = f"[model_source=baseline_bookmaker_4; bookmaker_id={int(MARKET_45_BASELINE_BOOKMAKER_ID)}]"
     else:
         suffix = f"[model_source=heuristic_fallback; fallback_reason={str(fallback_reason or 'UNKNOWN')}]"
     base = str(reason or "").strip()
@@ -221,6 +230,18 @@ def _predict_b2_market_probs(
     if not decoded:
         return None, "B2_PROBA_INVALID"
     return decoded, None
+
+
+def _predict_market_45_probs_from_baseline(
+    conn: sqlite3.Connection,
+    fixture_id: int,
+    line: Optional[float],
+    source: str,
+) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
+    # TODO(stage-b-market-45-baseline): load normalized over/under probabilities
+    # from bookmaker_id=4 (Pinnacle) via a dedicated baseline endpoint/CLI.
+    # Keep /papertrade/sync-odds execution-bookmaker enforcement unchanged (bookmaker_id=11).
+    return None, MARKET_45_FALLBACK_REASON
 
 
 def _decision_and_reason(*, ev: Optional[float], model_prob: Optional[float], min_prob: float) -> Tuple[bool, str]:
@@ -358,6 +379,7 @@ def build_value_report(
     source: str,
     prefer_is_closing: bool,
     min_prob: float,
+    market_45_baseline_provider: Optional[Market45BaselineProvider] = None,
 ) -> Dict[str, Any]:
     rows = _load_latest_rows(
         conn,
@@ -452,9 +474,16 @@ def build_value_report(
         fallback_reason = "B2_MODEL_NOT_FOUND"
 
         if market_id == 45:
-            model_probs = heuristic_probs
-            model_source = "heuristic_fallback"
-            fallback_reason = "HEURISTIC_ONLY_MARKET_45"
+            baseline_provider = market_45_baseline_provider or _predict_market_45_probs_from_baseline
+            baseline_probs, baseline_error = baseline_provider(conn, int(key[0]), key[2], str(key[4]))
+            if baseline_probs:
+                model_probs = _normalize_probabilities(dict(baseline_probs))
+                model_source = "baseline_bookmaker_4"
+                fallback_reason = None
+            else:
+                model_probs = heuristic_probs
+                model_source = "heuristic_fallback"
+                fallback_reason = str(baseline_error or MARKET_45_FALLBACK_REASON)
         elif market_id in B2_MODEL_MARKET_IDS:
             predicted_probs, prediction_error = _predict_b2_market_probs(
                 conn,

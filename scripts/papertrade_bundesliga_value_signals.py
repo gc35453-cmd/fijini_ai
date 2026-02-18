@@ -17,6 +17,9 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 FINAL_STATUSES: set[str] = {"FT"}
+# Stage-B safety switch: corners (45) stays computed in prematch_value_signals
+# but is excluded from pick candidates until dedicated baseline support lands.
+PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = (45,)
 
 
 def _normalized_final_statuses() -> List[str]:
@@ -141,9 +144,15 @@ def _fetch_pick_candidates(
     ]
     params: List[Any] = [snapshot_date, "NS"]
 
+    excluded_market_ids = tuple(int(market) for market in PICK_EXCLUDED_MARKET_IDS)
+    if excluded_market_ids:
+        placeholders = ", ".join("?" for _ in excluded_market_ids)
+        where_clauses.append(f"market_id NOT IN ({placeholders})")
+        params.extend(excluded_market_ids)
+
     if market_id is not None:
         where_clauses.append("market_id = ?")
-        params.append(market_id)
+        params.append(int(market_id))
 
     if only_complete_baseline:
         where_clauses.append("p_ref_novig IS NOT NULL")
