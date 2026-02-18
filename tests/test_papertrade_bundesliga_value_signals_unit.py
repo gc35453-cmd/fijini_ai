@@ -97,6 +97,7 @@ def test_pick_inserts_unique_rows_deterministically() -> None:
                 limit=2,
             )
             assert out_1["picked_rows_inserted"] == 2
+            assert out_1["skipped_existing"] == 0
 
             rows = conn.execute(
                 """
@@ -118,6 +119,7 @@ def test_pick_inserts_unique_rows_deterministically() -> None:
                 limit=2,
             )
             assert out_2["picked_rows_inserted"] == 0
+            assert out_2["skipped_existing"] > 0
             count = conn.execute("SELECT COUNT(*) FROM paper_bets").fetchone()[0]
             assert count == 2
 

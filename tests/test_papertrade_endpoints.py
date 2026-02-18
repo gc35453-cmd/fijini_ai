@@ -134,9 +134,11 @@ def test_papertrade_pick_is_idempotent_and_counts_rows(tmp_path, monkeypatch):
     assert out1["candidates_seen"] == 3
     assert out1["skipped_incomplete"] == 1
     assert out1["picked_rows_inserted"] == 2
+    assert out1["skipped_existing"] == 0
 
     out2 = papertrade.papertrade_pick(payload)
     assert out2["picked_rows_inserted"] == 0
+    assert out2["skipped_existing"] > 0
 
     with sqlite3.connect(db_path) as conn:
         total = conn.execute("SELECT COUNT(*) FROM paper_bets").fetchone()[0]

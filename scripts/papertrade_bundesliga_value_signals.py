@@ -275,11 +275,14 @@ def pick_paper_bets(
         )
         inserted += int(cur.rowcount or 0)
 
+    skipped_existing = max(0, len(candidates) - skipped_incomplete - inserted)
+
     conn.commit()
     return {
         "candidates_seen": len(candidates),
         "skipped_incomplete": skipped_incomplete,
         "picked_rows_inserted": inserted,
+        "skipped_existing": skipped_existing,
     }
 
 
@@ -461,7 +464,8 @@ def main() -> int:
         f"picked_rows_inserted={pick_summary['picked_rows_inserted']} "
         f"pending_settled={settled} "
         f"candidates_seen={pick_summary['candidates_seen']} "
-        f"skipped_incomplete={pick_summary['skipped_incomplete']}"
+        f"skipped_incomplete={pick_summary['skipped_incomplete']} "
+        f"skipped_existing={pick_summary['skipped_existing']}"
     )
     print(
         "metrics "

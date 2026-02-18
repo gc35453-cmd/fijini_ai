@@ -15,6 +15,7 @@ export interface PapertradePickResponse {
   candidates_seen: number;
   skipped_incomplete: number;
   picked_rows_inserted: number;
+  skipped_existing: number;
 }
 
 export interface PapertradeSettleResponse {

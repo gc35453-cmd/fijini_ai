@@ -303,6 +303,7 @@ def papertrade_pick(payload: PickRequest) -> Dict[str, Any]:
         "candidates_seen": out["candidates_seen"],
         "skipped_incomplete": out["skipped_incomplete"],
         "picked_rows_inserted": out["picked_rows_inserted"],
+        "skipped_existing": out["skipped_existing"],
     }
 
 

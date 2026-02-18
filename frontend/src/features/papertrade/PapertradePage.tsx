@@ -172,7 +172,8 @@ export const PapertradePage: React.FC = () => {
       {pickResult && (
         <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-3 text-sm text-blue-200">
           Picked {pickResult.picked_rows_inserted} rows from snapshot {pickResult.snapshot_date_used} (candidates_seen=
-          {pickResult.candidates_seen}, skipped_incomplete={pickResult.skipped_incomplete}).
+          {pickResult.candidates_seen}, skipped_incomplete={pickResult.skipped_incomplete}, skipped_existing=
+          {pickResult.skipped_existing}).
         </div>
       )}
 
