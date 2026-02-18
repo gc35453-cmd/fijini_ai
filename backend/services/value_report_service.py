@@ -8,10 +8,10 @@ import pandas as pd
 
 from backend.ml.b2.constants import DEFAULT_LAST_N
 from backend.ml.b2.dataset import build_runtime_feature_vector
+from backend.papertrade_scope import TARGET_MARKET_IDS
 from backend.schemas import WarningReason
 from backend.services.papertrade_b2_model_registry import get_market_bundle
 
-TARGET_MARKET_IDS: Tuple[int, ...] = (1, 5, 8, 45)
 REQUIRED_SELECTIONS_BY_MARKET: Dict[int, Tuple[str, ...]] = {
     1: ("home", "draw", "away"),
     5: ("over", "under"),
@@ -256,9 +256,14 @@ def _load_latest_rows(
     bookmaker_id: int,
     source: str,
 ) -> List[Dict[str, Any]]:
+    target_market_ids = tuple(int(market_id) for market_id in TARGET_MARKET_IDS)
+    if not target_market_ids:
+        return []
+    market_placeholders = ", ".join("?" for _ in target_market_ids)
+
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
-        """
+        f"""
         WITH filtered AS (
             SELECT
                 id,
@@ -276,7 +281,7 @@ def _load_latest_rows(
             WHERE fixture_id = ?
               AND bookmaker_id = ?
               AND source = ?
-              AND market_id IN (1, 5, 8, 45)
+              AND market_id IN ({market_placeholders})
               AND (market_id <> 5 OR (line IS NOT NULL AND ABS(line - 2.5) < 1e-9))
         ),
         latest AS (
@@ -327,7 +332,12 @@ def _load_latest_rows(
             provider_selection ASC,
             is_closing ASC
         """,
-        (int(fixture_id), int(bookmaker_id), str(source)),
+        (
+            int(fixture_id),
+            int(bookmaker_id),
+            str(source),
+            *target_market_ids,
+        ),
     ).fetchall()
 
     out: List[Dict[str, Any]] = []

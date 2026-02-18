@@ -567,7 +567,7 @@ def fetch_fixtures_by_league_season_meta(
     }
 
 
-def fetch_odds_by_fixture_meta(fixture_id: int) -> Dict[str, Any]:
+def fetch_odds_by_fixture_meta(fixture_id: int, bookmaker_id: Optional[int] = None) -> Dict[str, Any]:
     try:
         normalized_fixture_id = int(fixture_id)
     except (TypeError, ValueError) as exc:
@@ -576,6 +576,8 @@ def fetch_odds_by_fixture_meta(fixture_id: int) -> Dict[str, Any]:
         raise ValueError("fixture_id must be a positive integer")
 
     params = {"fixture": normalized_fixture_id}
+    if bookmaker_id is not None:
+        params["bookmaker"] = int(bookmaker_id)
     try:
         data, _, headers = _request_json("odds", params)
     except HTTPException as exc:

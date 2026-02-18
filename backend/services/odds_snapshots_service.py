@@ -97,6 +97,19 @@ def _parse_int(value: Any) -> Optional[int]:
         return None
 
 
+def _normalize_int_id_set(values: Optional[Sequence[int]]) -> Optional[set[int]]:
+    if values is None:
+        return None
+
+    out: set[int] = set()
+    for raw in values:
+        parsed = _parse_int(raw)
+        if parsed is None or parsed <= 0:
+            continue
+        out.add(parsed)
+    return out
+
+
 def _parse_float(value: Any) -> Optional[float]:
     try:
         parsed = float(value)
@@ -207,8 +220,16 @@ def normalize_odds_payload(
     source: str,
     home_team: Optional[str] = None,
     away_team: Optional[str] = None,
+    allowed_bookmaker_ids: Optional[Sequence[int]] = None,
+    allowed_market_ids: Optional[Sequence[int]] = None,
 ) -> List[Dict[str, Any]]:
     normalized_rows: List[Dict[str, Any]] = []
+    allowed_bookmaker_id_set = _normalize_int_id_set(allowed_bookmaker_ids)
+    if allowed_bookmaker_id_set is not None and not allowed_bookmaker_id_set:
+        return normalized_rows
+    allowed_market_id_set = _normalize_int_id_set(allowed_market_ids)
+    if allowed_market_id_set is not None and not allowed_market_id_set:
+        return normalized_rows
     response_items = payload.get("response", []) if isinstance(payload, Mapping) else []
     if not isinstance(response_items, list):
         return normalized_rows
@@ -229,6 +250,8 @@ def normalize_odds_payload(
             bookmaker_id = _parse_int(bookmaker.get("id"))
             if bookmaker_id is None:
                 continue
+            if allowed_bookmaker_id_set is not None and bookmaker_id not in allowed_bookmaker_id_set:
+                continue
             bookmaker_name_raw = str(bookmaker.get("name") or "").strip()
             bookmaker_name = bookmaker_name_raw or None
 
@@ -240,7 +263,11 @@ def normalize_odds_payload(
                 if not isinstance(bet, dict):
                     continue
                 market_id = _parse_int(bet.get("id"))
-                if market_id is None or market_id not in MARKET_KEYS_BY_ID:
+                if market_id is None:
+                    continue
+                if allowed_market_id_set is not None and market_id not in allowed_market_id_set:
+                    continue
+                if market_id not in MARKET_KEYS_BY_ID:
                     continue
                 market_key = MARKET_KEYS_BY_ID[market_id]
                 bet_name = str(bet.get("name") or "")
@@ -525,6 +552,8 @@ def sync_odds_for_fixture_ids(
     captured_at_utc: str,
     is_closing: bool,
     fixture_teams_by_id: Mapping[int, Tuple[Optional[str], Optional[str]]],
+    allowed_bookmaker_ids: Optional[Sequence[int]] = None,
+    allowed_market_ids: Optional[Sequence[int]] = None,
 ) -> Dict[str, Any]:
     normalized_id_set: set[int] = set()
     for fixture_id in fixture_ids:
@@ -584,6 +613,8 @@ def sync_odds_for_fixture_ids(
                 source=source,
                 home_team=home_team,
                 away_team=away_team,
+                allowed_bookmaker_ids=allowed_bookmaker_ids,
+                allowed_market_ids=allowed_market_ids,
             )
             out = persist_odds_snapshots(
                 conn=conn,

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend import database, schemas
 from backend.deps.auth import get_current_user
+from backend.papertrade_scope import TARGET_BOOKMAKER_ID, TARGET_MARKET_IDS
 from backend.services import api_football_service
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema, sync_odds_for_fixture_ids
 from backend.services.sqlite_path import normalize_sqlite_path
@@ -221,6 +222,7 @@ class SyncResultsRequest(BaseModel):
 
 class SyncOddsRequest(BaseModel):
     fixture_ids: List[int] = Field(..., min_length=1)
+    bookmaker_id: int = Field(default=TARGET_BOOKMAKER_ID, ge=1)
     captured_at_utc: Optional[str] = None
     is_closing: bool = False
     source: str = "api_football"
@@ -680,6 +682,12 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
             detail="Database path does not exist for /papertrade/sync-odds. Refusing to create a new SQLite file.",
         )
 
+    if int(payload.bookmaker_id) != int(TARGET_BOOKMAKER_ID):
+        raise HTTPException(
+            status_code=422,
+            detail=f"bookmaker_id must be {int(TARGET_BOOKMAKER_ID)} for /papertrade/sync-odds.",
+        )
+
     if not api_football_service.has_api_key_configured():
         raise HTTPException(
             status_code=400,
@@ -697,11 +705,16 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
             out = sync_odds_for_fixture_ids(
                 conn=conn,
                 fixture_ids=list(payload.fixture_ids),
-                fetch_fixture_odds=api_football_service.fetch_odds_by_fixture_meta,
+                fetch_fixture_odds=lambda fixture_id: api_football_service.fetch_odds_by_fixture_meta(
+                    fixture_id,
+                    bookmaker_id=int(TARGET_BOOKMAKER_ID),
+                ),
                 source=str(payload.source),
                 captured_at_utc=captured_at_utc,
                 is_closing=bool(payload.is_closing),
                 fixture_teams_by_id=fixture_teams_by_id,
+                allowed_bookmaker_ids=(int(TARGET_BOOKMAKER_ID),),
+                allowed_market_ids=tuple(int(market_id) for market_id in TARGET_MARKET_IDS),
             )
             conn.commit()
     except HTTPException:
@@ -727,15 +740,15 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
 @router.get("/value-report", response_model=schemas.ValueReportResponse)
 def papertrade_value_report(
     fixture_id: int = Query(..., gt=0),
-    bookmaker_id: int = Query(11, ge=1),
+    bookmaker_id: int = Query(TARGET_BOOKMAKER_ID, ge=1),
     source: schemas.ValueReportSource = Query(default=schemas.ValueReportSource.API_FOOTBALL),
     prefer_is_closing: bool = Query(False),
     min_prob: float = Query(0.40, ge=0.0, le=1.0),
 ) -> schemas.ValueReportResponse:
-    if int(bookmaker_id) != 11:
+    if int(bookmaker_id) != int(TARGET_BOOKMAKER_ID):
         raise HTTPException(
             status_code=422,
-            detail="bookmaker_id must be 11 for /papertrade/value-report.",
+            detail=f"bookmaker_id must be {int(TARGET_BOOKMAKER_ID)} for /papertrade/value-report.",
         )
 
     db_path_raw = _get_database_path()
