@@ -17,6 +17,7 @@ if str(BASE_DIR) not in sys.path:
 from backend import database  # noqa: E402
 from backend.deps.auth import get_current_user  # noqa: E402
 from backend.main import app  # noqa: E402
+from backend.papertrade_scope import TARGET_BOOKMAKER_ID  # noqa: E402
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema  # noqa: E402
 
 
@@ -382,6 +383,22 @@ async def test_value_report_invalid_min_prob_returns_422(value, api_client):
 
 
 @pytest.mark.anyio
+async def test_value_report_rejects_non_target_bookmaker(api_client):
+    response = await api_client.get(
+        "/papertrade/value-report",
+        params={
+            "fixture_id": 1001,
+            "bookmaker_id": 4,
+            "source": "api_football",
+            "min_prob": 0.4,
+        },
+    )
+    assert response.status_code == 422, response.text
+    detail = response.json().get("detail")
+    assert detail == f"bookmaker_id must be {int(TARGET_BOOKMAKER_ID)} for /papertrade/value-report."
+
+
+@pytest.mark.anyio
 async def test_value_report_invalid_source_returns_422(api_client):
     response = await api_client.get(
         "/papertrade/value-report",
@@ -393,6 +410,150 @@ async def test_value_report_invalid_source_returns_422(api_client):
         },
     )
     assert response.status_code == 422, response.text
+
+
+@pytest.mark.anyio
+async def test_value_report_ignores_rows_outside_stage_b_scope(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "value_report_scope_filter.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    fixture_id = 21001
+    with sqlite3.connect(db_path) as conn:
+        ensure_odds_snapshots_schema(conn)
+        _insert_snapshot(
+            conn,
+            fixture_id=fixture_id,
+            market_id=8,
+            line=None,
+            selection_key="yes",
+            provider_selection="Yes",
+            bookmaker_id=11,
+            odds=1.90,
+            captured_at_utc="2026-02-14T08:00:00Z",
+            is_closing=0,
+        )
+        _insert_snapshot(
+            conn,
+            fixture_id=fixture_id,
+            market_id=8,
+            line=None,
+            selection_key="no",
+            provider_selection="No",
+            bookmaker_id=11,
+            odds=1.95,
+            captured_at_utc="2026-02-14T08:00:00Z",
+            is_closing=0,
+        )
+        _insert_snapshot(
+            conn,
+            fixture_id=fixture_id,
+            market_id=8,
+            line=None,
+            selection_key="yes",
+            provider_selection="Yes",
+            bookmaker_id=4,
+            odds=1.82,
+            captured_at_utc="2026-02-14T08:00:00Z",
+            is_closing=0,
+        )
+        _insert_snapshot(
+            conn,
+            fixture_id=fixture_id,
+            market_id=8,
+            line=None,
+            selection_key="no",
+            provider_selection="No",
+            bookmaker_id=4,
+            odds=2.02,
+            captured_at_utc="2026-02-14T08:00:00Z",
+            is_closing=0,
+        )
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (
+                fixture_id,
+                market_id,
+                market_key,
+                line,
+                selection_key,
+                provider_selection,
+                bookmaker_id,
+                bookmaker_name,
+                odds,
+                captured_at_utc,
+                is_closing,
+                source,
+                raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                fixture_id,
+                80,
+                "cards_ou",
+                4.5,
+                "over",
+                "Over 4.5",
+                11,
+                "1xBet",
+                1.70,
+                "2026-02-14T08:00:00Z",
+                0,
+                "api_football",
+                "{}",
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (
+                fixture_id,
+                market_id,
+                market_key,
+                line,
+                selection_key,
+                provider_selection,
+                bookmaker_id,
+                bookmaker_name,
+                odds,
+                captured_at_utc,
+                is_closing,
+                source,
+                raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                fixture_id,
+                80,
+                "cards_ou",
+                4.5,
+                "under",
+                "Under 4.5",
+                11,
+                "1xBet",
+                2.20,
+                "2026-02-14T08:00:00Z",
+                0,
+                "api_football",
+                "{}",
+            ),
+        )
+        conn.commit()
+
+    response = await api_client.get(
+        "/papertrade/value-report",
+        params={
+            "fixture_id": fixture_id,
+            "bookmaker_id": 11,
+            "source": "api_football",
+            "prefer_is_closing": "false",
+            "min_prob": 0.4,
+        },
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+
+    assert payload["count"] == 2
+    assert {int(item["bookmaker_id"]) for item in payload["items"]} == {11}
+    assert {int(item["market_id"]) for item in payload["items"]} == {8}
 
 
 @pytest.mark.anyio

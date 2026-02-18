@@ -18,6 +18,7 @@ if str(BASE_DIR) not in sys.path:
 
 from backend import database, schemas  # noqa: E402
 from backend.main import app  # noqa: E402
+from backend.papertrade_scope import TARGET_BOOKMAKER_ID  # noqa: E402
 from backend.routers import usuarios  # noqa: E402
 from backend.services import api_football_service  # noqa: E402
 
@@ -115,8 +116,9 @@ async def test_sync_odds_happy_path_persists_normalized_rows(monkeypatch, tmp_pa
         )
         conn.commit()
 
-    def fake_fetch_odds_by_fixture_meta(fixture_id: int):
+    def fake_fetch_odds_by_fixture_meta(fixture_id: int, bookmaker_id: int | None = None):
         assert fixture_id == 12001
+        assert bookmaker_id == TARGET_BOOKMAKER_ID
         return {
             "payload": {
                 "response": [
@@ -208,7 +210,7 @@ async def test_sync_odds_db_path_guard_returns_503_without_creating_file(monkeyp
 
     calls = {"count": 0}
 
-    def fake_fetch_odds_by_fixture_meta(fixture_id: int):
+    def fake_fetch_odds_by_fixture_meta(fixture_id: int, bookmaker_id: int | None = None):
         calls["count"] += 1
         return {"payload": {"response": []}, "api_error": None}
 
@@ -251,7 +253,8 @@ async def test_sync_odds_partial_error_is_reported_and_successful_fixture_is_per
         )
         conn.commit()
 
-    def fake_fetch_odds_by_fixture_meta(fixture_id: int):
+    def fake_fetch_odds_by_fixture_meta(fixture_id: int, bookmaker_id: int | None = None):
+        assert bookmaker_id == TARGET_BOOKMAKER_ID
         if fixture_id == 14002:
             return {
                 "payload": {"response": []},
@@ -317,3 +320,228 @@ async def test_sync_odds_partial_error_is_reported_and_successful_fixture_is_per
         (14001, 8, "no"),
         (14001, 8, "yes"),
     ]
+
+
+@pytest.mark.anyio
+async def test_sync_odds_rejects_non_target_bookmaker_without_calling_provider(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_odds_wrong_bookmaker.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+
+    # Ensure DB path exists to reach request-level bookmaker validation.
+    with sqlite3.connect(db_path) as conn:
+        _create_fixture_teams_schema(conn)
+
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+    calls = {"count": 0}
+
+    def fake_fetch_odds_by_fixture_meta(fixture_id: int, bookmaker_id: int | None = None):
+        calls["count"] += 1
+        return {"payload": {"response": []}, "api_error": None}
+
+    monkeypatch.setattr(
+        api_football_service,
+        "fetch_odds_by_fixture_meta",
+        fake_fetch_odds_by_fixture_meta,
+    )
+
+    response = await api_client.post(
+        "/papertrade/sync-odds",
+        json={
+            "fixture_ids": [12001],
+            "bookmaker_id": 4,
+            "source": "api_football",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 422, response.text
+    assert calls["count"] == 0
+
+
+@pytest.mark.anyio
+async def test_sync_odds_filters_payload_to_target_bookmaker_and_allowed_markets(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_odds_stage_b_filter.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_fixture_teams_schema(conn)
+        conn.execute(
+            "INSERT INTO fixtures_results (fixture_id, home_team, away_team) VALUES (?, ?, ?)",
+            (15001, "Alpha", "Beta"),
+        )
+        conn.commit()
+
+    def fake_fetch_odds_by_fixture_meta(fixture_id: int, bookmaker_id: int | None = None):
+        assert fixture_id == 15001
+        assert bookmaker_id == TARGET_BOOKMAKER_ID
+        return {
+            "payload": {
+                "response": [
+                    {
+                        "fixture": {"id": 15001},
+                        "bookmakers": [
+                            {
+                                "id": 11,
+                                "name": "1xBet",
+                                "bets": [
+                                    {
+                                        "id": 8,
+                                        "name": "BTTS",
+                                        "values": [
+                                            {"value": "Yes", "odd": "1.90"},
+                                            {"value": "No", "odd": "1.95"},
+                                        ],
+                                    }
+                                ],
+                            },
+                            {
+                                "id": 4,
+                                "name": "Pinnacle",
+                                "bets": [
+                                    {
+                                        "id": 8,
+                                        "name": "BTTS",
+                                        "values": [
+                                            {"value": "Yes", "odd": "1.80"},
+                                            {"value": "No", "odd": "2.00"},
+                                        ],
+                                    }
+                                ],
+                            },
+                        ],
+                    }
+                ]
+            },
+            "api_error": None,
+            "api_calls": 1,
+            "rate_limited": False,
+        }
+
+    monkeypatch.setattr(
+        api_football_service,
+        "fetch_odds_by_fixture_meta",
+        fake_fetch_odds_by_fixture_meta,
+    )
+
+    response = await api_client.post(
+        "/papertrade/sync-odds",
+        json={
+            "fixture_ids": [15001],
+            "bookmaker_id": TARGET_BOOKMAKER_ID,
+            "captured_at_utc": "2026-02-07T13:00:00Z",
+            "source": "api_football",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["processed"] == 1
+    assert data["inserted"] == 2
+    assert data["errors"] == []
+
+    with sqlite3.connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT bookmaker_id, market_id, selection_key
+            FROM odds_snapshots
+            WHERE fixture_id = ?
+            ORDER BY bookmaker_id, market_id, selection_key
+            """,
+            (15001,),
+        ).fetchall()
+    assert rows == [
+        (TARGET_BOOKMAKER_ID, 8, "no"),
+        (TARGET_BOOKMAKER_ID, 8, "yes"),
+    ]
+
+
+@pytest.mark.anyio
+async def test_sync_odds_all_out_of_scope_payload_succeeds_with_zero_inserts(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_odds_all_out_of_scope.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+    token = _register_and_login_token()
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_fixture_teams_schema(conn)
+        conn.execute(
+            "INSERT INTO fixtures_results (fixture_id, home_team, away_team) VALUES (?, ?, ?)",
+            (16001, "Home", "Away"),
+        )
+        conn.commit()
+
+    def fake_fetch_odds_by_fixture_meta(fixture_id: int, bookmaker_id: int | None = None):
+        assert fixture_id == 16001
+        assert bookmaker_id == TARGET_BOOKMAKER_ID
+        return {
+            "payload": {
+                "response": [
+                    {
+                        "fixture": {"id": 16001},
+                        "bookmakers": [
+                            {
+                                "id": 4,
+                                "name": "Pinnacle",
+                                "bets": [
+                                    {
+                                        "id": 8,
+                                        "name": "BTTS",
+                                        "values": [
+                                            {"value": "Yes", "odd": "1.80"},
+                                            {"value": "No", "odd": "2.00"},
+                                        ],
+                                    }
+                                ],
+                            },
+                            {
+                                "id": 11,
+                                "name": "1xBet",
+                                "bets": [
+                                    {
+                                        "id": 80,
+                                        "name": "Cards O/U",
+                                        "values": [
+                                            {"value": "Over 4.5", "odd": "1.70"},
+                                            {"value": "Under 4.5", "odd": "2.20"},
+                                        ],
+                                    }
+                                ],
+                            },
+                        ],
+                    }
+                ]
+            },
+            "api_error": None,
+            "api_calls": 1,
+            "rate_limited": False,
+        }
+
+    monkeypatch.setattr(
+        api_football_service,
+        "fetch_odds_by_fixture_meta",
+        fake_fetch_odds_by_fixture_meta,
+    )
+
+    response = await api_client.post(
+        "/papertrade/sync-odds",
+        json={
+            "fixture_ids": [16001],
+            "bookmaker_id": TARGET_BOOKMAKER_ID,
+            "captured_at_utc": "2026-02-07T14:00:00Z",
+            "source": "api_football",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["processed"] == 1
+    assert data["inserted"] == 0
+    assert data["errors"] == []
+
+    with sqlite3.connect(db_path) as conn:
+        total = conn.execute("SELECT COUNT(*) FROM odds_snapshots WHERE fixture_id = ?", (16001,)).fetchone()[0]
+    assert total == 0

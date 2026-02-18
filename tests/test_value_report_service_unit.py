@@ -330,3 +330,146 @@ def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypa
         "[model_source=heuristic_fallback; fallback_reason=B2_MODEL_NOT_FOUND]" in item["reason"]
         for item in out_fallback["items"]
     )
+
+
+def test_value_report_filters_non_target_bookmaker_and_market_ids_at_query_level() -> None:
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+
+    fixture_id = 1388701
+
+    # In-scope rows (bookmaker 11, market 8) -> should remain.
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=8,
+        line=None,
+        selection_key="yes",
+        provider_selection="Yes",
+        bookmaker_id=11,
+        odds=1.90,
+        captured_at_utc="2026-02-14T09:00:00Z",
+        is_closing=0,
+    )
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=8,
+        line=None,
+        selection_key="no",
+        provider_selection="No",
+        bookmaker_id=11,
+        odds=1.95,
+        captured_at_utc="2026-02-14T09:00:00Z",
+        is_closing=0,
+    )
+
+    # Out-of-scope bookmaker rows (bookmaker 4) -> should be excluded.
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=8,
+        line=None,
+        selection_key="yes",
+        provider_selection="Yes",
+        bookmaker_id=4,
+        odds=1.80,
+        captured_at_utc="2026-02-14T09:00:00Z",
+        is_closing=0,
+    )
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=8,
+        line=None,
+        selection_key="no",
+        provider_selection="No",
+        bookmaker_id=4,
+        odds=2.05,
+        captured_at_utc="2026-02-14T09:00:00Z",
+        is_closing=0,
+    )
+
+    # Out-of-scope market rows (market 80) -> should be excluded.
+    conn.execute(
+        """
+        INSERT INTO odds_snapshots (
+            fixture_id,
+            market_id,
+            market_key,
+            line,
+            selection_key,
+            provider_selection,
+            bookmaker_id,
+            bookmaker_name,
+            odds,
+            captured_at_utc,
+            is_closing,
+            source,
+            raw_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            fixture_id,
+            80,
+            "cards_ou",
+            4.5,
+            "over",
+            "Over 4.5",
+            11,
+            "1xBet",
+            1.70,
+            "2026-02-14T09:00:00Z",
+            0,
+            "api_football",
+            "{}",
+        ),
+    )
+    conn.execute(
+        """
+        INSERT INTO odds_snapshots (
+            fixture_id,
+            market_id,
+            market_key,
+            line,
+            selection_key,
+            provider_selection,
+            bookmaker_id,
+            bookmaker_name,
+            odds,
+            captured_at_utc,
+            is_closing,
+            source,
+            raw_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            fixture_id,
+            80,
+            "cards_ou",
+            4.5,
+            "under",
+            "Under 4.5",
+            11,
+            "1xBet",
+            2.20,
+            "2026-02-14T09:00:00Z",
+            0,
+            "api_football",
+            "{}",
+        ),
+    )
+    conn.commit()
+
+    out = build_value_report(
+        conn,
+        fixture_id=fixture_id,
+        bookmaker_id=11,
+        source="api_football",
+        prefer_is_closing=False,
+        min_prob=0.40,
+    )
+
+    assert out["count"] == 2
+    assert {int(item["bookmaker_id"]) for item in out["items"]} == {11}
+    assert {int(item["market_id"]) for item in out["items"]} == {8}

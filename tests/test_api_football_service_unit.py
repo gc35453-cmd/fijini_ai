@@ -269,6 +269,39 @@ def test_fetch_fixtures_by_ids_meta_hace_batching_si_hay_mas_de_20_ids(monkeypat
     assert len(ids_params_seen[1].split("-")) == 2
 
 
+def test_fetch_odds_by_fixture_meta_uses_bookmaker_query_key(monkeypatch):
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+    called: Dict[str, Any] = {}
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        called["url"] = url
+        called["params"] = dict(params or {})
+
+        class DummyResp:
+            status_code = 200
+            text = "OK"
+            headers = {}
+            url = "https://v3.football.api-sports.io/odds"
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"response": []}
+
+        return DummyResp()
+
+    monkeypatch.setattr(api_football_service.requests, "get", fake_get, raising=False)
+
+    out = api_football_service.fetch_odds_by_fixture_meta(12001, bookmaker_id=11)
+
+    assert out["api_error"] is None
+    assert "odds" in str(called["url"])
+    assert called["params"]["fixture"] == 12001
+    assert called["params"]["bookmaker"] == 11
+    assert "bookmaker_id" not in called["params"]
+
+
 def test_request_json_usa_api_key_actual_del_entorno(monkeypatch):
     headers_seen: List[str] = []
     monkeypatch.setenv("API_FOOTBALL_KEY", "KEY1")

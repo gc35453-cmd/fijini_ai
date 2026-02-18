@@ -145,6 +145,66 @@ def test_normalize_odds_payload_1x2_uses_unmapped_fallback():
     assert rows[0]["provider_selection"] == "Unknown Team"
 
 
+def test_normalize_odds_payload_applies_allowed_bookmaker_and_market_filters_without_error():
+    payload = {
+        "response": [
+            {
+                "fixture": {"id": 2101},
+                "bookmakers": [
+                    {
+                        "id": 11,
+                        "name": "1xBet",
+                        "bets": [
+                            {
+                                "id": 8,
+                                "name": "BTTS",
+                                "values": [
+                                    {"value": "Yes", "odd": "1.77"},
+                                    {"value": "No", "odd": "2.08"},
+                                ],
+                            },
+                            {
+                                "id": 80,
+                                "name": "Cards O/U",
+                                "values": [
+                                    {"value": "Over 4.5", "odd": "1.70"},
+                                    {"value": "Under 4.5", "odd": "2.20"},
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        "id": 4,
+                        "name": "Pinnacle",
+                        "bets": [
+                            {
+                                "id": 8,
+                                "name": "BTTS",
+                                "values": [
+                                    {"value": "Yes", "odd": "1.70"},
+                                    {"value": "No", "odd": "2.15"},
+                                ],
+                            }
+                        ],
+                    },
+                ],
+            }
+        ]
+    }
+
+    rows = normalize_odds_payload(
+        fixture_id=2101,
+        payload=payload,
+        source="api_football",
+        allowed_bookmaker_ids=(11,),
+        allowed_market_ids=(1, 5, 8, 45),
+    )
+
+    assert len(rows) == 2
+    assert {int(row["bookmaker_id"]) for row in rows} == {11}
+    assert {int(row["market_id"]) for row in rows} == {8}
+
+
 def test_persist_upsert_refreshes_bookmaker_name_and_canonicalizes_provider_selection():
     conn = sqlite3.connect(":memory:")
     ensure_odds_snapshots_schema(conn)
