@@ -3,11 +3,14 @@ import tempfile
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.papertrade_bundesliga_value_signals import (  # noqa: E402
+    _result_for_market,
     ensure_paper_bets_schema,
     pick_paper_bets,
     settle_pending_bets,
@@ -175,6 +178,64 @@ def test_settle_computes_result_and_roi_for_market_5_and_8() -> None:
             assert by_fixture[2002][1] == 1
             assert by_fixture[2002][2] == 1.1
             assert by_fixture[2002][3] is not None
+
+
+@pytest.mark.parametrize(
+    ("market_id", "selection", "goals_home", "goals_away", "expected"),
+    [
+        (1, "Home", 2, 1, 1),
+        (1, " home ", 0, 1, 0),
+        (1, "Draw", 1, 1, 1),
+        (1, "dRaW", 3, 2, 0),
+        (1, "Away", 0, 2, 1),
+        (1, " AWAY ", 2, 0, 0),
+    ],
+)
+def test_result_for_market_1_match_winner_table(
+    market_id: int,
+    selection: str,
+    goals_home: int,
+    goals_away: int,
+    expected: int,
+) -> None:
+    assert _result_for_market(market_id, selection, goals_home, goals_away) == expected
+
+
+def test_settle_market_1_bet_is_not_skipped() -> None:
+    with tempfile.NamedTemporaryFile(suffix=".db") as tf:
+        with sqlite3.connect(tf.name) as conn:
+            _create_base_schema(conn)
+            ensure_paper_bets_schema(conn)
+
+            conn.execute(
+                """
+                INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (2101, "FT", 2, 0, "2026-02-07T15:30:00+00:00"),
+            )
+            conn.execute(
+                """
+                INSERT INTO paper_bets (
+                    snapshot_date, fixture_id, market_id, market_name, selection,
+                    bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                ("2026-02-07", 2101, 1, "Match Winner", "Home", 11, "1xBet", 2.20, 2.00, 0.10, 0.11, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None),
+            )
+            conn.commit()
+
+            settled = settle_pending_bets(conn)
+            assert settled == 1
+
+            row = conn.execute(
+                "SELECT result, roi, settled_at_utc FROM paper_bets WHERE fixture_id = ?",
+                (2101,),
+            ).fetchone()
+            assert row[0] == 1
+            assert row[1] == pytest.approx(1.2)
+            assert row[2] is not None
 
 
 def test_pending_stays_pending_when_fixture_not_ft() -> None:

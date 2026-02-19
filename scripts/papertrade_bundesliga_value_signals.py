@@ -299,6 +299,16 @@ def _result_for_market(
     g_away = int(goals_away)
     total = g_home + g_away
 
+    if market_id == 1:
+        normalized_selection = str(selection).strip().lower()
+        if normalized_selection == "home":
+            return 1 if g_home > g_away else 0
+        if normalized_selection == "draw":
+            return 1 if g_home == g_away else 0
+        if normalized_selection == "away":
+            return 1 if g_away > g_home else 0
+        return None
+
     if market_id == 5:
         if selection == "Over 2.5":
             return 1 if total >= 3 else 0
