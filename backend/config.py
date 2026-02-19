@@ -11,6 +11,11 @@ def validate_runtime_config() -> None:
         raise RuntimeError(
             "SECRET_KEY no está configurada. Definila como variable de entorno (por ejemplo en tu .env/compose)."
         )
+    if secret_key.strip().lower() in {"change_me", "changeme", "secret", "test"}:
+        raise RuntimeError(
+            "SECRET_KEY usa un valor por defecto inseguro "
+            "('change_me', 'changeme', 'secret', 'test'). Configurá una clave fuerte."
+        )
 
 
 def parse_allowed_origins(raw: Optional[str]) -> List[str]:
