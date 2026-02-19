@@ -36,6 +36,7 @@ MARKET_NAME_BY_ID: Dict[int, str] = {
     8: "Both Teams Score",
     45: "Corners Over/Under",
 }
+MARKET_IDS_REQUIRING_REF_NOVIG: Tuple[int, ...] = (1, 5, 8)
 
 
 def utc_now_z() -> str:
@@ -257,6 +258,136 @@ def _to_float(value: Any) -> Optional[float]:
     if not math.isfinite(parsed):
         return None
     return parsed
+
+
+def _fallback_prob_from_row(row: sqlite3.Row) -> Optional[float]:
+    p_ref_raw = _to_float(row["p_ref_raw"])
+    if p_ref_raw is not None:
+        return float(p_ref_raw)
+
+    odd_ref = _to_float(row["odd_ref"])
+    if odd_ref is not None and odd_ref > 0.0:
+        p_from_odd_ref = implied_prob(odd_ref)
+        if p_from_odd_ref is not None:
+            return float(p_from_odd_ref)
+
+    odd_exec = _to_float(row["odd_exec"])
+    if odd_exec is not None and odd_exec > 0.0:
+        p_from_odd_exec = implied_prob(odd_exec)
+        if p_from_odd_exec is not None:
+            return float(p_from_odd_exec)
+
+    return None
+
+
+def _normalization_candidate_from_row(row: sqlite3.Row) -> Optional[float]:
+    candidate = _fallback_prob_from_row(row)
+    if candidate is None or candidate <= 0.0:
+        return None
+    return float(candidate)
+
+
+def backfill_missing_p_ref_novig(
+    conn: sqlite3.Connection,
+    market_ids: Iterable[int] = MARKET_IDS_REQUIRING_REF_NOVIG,
+    *,
+    commit: bool = True,
+) -> int:
+    normalized_market_ids = tuple(sorted({int(market_id) for market_id in market_ids if int(market_id) > 0}))
+    if not normalized_market_ids:
+        return 0
+
+    placeholders = ", ".join("?" for _ in normalized_market_ids)
+    previous_row_factory = conn.row_factory
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT
+                id,
+                snapshot_date,
+                fixture_id,
+                market_id,
+                bookmaker_ref_id,
+                bookmaker_exec_id,
+                odd_ref,
+                odd_exec,
+                p_ref_raw
+            FROM prematch_value_signals
+            WHERE market_id IN ({placeholders})
+              AND p_ref_novig IS NULL
+            ORDER BY
+                snapshot_date ASC,
+                fixture_id ASC,
+                market_id ASC,
+                bookmaker_ref_id ASC,
+                bookmaker_exec_id ASC,
+                id ASC
+            """,
+            normalized_market_ids,
+        ).fetchall()
+    finally:
+        conn.row_factory = previous_row_factory
+
+    if not rows:
+        return 0
+
+    grouped_rows: Dict[Tuple[str, int, int, int, int], List[sqlite3.Row]] = {}
+    for row in rows:
+        key = (
+            str(row["snapshot_date"]),
+            int(row["fixture_id"]),
+            int(row["market_id"]),
+            int(row["bookmaker_ref_id"]),
+            int(row["bookmaker_exec_id"]),
+        )
+        grouped_rows.setdefault(key, []).append(row)
+
+    updates: List[Tuple[float, int]] = []
+    for group in grouped_rows.values():
+        candidates_by_id: Dict[int, float] = {}
+        candidate_sum = 0.0
+        for row in group:
+            row_id = int(row["id"])
+            candidate = _normalization_candidate_from_row(row)
+            if candidate is None:
+                continue
+            candidates_by_id[row_id] = float(candidate)
+            candidate_sum += float(candidate)
+
+        if candidate_sum > 0.0:
+            for row in group:
+                row_id = int(row["id"])
+                candidate = candidates_by_id.get(row_id)
+                if candidate is not None:
+                    updates.append((float(candidate / candidate_sum), row_id))
+                    continue
+
+                fallback_prob = _fallback_prob_from_row(row)
+                updates.append((float(fallback_prob) if fallback_prob is not None else 0.0, row_id))
+            continue
+
+        for row in group:
+            row_id = int(row["id"])
+            fallback_prob = _fallback_prob_from_row(row)
+            updates.append((float(fallback_prob) if fallback_prob is not None else 0.0, row_id))
+
+    if not updates:
+        return 0
+
+    before_changes = int(conn.total_changes)
+    conn.executemany(
+        """
+        UPDATE prematch_value_signals
+        SET p_ref_novig = ?
+        WHERE id = ?
+          AND p_ref_novig IS NULL
+        """,
+        updates,
+    )
+    if commit:
+        conn.commit()
+    return max(0, int(conn.total_changes) - before_changes)
 
 
 def _line_label(line: Optional[float]) -> Optional[str]:
@@ -488,11 +619,17 @@ def compute_and_upsert(
             )
             upserts += 1
 
+    rows_backfilled = backfill_missing_p_ref_novig(
+        conn,
+        market_ids=MARKET_IDS_REQUIRING_REF_NOVIG,
+        commit=False,
+    )
     conn.commit()
     return {
         "snapshot_date": snapshot_prefix,
         "fixtures_seen": len(fixture_meta),
         "rows_upserted": upserts,
+        "rows_backfilled": rows_backfilled,
         "computed_at_utc": computed_at,
     }
 

@@ -84,6 +84,62 @@ def _insert_snapshot(
     )
 
 
+def _insert_legacy_signal(
+    conn: sqlite3.Connection,
+    *,
+    snapshot_date: str,
+    fixture_id: int,
+    market_id: int,
+    selection: str,
+    odd_exec: float,
+    odd_ref: float | None = None,
+    p_ref_raw: float | None = None,
+    note: str = "missing baseline odds for no-vig (bookmaker_id=4)",
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO prematch_value_signals (
+            snapshot_date, fixture_id, league_id, season,
+            kickoff_utc, home_team, away_team, status, goals_home, goals_away,
+            market_id, market_name, selection,
+            bookmaker_ref_id, bookmaker_ref_name, bookmaker_exec_id, bookmaker_exec_name,
+            odd_ref, odd_exec,
+            p_ref_raw, p_ref_novig, fair_odds, edge, ev_market,
+            outcome, computed_at_utc, note
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?)
+        """,
+        (
+            str(snapshot_date),
+            int(fixture_id),
+            78,
+            2025,
+            "2026-02-18T19:30:00Z",
+            "Legacy Home",
+            "Legacy Away",
+            "NS",
+            None,
+            None,
+            int(market_id),
+            {
+                1: "Match Winner",
+                5: "Goals Over/Under",
+                8: "Both Teams Score",
+                45: "Corners Over/Under",
+            }[int(market_id)],
+            str(selection),
+            4,
+            "LegacyBook",
+            11,
+            "1xBet",
+            odd_ref,
+            float(odd_exec),
+            p_ref_raw,
+            "2026-02-18T00:00:00Z",
+            str(note),
+        ),
+    )
+
+
 def test_get_latest_snapshot_date_reads_odds_snapshots_with_stage_b_filters() -> None:
     conn = sqlite3.connect(":memory:")
     ensure_odds_snapshots_schema(conn)
@@ -348,6 +404,7 @@ def test_compute_stage_b_model_based_upsert_populates_non_null_value_fields_for_
     assert summary["snapshot_date"] == snapshot_date
     assert summary["fixtures_seen"] == 1
     assert summary["rows_upserted"] == 4
+    assert summary["rows_backfilled"] == 0
 
     rows = conn.execute(
         """
@@ -388,3 +445,83 @@ def test_compute_stage_b_model_based_upsert_populates_non_null_value_fields_for_
         assert row[10] is not None
         assert row[11] is not None
         assert "stage-b: model-based fair odds (no external baseline bookmaker)" in str(row[12])
+
+    coverage_rows = conn.execute(
+        """
+        SELECT
+            market_id,
+            COUNT(*) AS total,
+            SUM(CASE WHEN p_ref_novig IS NOT NULL THEN 1 ELSE 0 END) AS con_ref
+        FROM prematch_value_signals
+        WHERE snapshot_date = ?
+          AND market_id IN (1, 5, 8)
+        GROUP BY market_id
+        ORDER BY market_id ASC
+        """,
+        (snapshot_date,),
+    ).fetchall()
+    assert [int(row[0]) for row in coverage_rows] == [1, 5, 8]
+    for row in coverage_rows:
+        assert int(row[1]) == int(row[2])
+
+
+def test_compute_backfills_legacy_null_p_ref_novig_for_markets_1_5_8() -> None:
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+    _create_fixtures_results_schema(conn)
+    compute_signals.ensure_schema(conn)
+
+    snapshot_date = "2026-02-18"
+    _insert_legacy_signal(conn, snapshot_date=snapshot_date, fixture_id=777001, market_id=1, selection="Home", odd_exec=2.40)
+    _insert_legacy_signal(conn, snapshot_date=snapshot_date, fixture_id=777001, market_id=1, selection="Draw", odd_exec=3.20)
+    _insert_legacy_signal(conn, snapshot_date=snapshot_date, fixture_id=777001, market_id=1, selection="Away", odd_exec=3.00)
+    _insert_legacy_signal(conn, snapshot_date=snapshot_date, fixture_id=777002, market_id=5, selection="Over 2.5", odd_exec=1.21)
+    _insert_legacy_signal(conn, snapshot_date=snapshot_date, fixture_id=777002, market_id=5, selection="Under 2.5", odd_exec=3.58)
+    _insert_legacy_signal(
+        conn,
+        snapshot_date=snapshot_date,
+        fixture_id=777003,
+        market_id=8,
+        selection="Yes",
+        odd_exec=1.70,
+        p_ref_raw=0.60,
+    )
+    _insert_legacy_signal(conn, snapshot_date=snapshot_date, fixture_id=777003, market_id=8, selection="No", odd_exec=2.05)
+    conn.commit()
+
+    summary = compute_signals.compute_and_upsert(
+        conn,
+        snapshot_date=snapshot_date,
+        exec_book_ids=(11,),
+    )
+    assert summary["rows_upserted"] == 0
+    assert summary["rows_backfilled"] == 7
+
+    coverage_rows = conn.execute(
+        """
+        SELECT
+            market_id,
+            COUNT(*) AS total,
+            SUM(CASE WHEN p_ref_novig IS NOT NULL THEN 1 ELSE 0 END) AS con_ref
+        FROM prematch_value_signals
+        WHERE market_id IN (1, 5, 8)
+        GROUP BY market_id
+        ORDER BY market_id ASC
+        """
+    ).fetchall()
+    assert [int(row[0]) for row in coverage_rows] == [1, 5, 8]
+    for row in coverage_rows:
+        assert int(row[1]) == int(row[2])
+
+    market5_rows = conn.execute(
+        """
+        SELECT selection, p_ref_novig
+        FROM prematch_value_signals
+        WHERE fixture_id = 777002
+          AND market_id = 5
+        ORDER BY selection ASC
+        """
+    ).fetchall()
+    assert len(market5_rows) == 2
+    total_market5 = float(sum(float(row[1]) for row in market5_rows))
+    assert abs(total_market5 - 1.0) < 1e-9
