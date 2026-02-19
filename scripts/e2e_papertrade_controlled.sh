@@ -548,6 +548,7 @@ echo "[e2e] inserted pending paper_bet"
 cat "${INSERT_JSON}" | python -m json.tool
 
 python - "${DB_COPY_PATH}" "${FIXTURE_ID}" <<'PY'
+import json
 import sqlite3
 import sys
 
@@ -555,19 +556,63 @@ db_path = sys.argv[1]
 fixture_id = int(sys.argv[2])
 
 conn = sqlite3.connect(db_path)
+conn.row_factory = sqlite3.Row
+
+columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(fixtures_results)").fetchall()}
+set_clauses = [
+    "status = 'NS'",
+    "goals_home = NULL",
+    "goals_away = NULL",
+]
+if "goals_total" in columns:
+    set_clauses.append("goals_total = NULL")
+
 cur = conn.execute(
-    """
+    f"""
     UPDATE fixtures_results
-    SET status = 'NS'
+    SET {", ".join(set_clauses)}
     WHERE fixture_id = ?
     """,
     (fixture_id,),
 )
+row = conn.execute(
+    """
+    SELECT fixture_id, status, goals_home, goals_away
+    FROM fixtures_results
+    WHERE fixture_id = ?
+    """,
+    (fixture_id,),
+).fetchone()
+
 if int(cur.rowcount or 0) != 1:
-    raise SystemExit(f"Expected status update rowcount=1; got {cur.rowcount!r} for fixture_id={fixture_id}")
+    raise SystemExit(
+        f"Expected status/goals update rowcount=1; got {cur.rowcount!r} for fixture_id={fixture_id}; "
+        f"row_state={dict(row) if row is not None else None}"
+    )
+if row is None:
+    raise SystemExit(f"Expected fixture row after update for fixture_id={fixture_id}; row_state=None")
+if str(row["status"]).strip().upper() != "NS" or row["goals_home"] is not None or row["goals_away"] is not None:
+    raise SystemExit(
+        "Expected forced non-final state after update "
+        f"for fixture_id={fixture_id}; row_state={dict(row)}"
+    )
+
 conn.commit()
+print(
+    json.dumps(
+        {
+            "forced_fixture_state": {
+                "fixture_id": int(row["fixture_id"]),
+                "status": row["status"],
+                "goals_home": row["goals_home"],
+                "goals_away": row["goals_away"],
+            }
+        },
+        indent=2,
+    )
+)
 PY
-echo "[e2e] forced fixtures_results.status=NS for fixture_id=${FIXTURE_ID}"
+echo "[e2e] forced fixtures_results.status=NS and nulled goals for fixture_id=${FIXTURE_ID}"
 
 api_call() {
   local method="$1"
@@ -616,19 +661,50 @@ api_call "POST" "/papertrade/sync-results?dry_run=true" "${DRYRUN_JSON}" "{\"fix
 echo "[e2e] POST /papertrade/sync-results?dry_run=true"
 python -m json.tool "${DRYRUN_JSON}"
 
-python - "${DRYRUN_JSON}" "${FIXTURE_ID}" <<'PY'
+python - "${DRYRUN_JSON}" "${FIXTURE_ID}" "${DB_COPY_PATH}" <<'PY'
 import json
+import sqlite3
 import sys
 
 payload_path = sys.argv[1]
 fixture_id = int(sys.argv[2])
+db_path = sys.argv[3]
 
 with open(payload_path, "r", encoding="utf-8") as fh:
     payload = json.load(fh)
 
 targets = [int(item) for item in payload.get("targeted_fixture_ids", [])]
+decision = None
+for item in payload.get("fixture_decisions", []) or []:
+    try:
+        if int(item.get("fixture_id")) == fixture_id:
+            decision = item
+            break
+    except (TypeError, ValueError):
+        continue
+
+conn = sqlite3.connect(db_path)
+conn.row_factory = sqlite3.Row
+row = conn.execute(
+    """
+    SELECT fixture_id, status, goals_home, goals_away
+    FROM fixtures_results
+    WHERE fixture_id = ?
+    """,
+    (fixture_id,),
+).fetchone()
+row_state = dict(row) if row is not None else None
+
 if fixture_id not in targets:
-    raise SystemExit(f"dry_run targeted_fixture_ids does not contain fixture_id={fixture_id}: {targets}")
+    raise SystemExit(
+        f"dry_run targeted_fixture_ids does not contain fixture_id={fixture_id}: {targets}; "
+        f"decision={decision}; row_state={row_state}"
+    )
+if isinstance(decision, dict) and str(decision.get("reason")) == "status_is_final_ft":
+    raise SystemExit(
+        f"dry_run decision reason is unexpectedly status_is_final_ft for fixture_id={fixture_id}; "
+        f"decision={decision}; row_state={row_state}"
+    )
 PY
 
 api_call "POST" "/papertrade/sync-results" "${SYNC_JSON}" "{\"fixture_ids\":[${FIXTURE_ID}]}"
