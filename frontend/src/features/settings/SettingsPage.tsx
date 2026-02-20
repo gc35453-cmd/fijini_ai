@@ -1,6 +1,7 @@
 import React from "react";
 import { useSearchParams } from "react-router-dom";
 import { useSettings, type SettingsState, type SettingsTabId } from "../../hooks/useSettings";
+import { useTheme } from "../../providers/ThemeProvider";
 
 interface SettingsTabsProps {
   activeTab: SettingsTabId;
@@ -9,7 +10,7 @@ interface SettingsTabsProps {
 
 const SettingsTabs: React.FC<SettingsTabsProps> = ({ activeTab, onChange }) => {
   return (
-    <div className="border-b border-[#262e54]">
+    <div className="border-b border-border">
       <div className="flex gap-8">
         {/* General */}
         <button
@@ -19,7 +20,7 @@ const SettingsTabs: React.FC<SettingsTabsProps> = ({ activeTab, onChange }) => {
             "pb-4 border-b-2 text-sm px-2 flex items-center gap-2 transition-colors " +
             (activeTab === "general"
               ? "border-primary text-primary font-bold"
-              : "border-transparent text-text-secondary hover:text-white hover:border-primary/40 font-medium")
+              : "border-transparent text-muted-foreground hover:text-foreground hover:border-primary/40 font-medium")
           }
         >
           <span className="material-symbols-outlined text-lg">tune</span>
@@ -34,7 +35,7 @@ const SettingsTabs: React.FC<SettingsTabsProps> = ({ activeTab, onChange }) => {
             "pb-4 border-b-2 text-sm px-2 flex items-center gap-2 transition-colors " +
             (activeTab === "system"
               ? "border-primary text-primary font-bold"
-              : "border-transparent text-text-secondary hover:text-white hover:border-primary/40 font-medium")
+              : "border-transparent text-muted-foreground hover:text-foreground hover:border-primary/40 font-medium")
           }
         >
           <span className="material-symbols-outlined text-lg">dns</span>
@@ -49,7 +50,7 @@ const SettingsTabs: React.FC<SettingsTabsProps> = ({ activeTab, onChange }) => {
             "pb-4 border-b-2 text-sm px-2 flex items-center gap-2 transition-colors " +
             (activeTab === "ml"
               ? "border-primary text-primary font-bold"
-              : "border-transparent text-text-secondary hover:text-white hover:border-primary/40 font-medium")
+              : "border-transparent text-muted-foreground hover:text-foreground hover:border-primary/40 font-medium")
           }
         >
           <span className="material-symbols-outlined text-lg">smart_toy</span>
@@ -67,51 +68,73 @@ interface SettingsGeneralSectionProps {
   onUpdate: (next: Partial<SettingsState>) => void;
 }
 
+const THEME_OPTIONS = [
+  { value: "light" as const, label: "Light", icon: "light_mode" },
+  { value: "dark" as const, label: "Dark", icon: "dark_mode" },
+  { value: "system" as const, label: "System", icon: "desktop_windows" },
+];
+
 const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
   settings,
   onUpdate,
 }) => {
+  const { theme, setTheme } = useTheme();
+
   return (
     <section className="pt-8">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Card: Apariencia y UX */}
-        <div className="bg-card-dark rounded-xl p-6 border border-white/5 shadow-xl space-y-4">
+        <div className="bg-card rounded-xl p-6 border border-border shadow-xl space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
                 <span className="material-symbols-outlined text-primary">
                   palette
                 </span>
                 Apariencia &amp; UX
               </h3>
-              <p className="text-xs text-text-secondary mt-1">
+              <p className="text-xs text-muted-foreground mt-1">
                 Ajustes visuales que afectan a toda la interfaz de Fijini.ai.
               </p>
             </div>
-            <span className="px-2 py-1 rounded-full bg-[#1c2242] text-[11px] text-text-secondary border border-white/10">
+            <span className="px-2 py-1 rounded-full bg-secondary text-[11px] text-muted-foreground border border-border">
               Global
             </span>
           </div>
 
           <div className="space-y-4 pt-2">
-            {/* Theme selector — will be replaced in Commit 3 with full Light/Dark/System */}
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-medium text-white">Tema</p>
-                <p className="text-xs text-text-secondary">
-                  Se configurará con selector Light / Dark / System.
-                </p>
+            {/* Theme selector: Light / Dark / System */}
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-foreground">Tema</p>
+              <p className="text-xs text-muted-foreground">
+                Selecciona el modo de color de la interfaz.
+              </p>
+              <div className="flex gap-2 pt-1">
+                {THEME_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setTheme(opt.value)}
+                    className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border text-sm font-medium transition-all ${
+                      theme === opt.value
+                        ? "bg-primary/15 border-primary text-primary"
+                        : "bg-secondary border-border text-muted-foreground hover:text-foreground hover:border-primary/40"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-base">
+                      {opt.icon}
+                    </span>
+                    {opt.label}
+                  </button>
+                ))}
               </div>
-              <span className="text-xs text-text-secondary bg-[#1c2242] px-3 py-1 rounded-full">
-                Próximamente
-              </span>
             </div>
 
             {/* Toggle: Modo compacto */}
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-white">Modo compacto</p>
-                <p className="text-xs text-text-secondary">
+                <p className="text-sm font-medium text-foreground">Modo compacto</p>
+                <p className="text-xs text-muted-foreground">
                   Reduce padding y tamaños para ver más información en pantalla.
                 </p>
               </div>
@@ -121,14 +144,14 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
                 className={`relative inline-flex h-6 w-11 items-center rounded-full border ${
                   settings.compactMode
                     ? "bg-primary/30 border-primary/60"
-                    : "bg-[#1c2242] border-white/10"
+                    : "bg-secondary border-border"
                 }`}
               >
                 <span
                   className={`inline-block h-5 w-5 rounded-full transition-transform ${
                     settings.compactMode
                       ? "bg-primary translate-x-5 shadow-[0_0_8px_rgba(40,182,132,0.8)]"
-                      : "bg-white translate-x-1"
+                      : "bg-foreground translate-x-1"
                   }`}
                 />
               </button>
@@ -136,7 +159,7 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
 
             {/* Select: Formato de cuotas */}
             <div className="space-y-1 pt-1">
-              <label className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Formato de cuotas
               </label>
               <div className="relative">
@@ -147,13 +170,13 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
                       oddsFormat: e.target.value as SettingsState["oddsFormat"],
                     })
                   }
-                  className="w-full bg-[#1c2242] border border-white/10 text-white text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none"
+                  className="w-full bg-secondary border border-border text-foreground text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring appearance-none"
                 >
                   <option value="decimal">Decimal (1.85)</option>
                   <option value="fractional">Fraccional (17/20)</option>
                   <option value="american">Americano (-120)</option>
                 </select>
-                <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary text-base pointer-events-none">
+                <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground text-base pointer-events-none">
                   expand_more
                 </span>
               </div>
@@ -162,15 +185,15 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
         </div>
 
         {/* Card: Comportamiento de la app */}
-        <div className="bg-card-dark rounded-xl p-6 border border-white/5 shadow-xl space-y-4">
+        <div className="bg-card rounded-xl p-6 border border-border shadow-xl space-y-4">
           <div>
-            <h3 className="text-lg font-bold text-white flex items-center gap-2">
+            <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
               <span className="material-symbols-outlined text-primary">
                 tune
               </span>
               Comportamiento de la app
             </h3>
-            <p className="text-xs text-text-secondary mt-1">
+            <p className="text-xs text-muted-foreground mt-1">
               Define cómo responde Fijini.ai cuando entras al sistema.
             </p>
           </div>
@@ -178,7 +201,7 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
           <div className="space-y-4 pt-2">
             {/* Select: Página inicial */}
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Página inicial
               </label>
               <div className="relative">
@@ -189,13 +212,13 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
                       homePage: e.target.value as SettingsState["homePage"],
                     })
                   }
-                  className="w-full bg-[#1c2242] border border-white/10 text-white text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none"
+                  className="w-full bg-secondary border border-border text-foreground text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring appearance-none"
                 >
                   <option value="dashboard">Dashboard</option>
                   <option value="partidos">Lista de Partidos</option>
                   <option value="apuestas">Apuestas recomendadas</option>
                 </select>
-                <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary text-base pointer-events-none">
+                <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground text-base pointer-events-none">
                   expand_more
                 </span>
               </div>
@@ -203,7 +226,7 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
 
             {/* Select: Zona horaria */}
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Zona horaria
               </label>
               <div className="relative">
@@ -214,7 +237,7 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
                       timezone: e.target.value as SettingsState["timezone"],
                     })
                   }
-                  className="w-full bg-[#1c2242] border border-white/10 text-white text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none"
+                  className="w-full bg-secondary border border-border text-foreground text-sm rounded-lg pr-9 pl-3 py-2 focus:outline-none focus:ring-2 focus:ring-ring focus:border-ring appearance-none"
                 >
                   <option value="America/Argentina/San_Juan">
                     (GMT-03:00) Argentina
@@ -224,7 +247,7 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
                   </option>
                   <option value="UTC">(GMT+00:00) UTC</option>
                 </select>
-                <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary text-base pointer-events-none">
+                <span className="material-symbols-outlined absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground text-base pointer-events-none">
                   expand_more
                 </span>
               </div>
@@ -233,10 +256,10 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
             {/* Toggle: Confirmar apuestas */}
             <div className="flex items-center justify-between gap-3 pt-1">
               <div>
-                <p className="text-sm font-medium text-white">
+                <p className="text-sm font-medium text-foreground">
                   Confirmar antes de registrar apuesta
                 </p>
-                <p className="text-xs text-text-secondary">
+                <p className="text-xs text-muted-foreground">
                   Muestra un modal de confirmación cuando marcas una apuesta
                   como apostada.
                 </p>
@@ -251,14 +274,14 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
                 className={`relative inline-flex h-6 w-11 items-center rounded-full border ${
                   settings.confirmBeforeRegisterBet
                     ? "bg-primary/30 border-primary/60"
-                    : "bg-[#1c2242] border-white/10"
+                    : "bg-secondary border-border"
                 }`}
               >
                 <span
                   className={`inline-block h-5 w-5 rounded-full transition-transform ${
                     settings.confirmBeforeRegisterBet
                       ? "bg-primary translate-x-5 shadow-[0_0_8px_rgba(40,182,132,0.8)]"
-                      : "bg-white translate-x-1"
+                      : "bg-foreground translate-x-1"
                   }`}
                 />
               </button>
@@ -281,21 +304,21 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
 }) => {
   return (
     <section className="pt-8">
-      <h2 className="text-xl font-bold text-white mb-6 border-l-4 border-primary pl-3">
+      <h2 className="text-xl font-bold text-foreground mb-6 border-l-4 border-primary pl-3">
         System Status &amp; Integrations
       </h2>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {/* API Connections */}
-        <div className="bg-card-dark rounded-xl p-6 border border-white/5 shadow-xl flex flex-col h-full">
-          <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
+        <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col h-full">
+          <h3 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
             <span className="material-symbols-outlined text-primary">hub</span>
             API Connections
           </h3>
           <div className="space-y-4 flex-1">
             {/* API Football */}
-            <div className="flex items-center justify-between p-3 bg-[#1c2242] rounded-lg border border-white/5">
+            <div className="flex items-center justify-between p-3 bg-secondary rounded-lg border border-border">
               <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-white">
+                <span className="material-symbols-outlined text-foreground">
                   sports_soccer
                 </span>
                 <span className="text-sm font-medium">API-Football</span>
@@ -307,9 +330,9 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
             </div>
 
             {/* SofaScore / Scraper */}
-            <div className="flex items-center justify-between p-3 bg-[#1c2242] rounded-lg border border-white/5">
+            <div className="flex items-center justify-between p-3 bg-secondary rounded-lg border border-border">
               <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-white">
+                <span className="material-symbols-outlined text-foreground">
                   bar_chart
                 </span>
                 <span className="text-sm font-medium">Scraper SofaScore</span>
@@ -321,9 +344,9 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
             </div>
 
             {/* Odds Provider */}
-            <div className="flex items-center justify-between p-3 bg-[#1c2242] rounded-lg border border-white/5">
+            <div className="flex items-center justify-between p-3 bg-secondary rounded-lg border border-border">
               <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-white">
+                <span className="material-symbols-outlined text-foreground">
                   show_chart
                 </span>
                 <span className="text-sm font-medium">Odds Provider</span>
@@ -337,13 +360,13 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
 
           {/* API key placeholder */}
           <div className="pt-4">
-            <label className="text-xs text-text-secondary uppercase font-semibold">
+            <label className="text-xs text-muted-foreground uppercase font-semibold">
               API Key (Football)
             </label>
             <div className="flex gap-2 mt-1">
               <input
                 type="text"
-                className="bg-[#1c2242] text-text-secondary text-sm border border-white/10 rounded-lg px-3 py-1.5 flex-1"
+                className="bg-secondary text-muted-foreground text-sm border border-border rounded-lg px-3 py-1.5 flex-1"
                 disabled
                 title="Próximamente"
                 value="••••••••••••••••aB49"
@@ -351,7 +374,7 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
               <button
                 type="button"
                 onClick={onNotImplemented}
-                className="text-primary hover:text-white text-xs font-bold uppercase px-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
+                className="text-primary hover:text-foreground text-xs font-bold uppercase px-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
                 title="Próximamente"
               >
                 Update
@@ -361,57 +384,57 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
         </div>
 
         {/* System Health */}
-        <div className="bg-card-dark rounded-xl p-6 border border-white/5 shadow-xl flex flex-col gap-4">
-          <h3 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
+        <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col gap-4">
+          <h3 className="text-lg font-bold text-foreground mb-2 flex items-center gap-2">
             <span className="material-symbols-outlined text-primary">
               monitor_heart
             </span>
             System Health
           </h3>
-          <p className="text-xs text-text-secondary">
+          <p className="text-xs text-muted-foreground">
             Estado general del backend, base de datos y tareas programadas.
           </p>
 
           <div className="grid grid-cols-2 gap-3 pt-2">
-            <div className="bg-[#1c2242] rounded-lg p-3 border border-white/5">
-              <p className="text-[11px] text-text-secondary uppercase font-semibold">
+            <div className="bg-secondary rounded-lg p-3 border border-border">
+              <p className="text-[11px] text-muted-foreground uppercase font-semibold">
                 CPU Load
               </p>
-              <p className="text-lg font-bold text-white">21%</p>
-              <p className="text-[11px] text-text-secondary">
+              <p className="text-lg font-bold text-foreground">21%</p>
+              <p className="text-[11px] text-muted-foreground">
                 Promedio últimos 5 min.
               </p>
             </div>
-            <div className="bg-[#1c2242] rounded-lg p-3 border border-white/5">
-              <p className="text-[11px] text-text-secondary uppercase font-semibold">
+            <div className="bg-secondary rounded-lg p-3 border border-border">
+              <p className="text-[11px] text-muted-foreground uppercase font-semibold">
                 Memoria
               </p>
-              <p className="text-lg font-bold text-white">3.1 GB</p>
-              <p className="text-[11px] text-text-secondary">
+              <p className="text-lg font-bold text-foreground">3.1 GB</p>
+              <p className="text-[11px] text-muted-foreground">
                 De 8 GB asignados.
               </p>
             </div>
-            <div className="bg-[#1c2242] rounded-lg p-3 border border-white/5">
-              <p className="text-[11px] text-text-secondary uppercase font-semibold">
+            <div className="bg-secondary rounded-lg p-3 border border-border">
+              <p className="text-[11px] text-muted-foreground uppercase font-semibold">
                 DB Status
               </p>
               <p className="text-sm font-semibold text-emerald-400 flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 Online
               </p>
-              <p className="text-[11px] text-text-secondary">
+              <p className="text-[11px] text-muted-foreground">
                 SQLite / fijini.db
               </p>
             </div>
-            <div className="bg-[#1c2242] rounded-lg p-3 border border-white/5">
-              <p className="text-[11px] text-text-secondary uppercase font-semibold">
+            <div className="bg-secondary rounded-lg p-3 border border-border">
+              <p className="text-[11px] text-muted-foreground uppercase font-semibold">
                 Scheduler
               </p>
               <p className="text-sm font-semibold text-amber-300 flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
                 Parcial
               </p>
-              <p className="text-[11px] text-text-secondary">
+              <p className="text-[11px] text-muted-foreground">
                 Revisar tareas pendientes.
               </p>
             </div>
@@ -419,31 +442,31 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
         </div>
 
         {/* Storage & Logs */}
-        <div className="bg-card-dark rounded-xl p-6 border border-white/5 shadow-xl flex flex-col justify-between">
+        <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col justify-between">
           <div>
-            <h3 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
+            <h3 className="text-lg font-bold text-foreground mb-2 flex items-center gap-2">
               <span className="material-symbols-outlined text-primary">
                 database
               </span>
               Storage &amp; Logs
             </h3>
-            <p className="text-xs text-text-secondary">
+            <p className="text-xs text-muted-foreground">
               Uso de disco de la base local y políticas de limpieza de logs.
             </p>
 
             <div className="mt-4 space-y-3">
               <div className="flex items-center justify-between text-sm">
-                <span className="text-text-secondary">Base de datos</span>
-                <span className="font-medium text-white">412 MB</span>
+                <span className="text-muted-foreground">Base de datos</span>
+                <span className="font-medium text-foreground">412 MB</span>
               </div>
-              <div className="w-full h-1.5 rounded-full bg-[#1c2242] overflow-hidden">
+              <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
                 <div className="h-full w-2/5 bg-primary" />
               </div>
               <div className="flex items-center justify-between text-sm">
-                <span className="text-text-secondary">Logs</span>
-                <span className="font-medium text-white">75 MB</span>
+                <span className="text-muted-foreground">Logs</span>
+                <span className="font-medium text-foreground">75 MB</span>
               </div>
-              <div className="w-full h-1.5 rounded-full bg-[#1c2242] overflow-hidden">
+              <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
                 <div className="h-full w-1/5 bg-primary/70" />
               </div>
             </div>
@@ -451,7 +474,7 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
 
           <button
             type="button"
-            className="mt-5 inline-flex items-center justify-center gap-2 text-xs font-semibold text-text-secondary hover:text-white px-3 py-2 rounded-full border border-white/10 hover:border-primary/60 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
+            className="mt-5 inline-flex items-center justify-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground px-3 py-2 rounded-full border border-border hover:border-primary/60 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
             onClick={onNotImplemented}
             title="Próximamente"
           >
@@ -473,71 +496,71 @@ const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
 }) => {
   return (
     <section className="pt-8 pb-10">
-      <h2 className="text-xl font-bold text-white mb-6 border-l-4 border-primary pl-3 flex items-center justify-between">
+      <h2 className="text-xl font-bold text-foreground mb-6 border-l-4 border-primary pl-3 flex items-center justify-between">
         <span>Machine Learning Admin</span>
-        <span className="text-xs font-normal text-text-secondary bg-[#1c2242] px-3 py-1 rounded-full">
+        <span className="text-xs font-normal text-muted-foreground bg-secondary px-3 py-1 rounded-full">
           v2.0 Model Engine
         </span>
       </h2>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Model Overview */}
-        <div className="lg:col-span-2 bg-gradient-to-br from-card-dark to-[#101632] rounded-xl p-6 border border-white/5 shadow-xl relative overflow-hidden">
+        <div className="lg:col-span-2 bg-gradient-to-br from-card to-muted rounded-xl p-6 border border-border shadow-xl relative overflow-hidden">
           <div className="absolute right-0 top-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
           <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
             <div>
-              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+              <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
                 <span className="material-symbols-outlined text-primary">
                   smart_toy
                 </span>
                 Modelo activo
               </h3>
-              <p className="text-xs text-text-secondary mt-1">
+              <p className="text-xs text-muted-foreground mt-1">
                 Motor actual usado para generar recomendaciones en Fijini.ai.
               </p>
               <div className="mt-3 space-y-1 text-xs">
-                <p className="text-text-secondary">
+                <p className="text-muted-foreground">
                   Nombre modelo:{" "}
-                  <span className="text-white font-semibold">
+                  <span className="text-foreground font-semibold">
                     fijini_xgboost_v2.joblib
                   </span>
                 </p>
-                <p className="text-text-secondary">
+                <p className="text-muted-foreground">
                   Entrenado con:{" "}
-                  <span className="text-white">historical_data.csv</span>
+                  <span className="text-foreground">historical_data.csv</span>
                 </p>
-                <p className="text-text-secondary">
+                <p className="text-muted-foreground">
                   Último entrenamiento:{" "}
-                  <span className="text-white">2025-11-30 18:42</span>
+                  <span className="text-foreground">2025-11-30 18:42</span>
                 </p>
               </div>
             </div>
 
             <div className="flex gap-6">
               <div className="text-right">
-                <p className="text-xs text-text-secondary uppercase">
+                <p className="text-xs text-muted-foreground uppercase">
                   Accuracy
                 </p>
-                <p className="text-xl font-bold text-white">78.6%</p>
-                <p className="text-[11px] text-text-secondary">
+                <p className="text-xl font-bold text-foreground">78.6%</p>
+                <p className="text-[11px] text-muted-foreground">
                   Validación cruzada (cv=5)
                 </p>
               </div>
-              <div className="w-px bg-white/10 h-12" />
+              <div className="w-px bg-border h-12" />
               <div className="text-right">
-                <p className="text-xs text-text-secondary uppercase">
+                <p className="text-xs text-muted-foreground uppercase">
                   Hit Rate
                 </p>
                 <p className="text-xl font-bold text-primary">64.2%</p>
-                <p className="text-[11px] text-text-secondary">
+                <p className="text-[11px] text-muted-foreground">
                   Sobre apuestas PRO
                 </p>
               </div>
-              <div className="w-px bg-white/10 h-12" />
+              <div className="w-px bg-border h-12" />
               <div className="text-right">
-                <p className="text-xs text-text-secondary uppercase">ROI</p>
-                <p className="text-xl font-bold text-white">+12.4%</p>
-                <p className="text-[11px] text-text-secondary">
+                <p className="text-xs text-muted-foreground uppercase">ROI</p>
+                <p className="text-xl font-bold text-foreground">+12.4%</p>
+                <p className="text-[11px] text-muted-foreground">
                   Simulación bankroll fija
                 </p>
               </div>
@@ -546,24 +569,24 @@ const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
         </div>
 
         {/* Datasets / acciones */}
-        <div className="bg-card-dark rounded-xl p-6 border border-white/5 shadow-xl flex flex-col justify-between">
+        <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col justify-between">
           <div>
-            <h3 className="text-lg font-bold text-white mb-3 flex items-center gap-2">
-              <span className="material-symbols-outlined text_primary">
+            <h3 className="text-lg font-bold text-foreground mb-3 flex items-center gap-2">
+              <span className="material-symbols-outlined text-primary">
                 storage
               </span>
               Datasets
             </h3>
-            <div className="bg-[#1c2242] rounded-lg p-4 border border-white/5 space-y-2 text-sm">
+            <div className="bg-secondary rounded-lg p-4 border border-border space-y-2 text-sm">
               <div className="flex items-center justify-between">
-                <span className="text-text-secondary">Archivo</span>
-                <span className="text-white font_medium">
+                <span className="text-muted-foreground">Archivo</span>
+                <span className="text-foreground font-medium">
                   historical_data.csv
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-text-secondary">Registros</span>
-                <span className="text-white font_medium">~ 5.2k</span>
+                <span className="text-muted-foreground">Registros</span>
+                <span className="text-foreground font-medium">~ 5.2k</span>
               </div>
             </div>
           </div>
@@ -571,7 +594,7 @@ const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
             <button
               type="button"
               onClick={onNotImplemented}
-              className="w-full inline-flex items-center justify-center gap-2 text-sm bg-primary hover:bg-primary-hover text-[#070a13] font-semibold rounded-full py-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
+              className="w-full inline-flex items-center justify-center gap-2 text-sm bg-primary hover:bg-primary/85 text-primary-foreground font-semibold rounded-full py-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
               title="Próximamente"
             >
               <span className="material-symbols-outlined text-base">
@@ -582,10 +605,10 @@ const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
             <button
               type="button"
               onClick={onNotImplemented}
-              className="w-full inline-flex items-center justify-center gap-2 text-xs text-text-secondary hover:text-white hover:bg-white/5 rounded-full py-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
+              className="w-full inline-flex items-center justify-center gap-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-full py-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
               title="Próximamente"
             >
-              <span className="material-symbols-outlined text_base">
+              <span className="material-symbols-outlined text-base">
                 file_download
               </span>
               Exportar métricas
@@ -623,25 +646,25 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-full bg-background-dark text-white">
+    <div className="min-h-full bg-background text-foreground">
       {/* Header local de Settings */}
-      <header className="h-16 border-b border-[#262e54] bg-[#070a13] flex items-center justify-between px-8 flex-shrink-0">
-        <div className="flex items-center gap-2 text-text-secondary">
+      <header className="h-16 border-b border-border bg-background flex items-center justify-between px-8 flex-shrink-0">
+        <div className="flex items-center gap-2 text-muted-foreground">
           <span className="material-symbols-outlined text-xl">home</span>
           <span className="text-xs mx-1">/</span>
-          <span className="text_sm font_medium text-white">
+          <span className="text-sm font-medium text-foreground">
             Settings &amp; Admin
           </span>
         </div>
         <div className="flex items-center gap-4">
           <span className="inline-flex" title="Próximamente">
             <button
-              className="relative p-2 text-text-secondary hover:text-white hover:bg-[#262e54] rounded-full transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              className="relative p-2 text-muted-foreground hover:text-foreground hover:bg-accent rounded-full transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
               disabled
               aria-label="Notificaciones (Próximamente)"
             >
               <span className="material-symbols-outlined">notifications</span>
-              <span className="absolute top-2 right-2 h-2 w-2 bg-red-500 rounded-full border border-[#070a13]" />
+              <span className="absolute top-2 right-2 h-2 w-2 bg-destructive rounded-full border border-background" />
             </button>
           </span>
         </div>
@@ -651,11 +674,11 @@ export const SettingsPage: React.FC = () => {
       <div className="flex-1 overflow-y-auto p-8">
         <div className="max-w-6xl mx-auto space-y-8 pb-12">
           {notImplementedMessage && (
-            <div className="flex items-start justify-between gap-3 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-sm text-amber-200" role="alert">
+            <div className="flex items-start justify-between gap-3 bg-accent-amber/10 border border-accent-amber/30 rounded-xl p-3 text-sm text-accent-amber" role="alert">
               <span>{notImplementedMessage}</span>
               <button
                 type="button"
-                className="text-xs font-semibold text-amber-200 hover:text-white transition-colors"
+                className="text-xs font-semibold text-accent-amber hover:text-foreground transition-colors"
                 onClick={() => setNotImplementedMessage(null)}
                 aria-label="Cerrar mensaje"
               >
@@ -667,17 +690,17 @@ export const SettingsPage: React.FC = () => {
           <section className="space-y-6">
             <div className="flex justify-between items-end">
               <div>
-                <h2 className="text-3xl font-bold text-white tracking-tight">
+                <h2 className="text-3xl font-bold text-foreground tracking-tight">
                   Settings &amp; Admin
                 </h2>
-                <p className="text-sm text-text-secondary mt-1">
+                <p className="text-sm text-muted-foreground mt-1">
                   Ajusta el comportamiento de Fijini.ai y administra el motor
                   de Machine Learning.
                 </p>
               </div>
-              <div className="text-right text-xs text-text-secondary">
+              <div className="text-right text-xs text-muted-foreground">
                 <p>Entorno</p>
-                <p className="font-semibold text-white">Production</p>
+                <p className="font-semibold text-foreground">Production</p>
               </div>
             </div>
 
