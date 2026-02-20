@@ -18,6 +18,9 @@ type PickFormState = {
   market_id: string;
   min_edge: number;
   min_ev: number;
+  min_odds: number;
+  max_odds: number;
+  max_bets_per_fixture: number;
   only_complete_baseline: boolean;
   include_incomplete: boolean;
   limit: number;
@@ -26,8 +29,11 @@ type PickFormState = {
 const DEFAULT_PICK_FORM: PickFormState = {
   snapshot_date: "",
   market_id: "",
-  min_edge: 0,
-  min_ev: 0,
+  min_edge: 0.03,
+  min_ev: 0.02,
+  min_odds: 1.10,
+  max_odds: 8.0,
+  max_bets_per_fixture: 1,
   only_complete_baseline: true,
   include_incomplete: false,
   limit: 10,
@@ -72,6 +78,7 @@ export const PapertradePage: React.FC = () => {
   const [settleRunning, setSettleRunning] = useState<boolean>(false);
   const [pickResult, setPickResult] = useState<PapertradePickResponse | null>(null);
   const [settleCount, setSettleCount] = useState<number | null>(null);
+  const [clvUpdated, setClvUpdated] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,6 +113,9 @@ export const PapertradePage: React.FC = () => {
         market_id: pickForm.market_id ? Number(pickForm.market_id) : null,
         min_edge: Number.isFinite(pickForm.min_edge) ? pickForm.min_edge : 0,
         min_ev: Number.isFinite(pickForm.min_ev) ? pickForm.min_ev : 0,
+        min_odds: Number.isFinite(pickForm.min_odds) ? pickForm.min_odds : undefined,
+        max_odds: Number.isFinite(pickForm.max_odds) ? pickForm.max_odds : undefined,
+        max_bets_per_fixture: Number.isFinite(pickForm.max_bets_per_fixture) ? pickForm.max_bets_per_fixture : undefined,
         only_complete_baseline: pickForm.only_complete_baseline,
         include_incomplete: pickForm.include_incomplete,
         limit: Math.max(1, Math.min(1000, Math.trunc(pickForm.limit))),
@@ -128,6 +138,7 @@ export const PapertradePage: React.FC = () => {
     try {
       const res = await papertradeSettle();
       setSettleCount(res.settled_count);
+      setClvUpdated(res.clv_updated);
       await load();
     } catch (err) {
       console.error("Error running papertrade settle", err);
@@ -173,13 +184,13 @@ export const PapertradePage: React.FC = () => {
         <div className="bg-ring/10 border border-ring/30 rounded-xl p-3 text-sm text-foreground">
           Picked {pickResult.picked_rows_inserted} rows from snapshot {pickResult.snapshot_date_used} (candidates_seen=
           {pickResult.candidates_seen}, skipped_incomplete={pickResult.skipped_incomplete}, skipped_existing=
-          {pickResult.skipped_existing}).
+          {pickResult.skipped_existing}, skipped_correlated={pickResult.skipped_correlated}).
         </div>
       )}
 
       {settleCount != null && (
         <div className="bg-primary/10 border border-primary/30 rounded-xl p-3 text-sm text-primary">
-          Settled rows: {settleCount}
+          Settled rows: {settleCount}{clvUpdated != null ? `, CLV updated: ${clvUpdated}` : ""}
         </div>
       )}
 
@@ -209,6 +220,7 @@ export const PapertradePage: React.FC = () => {
               }}
             >
               <option value="">All</option>
+              <option value="1">1 - Match Winner</option>
               <option value="5">5 - Goals Over/Under</option>
               <option value="8">8 - Both Teams Score</option>
             </select>
@@ -251,6 +263,46 @@ export const PapertradePage: React.FC = () => {
               value={pickForm.limit}
               onChange={(e) => {
                 setPickForm((prev) => ({ ...prev, limit: Number(e.target.value) }));
+              }}
+            />
+          </label>
+
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Min odds</span>
+            <input
+              type="number"
+              step="0.1"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
+              value={pickForm.min_odds}
+              onChange={(e) => {
+                setPickForm((prev) => ({ ...prev, min_odds: Number(e.target.value) }));
+              }}
+            />
+          </label>
+
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Max odds</span>
+            <input
+              type="number"
+              step="0.1"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
+              value={pickForm.max_odds}
+              onChange={(e) => {
+                setPickForm((prev) => ({ ...prev, max_odds: Number(e.target.value) }));
+              }}
+            />
+          </label>
+
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="text-muted-foreground">Max bets/fixture</span>
+            <input
+              type="number"
+              min={1}
+              step={1}
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
+              value={pickForm.max_bets_per_fixture}
+              onChange={(e) => {
+                setPickForm((prev) => ({ ...prev, max_bets_per_fixture: Number(e.target.value) }));
               }}
             />
           </label>
@@ -385,7 +437,7 @@ export const PapertradePage: React.FC = () => {
 
       <section className="bg-muted border border-border rounded-2xl p-4 overflow-x-auto">
         <h2 className="text-foreground font-semibold mb-3">Recent Bets</h2>
-        <table className="w-full min-w-[1100px] text-sm">
+        <table className="w-full min-w-[1300px] text-sm">
           <thead>
             <tr className="text-left text-muted-foreground border-b border-border">
               <th className="py-2 pr-3">Picked</th>
@@ -395,15 +447,17 @@ export const PapertradePage: React.FC = () => {
               <th className="py-2 pr-3 text-right">Odd</th>
               <th className="py-2 pr-3 text-right">Edge</th>
               <th className="py-2 pr-3 text-right">EV</th>
+              <th className="py-2 pr-3 text-right">Stake</th>
               <th className="py-2 pr-3">Result</th>
               <th className="py-2 pr-3 text-right">ROI</th>
+              <th className="py-2 pr-3 text-right">CLV</th>
               <th className="py-2 pr-3">Note</th>
             </tr>
           </thead>
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={10} className="py-6 text-center text-muted-foreground">
+                <td colSpan={12} className="py-6 text-center text-muted-foreground">
                   Loading bets...
                 </td>
               </tr>
@@ -418,14 +472,16 @@ export const PapertradePage: React.FC = () => {
                   <td className="py-2 pr-3 text-right text-foreground">{formatNum(bet.odd_exec, 2)}</td>
                   <td className="py-2 pr-3 text-right text-foreground">{formatPct(bet.edge)}</td>
                   <td className="py-2 pr-3 text-right text-foreground">{formatPct(bet.ev_market)}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{formatNum(bet.stake, 2)}</td>
                   <td className={`py-2 pr-3 font-medium ${resultClass(bet.result)}`}>{resultLabel(bet.result)}</td>
                   <td className="py-2 pr-3 text-right text-foreground">{formatNum(bet.roi, 4)}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{formatPct(bet.clv)}</td>
                   <td className="py-2 pr-3 text-xs text-accent-amber">{bet.note ?? "—"}</td>
                 </tr>
               ))}
             {!loading && betItems.length === 0 && (
               <tr>
-                <td colSpan={10} className="py-6 text-center text-muted-foreground">
+                <td colSpan={12} className="py-6 text-center text-muted-foreground">
                   No paper bets yet. Run Pick to create candidates.
                 </td>
               </tr>
