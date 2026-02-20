@@ -8,6 +8,9 @@ export interface PapertradePickParams {
   only_complete_baseline?: boolean;
   include_incomplete?: boolean;
   limit?: number;
+  min_odds?: number;
+  max_odds?: number;
+  max_bets_per_fixture?: number;
 }
 
 export interface PapertradePickResponse {
@@ -16,10 +19,12 @@ export interface PapertradePickResponse {
   skipped_incomplete: number;
   picked_rows_inserted: number;
   skipped_existing: number;
+  skipped_correlated: number;
 }
 
 export interface PapertradeSettleResponse {
   settled_count: number;
+  clv_updated: number;
 }
 
 export interface PapertradeSummaryByMarket {
@@ -70,6 +75,10 @@ export interface PapertradeBetRow {
   result: number | null;
   roi: number | null;
   note: string | null;
+  stake: number | null;
+  closing_odds: number | null;
+  clv: number | null;
+  closing_captured_at_utc: string | null;
 }
 
 export interface PapertradeListParams {
