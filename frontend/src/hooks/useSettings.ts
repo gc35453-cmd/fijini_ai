@@ -8,7 +8,6 @@ export type HomePage = "dashboard" | "partidos" | "apuestas";
 export type Timezone = "America/Argentina/San_Juan" | "UTC" | "America/New_York";
 
 export interface SettingsState {
-  darkMode: boolean;
   compactMode: boolean;
   oddsFormat: OddsFormat;
   homePage: HomePage;
@@ -18,7 +17,6 @@ export interface SettingsState {
 }
 
 export const DEFAULT_SETTINGS: SettingsState = {
-  darkMode: true,
   compactMode: false,
   oddsFormat: "decimal",
   homePage: "dashboard",

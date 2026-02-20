@@ -94,31 +94,17 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
           </div>
 
           <div className="space-y-4 pt-2">
-            {/* Toggle: Modo oscuro */}
+            {/* Theme selector — will be replaced in Commit 3 with full Light/Dark/System */}
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-white">Modo oscuro</p>
+                <p className="text-sm font-medium text-white">Tema</p>
                 <p className="text-xs text-text-secondary">
-                  Mantener siempre el tema oscuro activado.
+                  Se configurará con selector Light / Dark / System.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => onUpdate({ darkMode: !settings.darkMode })}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full border ${
-                  settings.darkMode
-                    ? "bg-primary/30 border-primary/60"
-                    : "bg-[#1c2242] border-white/10"
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 rounded-full transition-transform ${
-                    settings.darkMode
-                      ? "bg-primary translate-x-5 shadow-[0_0_8px_rgba(40,182,132,0.8)]"
-                      : "bg-white translate-x-1"
-                  }`}
-                />
-              </button>
+              <span className="text-xs text-text-secondary bg-[#1c2242] px-3 py-1 rounded-full">
+                Próximamente
+              </span>
             </div>
 
             {/* Toggle: Modo compacto */}

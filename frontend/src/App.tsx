@@ -1,10 +1,13 @@
 import React from "react";
 import { RouterProvider } from "react-router-dom";
 import { router } from "./router/router";
+import { ThemeProvider } from "./providers/ThemeProvider";
 
 function App() {
   return (
-    <RouterProvider router={router} />
+    <ThemeProvider defaultTheme="dark">
+      <RouterProvider router={router} />
+    </ThemeProvider>
   );
 }
 
