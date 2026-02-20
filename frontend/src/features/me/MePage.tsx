@@ -25,17 +25,17 @@ export const MePage: React.FC = () => {
   }, [user, isLoading, attempted, loadMe]);
 
   return (
-    <div className="min-h-screen bg-slate-100 p-6">
-      <div className="mx-auto max-w-2xl rounded-xl bg-white p-6 shadow">
+    <div className="min-h-screen bg-background p-6">
+      <div className="mx-auto max-w-2xl rounded-xl bg-card p-6 shadow border border-border">
         <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-slate-900">Mi perfil</h1>
+          <h1 className="text-xl font-semibold text-foreground">Mi perfil</h1>
           <Button onClick={logout} variant="secondary">
             Cerrar sesión
           </Button>
         </div>
         {loadError && (
           <div
-            className="mb-4 flex items-start justify-between gap-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800"
+            className="mb-4 flex items-start justify-between gap-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive"
             role="alert"
           >
             <div className="text-sm">{loadError}</div>
@@ -51,13 +51,13 @@ export const MePage: React.FC = () => {
           </div>
         )}
         {isLoading ? (
-          <p className="text-sm text-slate-500">Cargando usuario...</p>
+          <p className="text-sm text-muted-foreground">Cargando usuario...</p>
         ) : user ? (
-          <pre className="rounded-md bg-slate-900 p-4 text-sm text-slate-100">
+          <pre className="rounded-md bg-secondary p-4 text-sm text-foreground">
             {JSON.stringify(user, null, 2)}
           </pre>
         ) : loadError ? null : (
-          <p className="text-sm text-slate-600">No hay usuario cargado.</p>
+          <p className="text-sm text-muted-foreground">No hay usuario cargado.</p>
         )}
       </div>
     </div>

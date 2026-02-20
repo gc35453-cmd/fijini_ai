@@ -49,8 +49,8 @@ export const StatCard: React.FC<StatCardProps> = ({ stat }) => {
   const isValue = stat.label === "Value Bets";
   const isDreamer = stat.label === "Dreamer Bets";
 
-  let borderColor = "border-[#262e54]";
-  let hoverBorder = "hover:border-[#36406f]";
+  let borderColor = "border-border";
+  let hoverBorder = "hover:border-muted-foreground/50";
 
   if (isPro) {
     borderColor = "border-primary/30";
@@ -63,7 +63,7 @@ export const StatCard: React.FC<StatCardProps> = ({ stat }) => {
 
   return (
     <div
-      className={`bg-panel-dark border ${borderColor} p-5 rounded-2xl flex flex-col gap-2 relative overflow-hidden group ${hoverBorder} transition-colors`}
+      className={`bg-muted border ${borderColor} p-5 rounded-2xl flex flex-col gap-2 relative overflow-hidden group ${hoverBorder} transition-colors`}
     >
       {isPro && (
         <div className="absolute inset-0 bg-gradient-to-r from-primary/5 to-transparent" />
@@ -85,7 +85,7 @@ export const StatCard: React.FC<StatCardProps> = ({ stat }) => {
       </div>
 
       <div className="flex items-end gap-3 z-10">
-        <span className="text-3xl font-bold text-white">{stat.value}</span>
+        <span className="text-3xl font-bold text-foreground">{stat.value}</span>
         {stat.trend && (
           <span className="text-xs font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded flex items-center">
             <TrendingUp size={14} className="mr-0.5" /> {stat.trend}
@@ -97,8 +97,8 @@ export const StatCard: React.FC<StatCardProps> = ({ stat }) => {
               stat.trendLabel.includes("+")
                 ? "text-primary"
                 : stat.trendLabel.includes("-")
-                  ? "text-red-400"
-                  : "text-text-muted"
+                  ? "text-destructive"
+                  : "text-muted-foreground"
             }`}
           >
             {stat.trendLabel}

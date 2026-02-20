@@ -217,27 +217,27 @@ export const AnalisisHistorialPage: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-bold text-text-main">Historial de análisis</h1>
-        <p className="text-sm text-text-muted">
+        <h1 className="text-2xl font-bold text-foreground">Historial de análisis</h1>
+        <p className="text-sm text-muted-foreground">
           Explorá tus análisis, filtrá por equipo/fechas y abrí el detalle para revisar probabilidades y stake.
         </p>
       </div>
 
       {error ? (
-        <div className="rounded-2xl border border-accent-red/30 bg-accent-red/10 p-4 text-sm text-text-main">
+        <div className="rounded-2xl border border-accent-red/30 bg-accent-red/10 p-4 text-sm text-foreground">
           {error}
         </div>
       ) : null}
 
       {deleteError ? (
         <div
-          className="flex items-start justify-between gap-3 rounded-2xl border border-accent-red/30 bg-accent-red/10 p-4 text-sm text-text-main"
+          className="flex items-start justify-between gap-3 rounded-2xl border border-accent-red/30 bg-accent-red/10 p-4 text-sm text-foreground"
           role="alert"
         >
           <span>{deleteError}</span>
           <button
             type="button"
-            className="text-xs font-semibold text-text-main hover:text-white transition-colors"
+            className="text-xs font-semibold text-foreground hover:text-foreground transition-colors"
             onClick={() => setDeleteError(null)}
             aria-label="Cerrar error de eliminación"
           >

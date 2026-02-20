@@ -56,7 +56,7 @@ export const AnalisisDetallePage: React.FC = () => {
   if (!id) {
     return (
       <div className="space-y-4">
-        <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200">
+        <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
           Falta el ID del análisis
         </div>
         <Button onClick={() => navigate("/analisis")}>Volver al historial</Button>
@@ -69,7 +69,7 @@ export const AnalisisDetallePage: React.FC = () => {
   if (error && !detail) {
     return (
       <div className="space-y-4">
-        <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200">
+        <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
           {error}
         </div>
         <Button onClick={() => void loadDetail()} isLoading={loading}>
@@ -82,10 +82,10 @@ export const AnalisisDetallePage: React.FC = () => {
   return (
     <div className="space-y-6">
       {loading && detail && (
-        <div className="text-sm text-gray-500">Cargando...</div>
+        <div className="text-sm text-muted-foreground">Cargando...</div>
       )}
       {error && detail && (
-        <div className="flex items-start justify-between gap-3 bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200" role="alert">
+        <div className="flex items-start justify-between gap-3 bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive" role="alert">
           <span>{error}</span>
           <Button variant="outline" onClick={() => void loadDetail()} isLoading={loading}>
             Reintentar
@@ -100,7 +100,7 @@ export const AnalisisDetallePage: React.FC = () => {
         <Card title={`${detail.equipo_local} vs ${detail.equipo_visitante}`}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
             <div>
-              <h4 className="font-bold text-gray-700 mb-2">Probabilidades</h4>
+              <h4 className="font-bold text-muted-foreground mb-2">Probabilidades</h4>
               <ul className="space-y-1 text-sm">
                 <li className="flex justify-between">
                   <span>Local:</span>
@@ -124,7 +124,7 @@ export const AnalisisDetallePage: React.FC = () => {
             </div>
 
             <div>
-              <h4 className="font-bold text-gray-700 mb-2">Datos Kelly</h4>
+              <h4 className="font-bold text-muted-foreground mb-2">Datos Kelly</h4>
               <p>
                 Recomendación:{" "}
                 <span className="font-semibold">
@@ -141,7 +141,7 @@ export const AnalisisDetallePage: React.FC = () => {
           </div>
         </Card>
       ) : (
-        <div className="text-sm text-gray-500">No se encontró el análisis.</div>
+        <div className="text-sm text-muted-foreground">No se encontró el análisis.</div>
       )}
     </div>
   );

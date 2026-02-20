@@ -21,7 +21,7 @@ function typeBadgeClass(type: OpportunityVM["type"]) {
     case "DREAMER":
       return "bg-accent-magenta/20 text-accent-magenta border-accent-magenta/20";
     default:
-      return "bg-[#151a2d] text-text-muted border-[#262e54]";
+      return "bg-muted text-muted-foreground border-border";
   }
 }
 
@@ -47,7 +47,7 @@ function typeTextClass(type: OpportunityVM["type"]) {
     case "DREAMER":
       return "text-accent-magenta";
     default:
-      return "text-text-muted";
+      return "text-muted-foreground";
   }
 }
 
@@ -57,13 +57,13 @@ function TeamAvatar({ name, initials, logo }: { name: string; initials: string; 
       <img
         src={logo}
         alt={name}
-        className="w-10 h-10 rounded-full bg-white/10 p-1"
+        className="w-10 h-10 rounded-full bg-accent p-1"
         loading="lazy"
       />
     );
   }
   return (
-    <div className="w-10 h-10 rounded-full bg-[#0f1430] border border-[#262e54] flex items-center justify-center text-white font-bold text-sm">
+    <div className="w-10 h-10 rounded-full bg-background border border-border flex items-center justify-center text-foreground font-bold text-sm">
       {initials}
     </div>
   );
@@ -126,8 +126,8 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
     <div
       className={`p-4 rounded-2xl border transition-all duration-200 cursor-pointer group relative overflow-hidden ${
         isSelected
-          ? "bg-panel-highlight border-primary shadow-lg shadow-primary/10"
-          : "bg-panel-dark border-[#1e2538] hover:border-[#36406f]"
+          ? "bg-secondary border-primary shadow-lg shadow-primary/10"
+          : "bg-muted border-border hover:border-muted-foreground/50"
       }`}
       onClick={onSelect}
     >
@@ -144,10 +144,10 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-mono text-text-muted">
+                <span className="text-xs font-mono text-muted-foreground">
                   {opportunity.time}
                 </span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#151a2d] text-text-muted border border-[#262e54]">
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-muted text-muted-foreground border border-border">
                   {opportunity.league}
                 </span>
                 <span
@@ -163,22 +163,22 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
               <div className="flex items-center gap-2 mt-1">
                 <span
                   className={`text-sm font-bold ${
-                    isSelected ? "text-white" : "text-text-main"
+                    isSelected ? "text-foreground" : "text-foreground"
                   }`}
                 >
                   {opportunity.homeTeam.name}
                 </span>
-                <span className="text-text-muted text-xs">vs</span>
+                <span className="text-muted-foreground text-xs">vs</span>
                 <span
                   className={`text-sm font-bold ${
-                    isSelected ? "text-white" : "text-text-main"
+                    isSelected ? "text-foreground" : "text-foreground"
                   }`}
                 >
                   {opportunity.awayTeam.name}
                 </span>
               </div>
               <div className="flex items-center gap-2 mt-1">
-                <span className="text-sm font-medium text-text-muted">
+                <span className="text-sm font-medium text-muted-foreground">
                   {opportunity.raw.mercado}
                 </span>
                 <ArrowUpRight size={14} className={typeText} />
@@ -192,19 +192,19 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
               <span className={`text-xs font-bold ${typeText}`}>AI</span>
             </div>
             <div className="mt-1 flex flex-col items-end">
-              <span className="text-[10px] uppercase text-text-muted font-bold tracking-wider">
+              <span className="text-[10px] uppercase text-muted-foreground font-bold tracking-wider">
                 Pick
               </span>
               <span
                 className={`text-sm font-bold ${
-                  isSelected ? "text-white" : "text-text-main"
+                  isSelected ? "text-foreground" : "text-foreground"
                 }`}
               >
                 {opportunity.pick}
               </span>
-              <span className="text-xs text-text-muted">
+              <span className="text-xs text-muted-foreground">
                 Odds:{" "}
-                <span className="text-white font-mono">
+                <span className="text-foreground font-mono">
                   {formatOdds(opportunity.odds, settings.oddsFormat)}
                 </span>
               </span>
@@ -215,19 +215,19 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
         <div className="mt-3 flex justify-between items-end">
           <div className="flex items-center gap-4">
             <div className="text-center">
-              <span className="text-[10px] text-text-muted">AI Prob</span>
-              <div className="w-14 h-1 bg-[#070a13] rounded-full mt-1 overflow-hidden">
+              <span className="text-[10px] text-muted-foreground">AI Prob</span>
+              <div className="w-14 h-1 bg-background rounded-full mt-1 overflow-hidden">
                 <div
                   className="h-full bg-primary rounded-full"
                   style={{ width: `${opportunity.aiProb}%` }}
                 />
               </div>
-              <span className="text-xs font-bold text-white font-mono">
+              <span className="text-xs font-bold text-foreground font-mono">
                 {opportunity.aiProb}%
               </span>
             </div>
             <div className="text-center">
-              <span className="text-[10px] uppercase text-text-muted font-bold">EV</span>
+              <span className="text-[10px] uppercase text-muted-foreground font-bold">EV</span>
               <span className={`block text-base font-bold font-mono ${typeText}`}>
                 +{opportunity.ev}%
               </span>
@@ -237,8 +237,8 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
           <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
             <button
               type="button"
-              className={`p-2 rounded-lg bg-[#070a13] transition-colors ${
-                isFavorite ? "text-primary" : "text-text-muted hover:text-white"
+              className={`p-2 rounded-lg bg-background transition-colors ${
+                isFavorite ? "text-primary" : "text-muted-foreground hover:text-foreground"
               }`}
               title="Star"
               onClick={(e) => {
@@ -250,7 +250,7 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
             </button>
             <button
               type="button"
-              className="p-2 rounded-lg bg-[#151a2d] text-text-muted hover:text-white hover:bg-[#36406f] transition-colors"
+              className="p-2 rounded-lg bg-muted text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
               title="Copy Details"
               onClick={(e) => {
                 e.stopPropagation();
@@ -260,7 +260,7 @@ export const OpportunityItem: React.FC<OpportunityItemProps> = ({
               <Copy size={18} />
             </button>
             {copyFeedback ? (
-              <span className="text-[10px] text-text-muted" role="status" aria-live="polite">
+              <span className="text-[10px] text-muted-foreground" role="status" aria-live="polite">
                 {copyFeedback}
               </span>
             ) : null}

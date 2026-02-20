@@ -205,12 +205,12 @@ export const DebugPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-100 p-6">
+    <div className="min-h-screen bg-background p-6">
       <div className="mx-auto max-w-4xl space-y-4">
         <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-semibold text-slate-900">Debug API</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Debug API</h1>
           <button
-            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white"
+            className="rounded-md bg-secondary px-4 py-2 text-sm font-medium text-foreground border border-border"
             onClick={() => void fetchAll()}
           >
             Recargar
@@ -218,21 +218,21 @@ export const DebugPage: React.FC = () => {
         </div>
 
         {Object.values(items).map((item) => (
-          <div key={item.key} className="rounded-lg bg-white p-4 shadow">
+          <div key={item.key} className="rounded-lg bg-card border border-border p-4 shadow">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-semibold text-slate-900">{item.label}</p>
-                <p className="text-xs text-slate-500">{item.request}</p>
+                <p className="text-sm font-semibold text-foreground">{item.label}</p>
+                <p className="text-xs text-muted-foreground">{item.request}</p>
               </div>
               <span
                 className={`rounded-full px-2 py-1 text-xs font-medium ${
                   item.status === "success"
-                    ? "bg-emerald-100 text-emerald-700"
+                    ? "bg-primary/10 text-primary"
                     : item.status === "error"
-                      ? "bg-red-100 text-red-700"
+                      ? "bg-destructive/10 text-destructive"
                       : item.status === "loading"
-                        ? "bg-slate-100 text-slate-600"
-                        : "bg-slate-50 text-slate-400"
+                        ? "bg-muted text-muted-foreground"
+                        : "bg-muted text-muted-foreground/60"
                 }`}
               >
                 {item.status}
@@ -241,11 +241,11 @@ export const DebugPage: React.FC = () => {
 
             {item.key === "mlPredict" && (
               <div className="mt-3 space-y-2">
-                <label className="block text-xs font-medium text-slate-700">
+                <label className="block text-xs font-medium text-muted-foreground">
                   Body (application/json)
                 </label>
                 <textarea
-                  className="w-full rounded-md border border-slate-200 bg-white p-2 font-mono text-xs text-slate-900"
+                  className="w-full rounded-md border border-border bg-card p-2 font-mono text-xs text-foreground"
                   rows={6}
                   value={mlPredictJson}
                   onChange={(e) => setMlPredictJson(e.target.value)}
@@ -253,24 +253,24 @@ export const DebugPage: React.FC = () => {
                 />
                 <div className="flex items-center justify-end">
                   <button
-                    className="rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white disabled:opacity-60"
+                    className="rounded-md bg-secondary px-3 py-2 text-xs font-medium text-foreground border border-border disabled:opacity-60"
                     onClick={() => void runMlPredict()}
                     disabled={item.status === "loading"}
                   >
                     Predict
                   </button>
                 </div>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted-foreground">
                   Si responde 422, es validación del backend (schema Features).
                 </p>
               </div>
             )}
 
             {item.error && (
-              <p className="mt-2 text-sm text-red-600">{item.error}</p>
+              <p className="mt-2 text-sm text-destructive">{item.error}</p>
             )}
             {item.data !== undefined && (
-              <pre className="mt-3 overflow-auto rounded-md bg-slate-900 p-3 text-xs text-slate-100">
+              <pre className="mt-3 overflow-auto rounded-md bg-secondary p-3 text-xs text-foreground">
                 {previewData(item.data)}
               </pre>
             )}

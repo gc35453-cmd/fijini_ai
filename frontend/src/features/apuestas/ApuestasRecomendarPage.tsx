@@ -263,21 +263,21 @@ export const ApuestasRecomendarPage: React.FC = () => {
       {/* Main Column */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Controls */}
-        <div className="p-6 border-b border-[#1e2538] bg-background-dark/60">
+        <div className="p-6 border-b border-border bg-background/60">
           <div className="flex flex-col lg:flex-row lg:items-center gap-4 justify-between">
             <div>
-              <h1 className="text-2xl font-bold text-white tracking-tight">
+              <h1 className="text-2xl font-bold text-foreground tracking-tight">
                 Betting Opportunities
               </h1>
-              <p className="text-xs text-text-muted mt-1">
+              <p className="text-xs text-muted-foreground mt-1">
                 Picks con valor esperado, clasificados por riesgo. Fuente: motor de
                 recomendaciones.
               </p>
             </div>
 
             <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2 bg-panel-dark border border-[#262e54] px-3 py-2 rounded-xl">
-                <span className="text-xs text-text-muted uppercase tracking-wider">
+              <div className="flex items-center gap-2 bg-muted border border-border px-3 py-2 rounded-xl">
+                <span className="text-xs text-muted-foreground uppercase tracking-wider">
                   Bankroll
                 </span>
                 <input
@@ -285,14 +285,14 @@ export const ApuestasRecomendarPage: React.FC = () => {
                   min={0}
                   value={bankroll}
                   onChange={(e) => setBankroll(Number(e.target.value))}
-                  className="w-32 bg-transparent text-white font-mono text-sm outline-none"
+                  className="w-32 bg-transparent text-foreground font-mono text-sm outline-none"
                 />
               </div>
 
               <button
                 type="button"
                 onClick={() => void fetchRecs()}
-                className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-black text-sm font-bold transition-colors"
+                className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground text-sm font-bold transition-colors"
                 disabled={loading}
               >
                 {loading ? "Actualizando..." : "Refresh"}
@@ -302,9 +302,9 @@ export const ApuestasRecomendarPage: React.FC = () => {
 
           {/* Filters row */}
           <div className="mt-5 flex flex-col xl:flex-row xl:items-center gap-3">
-            <div className="flex-1 flex items-center bg-panel-dark border border-[#262e54] rounded-xl px-4 py-2 group focus-within:border-primary">
+            <div className="flex-1 flex items-center bg-muted border border-border rounded-xl px-4 py-2 group focus-within:border-primary">
               <Search
-                className="text-text-muted group-focus-within:text-primary transition-colors"
+                className="text-muted-foreground group-focus-within:text-primary transition-colors"
                 size={18}
               />
               <input
@@ -312,18 +312,18 @@ export const ApuestasRecomendarPage: React.FC = () => {
                 placeholder="Search matches, leagues, markets..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="bg-transparent text-white w-full px-3 outline-none text-sm"
+                className="bg-transparent text-foreground w-full px-3 outline-none text-sm"
               />
             </div>
 
             <div className="flex items-center gap-3 flex-wrap">
-              <div className="flex items-center gap-2 bg-panel-dark border border-[#262e54] px-3 py-2 rounded-xl">
-                <SlidersHorizontal size={16} className="text-text-muted" />
-                <span className="text-xs text-text-muted">Type</span>
+              <div className="flex items-center gap-2 bg-muted border border-border px-3 py-2 rounded-xl">
+                <SlidersHorizontal size={16} className="text-muted-foreground" />
+                <span className="text-xs text-muted-foreground">Type</span>
                 <select
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value as any)}
-                  className="bg-transparent text-white text-sm outline-none"
+                  className="bg-transparent text-foreground text-sm outline-none"
                 >
                   <option value="ALL">All</option>
                   <option value="PRO">PRO</option>
@@ -332,12 +332,12 @@ export const ApuestasRecomendarPage: React.FC = () => {
                 </select>
               </div>
 
-              <div className="flex items-center gap-2 bg-panel-dark border border-[#262e54] px-3 py-2 rounded-xl">
-                <span className="text-xs text-text-muted">Sort</span>
+              <div className="flex items-center gap-2 bg-muted border border-border px-3 py-2 rounded-xl">
+                <span className="text-xs text-muted-foreground">Sort</span>
                 <select
                   value={sortKey}
                   onChange={(e) => setSortKey(e.target.value as SortKey)}
-                  className="bg-transparent text-white text-sm outline-none"
+                  className="bg-transparent text-foreground text-sm outline-none"
                 >
                   <option value="ev_desc">EV (high)</option>
                   <option value="prob_desc">AI Prob (high)</option>
@@ -345,20 +345,20 @@ export const ApuestasRecomendarPage: React.FC = () => {
                 </select>
               </div>
 
-              <div className="flex items-center gap-2 bg-panel-dark border border-[#262e54] px-3 py-2 rounded-xl">
-                <span className="text-xs text-text-muted">Max</span>
+              <div className="flex items-center gap-2 bg-muted border border-border px-3 py-2 rounded-xl">
+                <span className="text-xs text-muted-foreground">Max</span>
                 <input
                   type="number"
                   min={1}
                   max={50}
                   value={cantidad}
                   onChange={(e) => setCantidad(Number(e.target.value))}
-                  className="w-16 bg-transparent text-white font-mono text-sm outline-none"
+                  className="w-16 bg-transparent text-foreground font-mono text-sm outline-none"
                 />
               </div>
 
-              <div className="flex items-center gap-2 bg-panel-dark border border-[#262e54] px-3 py-2 rounded-xl">
-                <span className="text-xs text-text-muted">Min Prob</span>
+              <div className="flex items-center gap-2 bg-muted border border-border px-3 py-2 rounded-xl">
+                <span className="text-xs text-muted-foreground">Min Prob</span>
                 <input
                   type="number"
                   step={0.05}
@@ -366,14 +366,14 @@ export const ApuestasRecomendarPage: React.FC = () => {
                   max={1}
                   value={minProb}
                   onChange={(e) => setMinProb(Number(e.target.value))}
-                  className="w-16 bg-transparent text-white font-mono text-sm outline-none"
+                  className="w-16 bg-transparent text-foreground font-mono text-sm outline-none"
                 />
               </div>
             </div>
           </div>
 
           {error && (
-            <div className="mt-4 bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200">
+            <div className="mt-4 bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
               {error}
             </div>
           )}
@@ -388,13 +388,13 @@ export const ApuestasRecomendarPage: React.FC = () => {
           </div>
 
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
               Opportunity Feed
-              <span className="px-2 py-0.5 rounded-full bg-panel-dark border border-[#262e54] text-text-muted text-xs">
+              <span className="px-2 py-0.5 rounded-full bg-muted border border-border text-muted-foreground text-xs">
                 {filtered.length}
               </span>
             </h2>
-            <div className="text-xs text-text-muted">
+            <div className="text-xs text-muted-foreground">
               {loading ? "Loading" : payload ? "Updated" : "—"}
             </div>
           </div>
@@ -412,7 +412,7 @@ export const ApuestasRecomendarPage: React.FC = () => {
             ))}
 
             {!loading && filtered.length === 0 && (
-              <div className="bg-panel-dark border border-[#262e54] rounded-2xl p-6 text-text-muted">
+              <div className="bg-muted border border-border rounded-2xl p-6 text-muted-foreground">
                 No hay oportunidades con los filtros actuales.
               </div>
             )}
@@ -431,7 +431,7 @@ export const ApuestasRecomendarPage: React.FC = () => {
             onToggleFavorite={toggleFavorite}
           />
         ) : (
-          <div className="h-full border-l border-[#1e2538] flex items-center justify-center text-text-muted">
+          <div className="h-full border-l border-border flex items-center justify-center text-muted-foreground">
             Selecciona una oportunidad
           </div>
         )}

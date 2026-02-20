@@ -50,18 +50,18 @@ export const MlAdminPage = () => {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Administración ML (XGBoost)</h1>
+      <h1 className="text-2xl font-bold text-foreground">Administración ML (XGBoost)</h1>
 
       {error && (
         <div
-          className="flex items-start justify-between gap-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-red-800"
+          className="flex items-start justify-between gap-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive"
           role="alert"
         >
           <div className="text-sm">{error}</div>
           <button
             type="button"
             onClick={() => setError(null)}
-            className="rounded-md px-2 py-1 text-red-800/70 hover:text-red-900 hover:bg-red-100"
+            className="rounded-md px-2 py-1 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
             aria-label="Cerrar"
           >
             X
@@ -71,14 +71,14 @@ export const MlAdminPage = () => {
 
       {success && (
         <div
-          className="flex items-start justify-between gap-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-green-900"
+          className="flex items-start justify-between gap-4 rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 text-primary"
           role="status"
         >
           <div className="text-sm">{success}</div>
           <button
             type="button"
             onClick={() => setSuccess(null)}
-            className="rounded-md px-2 py-1 text-green-900/70 hover:text-green-950 hover:bg-green-100"
+            className="rounded-md px-2 py-1 text-primary/70 hover:text-primary hover:bg-primary/10"
             aria-label="Cerrar"
           >
             X
@@ -88,8 +88,8 @@ export const MlAdminPage = () => {
 
       <Card title="Estado del Modelo">
         <div className="flex items-center gap-4">
-          <div className={`w-4 h-4 rounded-full ${status?.ok ? 'bg-green-500' : 'bg-red-500'}`}></div>
-          <span className="font-medium text-lg">{status?.model === 'loaded' ? 'Modelo Cargado' : 'No cargado'}</span>
+          <div className={`w-4 h-4 rounded-full ${status?.ok ? 'bg-primary' : 'bg-destructive'}`}></div>
+          <span className="font-medium text-lg text-foreground">{status?.model === 'loaded' ? 'Modelo Cargado' : 'No cargado'}</span>
           {status?.path && <Badge>{status.path}</Badge>}
         </div>
       </Card>
@@ -107,7 +107,7 @@ export const MlAdminPage = () => {
       </div>
 
       <Card title="Logs de Entrenamiento">
-        <div className="bg-slate-900 text-green-400 font-mono text-xs p-4 h-64 overflow-y-auto rounded-lg shadow-inner">
+        <div className="bg-secondary text-primary font-mono text-xs p-4 h-64 overflow-y-auto rounded-lg shadow-inner">
             {logs.length === 0 ? "Sin logs..." : logs.map((line, i) => (
                 <div key={i}>{line}</div>
             ))}

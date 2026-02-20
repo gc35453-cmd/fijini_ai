@@ -16,21 +16,21 @@ const StatCard: React.FC<{
   accentClass?: string;
 }> = ({ title, value, subtitle, icon, accentClass }) => {
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-[#262e54] bg-panel-dark p-5 shadow-lg shadow-black/20">
+    <div className="relative overflow-hidden rounded-2xl border border-border bg-muted p-5 shadow-lg shadow-black/20">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-text-muted">{title}</p>
-          <div className={`mt-2 text-3xl font-bold ${accentClass ?? "text-text-main"}`}>{value}</div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</p>
+          <div className={`mt-2 text-3xl font-bold ${accentClass ?? "text-foreground"}`}>{value}</div>
           {subtitle ? (
-            <p className="mt-1 text-xs text-text-muted">{subtitle}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
           ) : null}
         </div>
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#262e54] bg-black/10 text-text-muted">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-black/10 text-muted-foreground">
           {icon}
         </div>
       </div>
       <div className="pointer-events-none absolute -right-6 -bottom-6 opacity-[0.06]">
-        <div className="h-24 w-24 rounded-full bg-white" />
+        <div className="h-24 w-24 rounded-full bg-foreground" />
       </div>
     </div>
   );
@@ -51,7 +51,7 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ stats, filteredTot
         value={loading ? "…" : String(totalAnalisis)}
         subtitle={`Filtrados (página actual): ${filteredTotal}`}
         icon={<BarChart3 size={18} />}
-        accentClass="text-text-main"
+        accentClass="text-foreground"
       />
       <StatCard
         title="Confianza promedio"

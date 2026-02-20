@@ -28,17 +28,17 @@ export const SystemInfoPage = () => {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Información del Sistema</h1>
+      <h1 className="text-2xl font-bold text-foreground">Información del Sistema</h1>
 <Card title="Tablas de Base de Datos">
   {tables && (
-    <p className="px-3 pb-2 text-xs text-gray-500">
+    <p className="px-3 pb-2 text-xs text-muted-foreground">
       Total de tablas: {tables.total_tablas}
     </p>
   )}
 
   <table className="w-full text-left text-sm">
     <thead>
-      <tr className="border-b bg-gray-50">
+      <tr className="border-b border-border bg-muted">
         <th className="p-3">Tabla</th>
         <th className="p-3 text-right">Registros</th>
       </tr>
@@ -46,7 +46,7 @@ export const SystemInfoPage = () => {
     <tbody>
       {loading && (
         <tr>
-          <td colSpan={2} className="p-3 text-center text-gray-400">
+          <td colSpan={2} className="p-3 text-center text-muted-foreground">
             Cargando tablas...
           </td>
         </tr>
@@ -54,7 +54,7 @@ export const SystemInfoPage = () => {
 
       {!loading && error && (
         <tr>
-          <td colSpan={2} className="p-3 text-center text-red-500">
+          <td colSpan={2} className="p-3 text-center text-destructive">
             {error}
           </td>
         </tr>
@@ -62,7 +62,7 @@ export const SystemInfoPage = () => {
 
       {!loading && !error && tables?.tablas?.length === 0 && (
         <tr>
-          <td colSpan={2} className="p-3 text-center text-gray-400">
+          <td colSpan={2} className="p-3 text-center text-muted-foreground">
             No hay datos de tablas.
           </td>
         </tr>
@@ -71,8 +71,8 @@ export const SystemInfoPage = () => {
       {!loading &&
         !error &&
         tables?.tablas?.map((t, i) => (
-          <tr key={i} className="border-b">
-            <td className="p-3 font-mono text-blue-600">{t.table}</td>
+          <tr key={i} className="border-b border-border">
+            <td className="p-3 font-mono text-ring">{t.table}</td>
             <td className="p-3 text-right font-bold">{t.registros}</td>
           </tr>
         ))}
