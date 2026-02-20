@@ -34,15 +34,15 @@ export const Sidebar: React.FC = () => {
   const initial = (user?.email?.[0] ?? "?").toUpperCase();
 
   return (
-    <aside className="w-20 lg:w-64 flex-shrink-0 bg-background-dark border-r border-[#1e2538] flex flex-col justify-between transition-all duration-300 z-20 h-full">
+    <aside className="w-20 lg:w-64 flex-shrink-0 bg-background border-r border-border flex flex-col justify-between transition-all duration-300 z-20 h-full">
       <div>
         {/* Branding */}
-        <div className="h-16 flex items-center px-4 lg:px-6 gap-3 border-b border-[#1e2538]/50">
-          <div className="size-8 rounded-full bg-gradient-to-br from-primary to-blue-600 flex items-center justify-center shrink-0">
-            <Zap className="text-white w-5 h-5 fill-white" />
+        <div className="h-16 flex items-center px-4 lg:px-6 gap-3 border-b border-border/50">
+          <div className="size-8 rounded-full bg-gradient-to-br from-primary to-primary/60 flex items-center justify-center shrink-0">
+            <Zap className="text-primary-foreground w-5 h-5 fill-current" />
           </div>
           <div className="hidden lg:flex flex-col">
-            <h1 className="text-white text-base font-bold leading-none tracking-tight">
+            <h1 className="text-foreground text-base font-bold leading-none tracking-tight">
               Fijini.ai
             </h1>
             <span className="text-[10px] text-primary font-medium tracking-wider uppercase mt-1">
@@ -60,8 +60,8 @@ export const Sidebar: React.FC = () => {
                   className={
                     "flex items-center gap-3 px-3 py-3 rounded-lg transition-colors group relative overflow-hidden " +
                     (isActive
-                      ? "bg-[#151a2d] border border-[#262e54] text-white"
-                      : "text-text-muted hover:text-white hover:bg-[#151a2d]/60")
+                      ? "bg-muted border border-border text-foreground"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted/60")
                   }
                 >
                   {isActive && (
@@ -86,16 +86,16 @@ export const Sidebar: React.FC = () => {
       </div>
 
       {/* User Profile */}
-      <div className="p-4 border-t border-[#1e2538]">
+      <div className="p-4 border-t border-border">
         <div className="flex items-center gap-3 cursor-pointer hover:opacity-90 transition-opacity">
-          <div className="size-9 rounded-full bg-[#262e54] border border-[#1e2538] flex items-center justify-center text-white font-bold">
+          <div className="size-9 rounded-full bg-card border border-border flex items-center justify-center text-foreground font-bold">
             {initial}
           </div>
           <div className="hidden lg:flex flex-col min-w-0">
-            <span className="text-sm font-medium text-white truncate">
+            <span className="text-sm font-medium text-foreground truncate">
               {user?.email ?? "Sin sesión"}
             </span>
-            <span className="text-xs text-text-muted">Personal</span>
+            <span className="text-xs text-muted-foreground">Personal</span>
           </div>
         </div>
       </div>

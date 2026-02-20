@@ -28,12 +28,12 @@ export const Topbar: React.FC = () => {
   const initial = (user?.email?.[0] ?? "?").toUpperCase();
 
   return (
-    <header className="h-16 px-6 flex items-center justify-between border-b border-[#1e2538] bg-background-dark/90 backdrop-blur-md sticky top-0 z-20 shrink-0">
+    <header className="h-16 px-6 flex items-center justify-between border-b border-border bg-background/90 backdrop-blur-md sticky top-0 z-20 shrink-0">
       <div className="flex flex-col min-w-0">
-        <h2 className="text-base lg:text-lg font-bold text-white tracking-tight truncate">
+        <h2 className="text-base lg:text-lg font-bold text-foreground tracking-tight truncate">
           {title}
         </h2>
-        <p className="text-xs text-text-muted hidden sm:block truncate">
+        <p className="text-xs text-muted-foreground hidden sm:block truncate">
           {subtitle}
         </p>
       </div>
@@ -42,31 +42,31 @@ export const Topbar: React.FC = () => {
         <span className="inline-flex" title="Próximamente">
           <button
             type="button"
-            className="relative p-2 text-text-muted hover:text-white transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+            className="relative p-2 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             disabled
             aria-label="Notificaciones (Próximamente)"
           >
             <Bell size={20} />
-            <span className="absolute top-2 right-2 size-2 bg-accent-magenta rounded-full border border-background-dark" />
+            <span className="absolute top-2 right-2 size-2 bg-accent-magenta rounded-full border border-background" />
           </button>
         </span>
 
-        <div className="h-8 w-[1px] bg-[#1e2538]" />
+        <div className="h-8 w-[1px] bg-border" />
 
         <div className="hidden md:flex flex-col items-end">
-          <span className="text-xs text-text-muted uppercase tracking-wider">Usuario</span>
-          <span className="text-sm font-bold text-white truncate max-w-[220px]">
+          <span className="text-xs text-muted-foreground uppercase tracking-wider">Usuario</span>
+          <span className="text-sm font-bold text-foreground truncate max-w-[220px]">
             {user?.email ?? "Sin sesión"}
           </span>
         </div>
 
-        <div className="h-9 w-9 bg-[#262e54] rounded-full flex items-center justify-center text-white font-bold border border-[#1e2538]">
+        <div className="h-9 w-9 bg-card rounded-full flex items-center justify-center text-foreground font-bold border border-border">
           {initial}
         </div>
 
         <button
           onClick={logout}
-          className="flex items-center gap-2 text-xs font-semibold text-text-muted hover:text-white transition-colors"
+          className="flex items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
           title="Salir"
           type="button"
         >

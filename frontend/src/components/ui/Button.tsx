@@ -10,10 +10,10 @@ export const Button = ({ children, variant = "primary", isLoading, className = "
   "inline-flex items-center justify-center px-4 py-2 rounded-lg font-medium text-sm transition-all gap-2 disabled:opacity-50 disabled:cursor-not-allowed";
   
   const variants = {
-    primary: "bg-blue-600 text-white hover:bg-blue-700 shadow-sm",
-    secondary: "bg-gray-100 text-gray-700 hover:bg-gray-200",
-    danger: "bg-red-500 text-white hover:bg-red-600 shadow-sm",
-    outline: "border border-gray-300 text-gray-700 hover:bg-gray-50",
+    primary: "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm",
+    secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+    danger: "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm",
+    outline: "border border-input bg-background text-foreground hover:bg-accent hover:text-accent-foreground",
   };
 
   return (
