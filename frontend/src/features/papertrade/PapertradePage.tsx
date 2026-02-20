@@ -57,9 +57,9 @@ const resultLabel = (value: number | null): string => {
 };
 
 const resultClass = (value: number | null): string => {
-  if (value === 1) return "text-green-300";
-  if (value === 0) return "text-red-300";
-  return "text-text-muted";
+  if (value === 1) return "text-primary";
+  if (value === 0) return "text-destructive";
+  return "text-muted-foreground";
 };
 
 export const PapertradePage: React.FC = () => {
@@ -142,11 +142,11 @@ export const PapertradePage: React.FC = () => {
   return (
     <div className="px-6 py-6 space-y-6">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold text-white">Papertrade</h1>
+        <h1 className="text-2xl font-bold text-foreground">Papertrade</h1>
         <div className="flex gap-2">
           <button
             type="button"
-            className="px-4 py-2 rounded-lg bg-primary text-white hover:opacity-90 text-sm disabled:opacity-60"
+            className="px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-sm disabled:opacity-60"
             onClick={handlePick}
             disabled={pickRunning || settleRunning}
           >
@@ -154,7 +154,7 @@ export const PapertradePage: React.FC = () => {
           </button>
           <button
             type="button"
-            className="px-4 py-2 rounded-lg border border-[#275540] bg-[#123428] text-green-200 hover:bg-[#174634] text-sm disabled:opacity-60"
+            className="px-4 py-2 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 text-sm disabled:opacity-60"
             onClick={handleSettle}
             disabled={pickRunning || settleRunning}
           >
@@ -164,13 +164,13 @@ export const PapertradePage: React.FC = () => {
       </div>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200">
+        <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
           {error}
         </div>
       )}
 
       {pickResult && (
-        <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-3 text-sm text-blue-200">
+        <div className="bg-ring/10 border border-ring/30 rounded-xl p-3 text-sm text-foreground">
           Picked {pickResult.picked_rows_inserted} rows from snapshot {pickResult.snapshot_date_used} (candidates_seen=
           {pickResult.candidates_seen}, skipped_incomplete={pickResult.skipped_incomplete}, skipped_existing=
           {pickResult.skipped_existing}).
@@ -178,20 +178,20 @@ export const PapertradePage: React.FC = () => {
       )}
 
       {settleCount != null && (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-sm text-emerald-200">
+        <div className="bg-primary/10 border border-primary/30 rounded-xl p-3 text-sm text-primary">
           Settled rows: {settleCount}
         </div>
       )}
 
-      <section className="bg-panel-dark border border-[#262e54] rounded-2xl p-4 space-y-4">
-        <h2 className="text-white font-semibold">Pick Bets</h2>
+      <section className="bg-muted border border-border rounded-2xl p-4 space-y-4">
+        <h2 className="text-foreground font-semibold">Pick Bets</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-7 gap-3">
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Snapshot date (optional)</span>
+            <span className="text-muted-foreground">Snapshot date (optional)</span>
             <input
               type="text"
               placeholder="YYYY-MM-DD"
-              className="bg-[#0f162a] border border-[#262e54] rounded-lg px-3 py-2 text-white"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={pickForm.snapshot_date}
               onChange={(e) => {
                 setPickForm((prev) => ({ ...prev, snapshot_date: e.target.value }));
@@ -200,9 +200,9 @@ export const PapertradePage: React.FC = () => {
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Market ID (optional)</span>
+            <span className="text-muted-foreground">Market ID (optional)</span>
             <select
-              className="bg-[#0f162a] border border-[#262e54] rounded-lg px-3 py-2 text-white"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={pickForm.market_id}
               onChange={(e) => {
                 setPickForm((prev) => ({ ...prev, market_id: e.target.value }));
@@ -215,11 +215,11 @@ export const PapertradePage: React.FC = () => {
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Min edge</span>
+            <span className="text-muted-foreground">Min edge</span>
             <input
               type="number"
               step="0.01"
-              className="bg-[#0f162a] border border-[#262e54] rounded-lg px-3 py-2 text-white"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={pickForm.min_edge}
               onChange={(e) => {
                 setPickForm((prev) => ({ ...prev, min_edge: Number(e.target.value) }));
@@ -228,11 +228,11 @@ export const PapertradePage: React.FC = () => {
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Min EV</span>
+            <span className="text-muted-foreground">Min EV</span>
             <input
               type="number"
               step="0.01"
-              className="bg-[#0f162a] border border-[#262e54] rounded-lg px-3 py-2 text-white"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={pickForm.min_ev}
               onChange={(e) => {
                 setPickForm((prev) => ({ ...prev, min_ev: Number(e.target.value) }));
@@ -241,13 +241,13 @@ export const PapertradePage: React.FC = () => {
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Limit</span>
+            <span className="text-muted-foreground">Limit</span>
             <input
               type="number"
               min={1}
               max={1000}
               step={1}
-              className="bg-[#0f162a] border border-[#262e54] rounded-lg px-3 py-2 text-white"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={pickForm.limit}
               onChange={(e) => {
                 setPickForm((prev) => ({ ...prev, limit: Number(e.target.value) }));
@@ -255,7 +255,7 @@ export const PapertradePage: React.FC = () => {
             />
           </label>
 
-          <label className="flex items-center gap-2 text-sm text-text-muted mt-6">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground mt-6">
             <input
               type="checkbox"
               checked={pickForm.only_complete_baseline}
@@ -266,7 +266,7 @@ export const PapertradePage: React.FC = () => {
             only_complete_baseline
           </label>
 
-          <label className="flex items-center gap-2 text-sm text-text-muted mt-6">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground mt-6">
             <input
               type="checkbox"
               checked={pickForm.include_incomplete}
@@ -279,52 +279,52 @@ export const PapertradePage: React.FC = () => {
         </div>
       </section>
 
-      <section className="bg-panel-dark border border-[#262e54] rounded-2xl p-4">
-        <h2 className="text-white font-semibold mb-3">Scoreboard</h2>
+      <section className="bg-muted border border-border rounded-2xl p-4">
+        <h2 className="text-foreground font-semibold mb-3">Scoreboard</h2>
         {loading ? (
-          <p className="text-text-muted">Loading summary...</p>
+          <p className="text-muted-foreground">Loading summary...</p>
         ) : !summary ? (
-          <p className="text-text-muted">No summary data.</p>
+          <p className="text-muted-foreground">No summary data.</p>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
-            <div className="bg-[#121a32] rounded-lg p-3">
-              <div className="text-xs text-text-muted">Total</div>
-              <div className="text-white font-bold">{summary.total_bets}</div>
+            <div className="bg-secondary rounded-lg p-3">
+              <div className="text-xs text-muted-foreground">Total</div>
+              <div className="text-foreground font-bold">{summary.total_bets}</div>
             </div>
-            <div className="bg-[#121a32] rounded-lg p-3">
-              <div className="text-xs text-text-muted">Pending</div>
-              <div className="text-white font-bold">{summary.pending}</div>
+            <div className="bg-secondary rounded-lg p-3">
+              <div className="text-xs text-muted-foreground">Pending</div>
+              <div className="text-foreground font-bold">{summary.pending}</div>
             </div>
-            <div className="bg-[#121a32] rounded-lg p-3">
-              <div className="text-xs text-text-muted">Wins</div>
-              <div className="text-green-300 font-bold">{summary.wins}</div>
+            <div className="bg-secondary rounded-lg p-3">
+              <div className="text-xs text-muted-foreground">Wins</div>
+              <div className="text-primary font-bold">{summary.wins}</div>
             </div>
-            <div className="bg-[#121a32] rounded-lg p-3">
-              <div className="text-xs text-text-muted">Losses</div>
-              <div className="text-red-300 font-bold">{summary.losses}</div>
+            <div className="bg-secondary rounded-lg p-3">
+              <div className="text-xs text-muted-foreground">Losses</div>
+              <div className="text-destructive font-bold">{summary.losses}</div>
             </div>
-            <div className="bg-[#121a32] rounded-lg p-3">
-              <div className="text-xs text-text-muted">Win rate</div>
-              <div className="text-white font-bold">{formatPct(summary.win_rate)}</div>
+            <div className="bg-secondary rounded-lg p-3">
+              <div className="text-xs text-muted-foreground">Win rate</div>
+              <div className="text-foreground font-bold">{formatPct(summary.win_rate)}</div>
             </div>
-            <div className="bg-[#121a32] rounded-lg p-3">
-              <div className="text-xs text-text-muted">ROI sum</div>
-              <div className="text-white font-bold">{formatNum(summary.roi_sum, 4)}</div>
+            <div className="bg-secondary rounded-lg p-3">
+              <div className="text-xs text-muted-foreground">ROI sum</div>
+              <div className="text-foreground font-bold">{formatNum(summary.roi_sum, 4)}</div>
             </div>
-            <div className="bg-[#121a32] rounded-lg p-3">
-              <div className="text-xs text-text-muted">ROI avg</div>
-              <div className="text-white font-bold">{formatNum(summary.roi_avg, 4)}</div>
+            <div className="bg-secondary rounded-lg p-3">
+              <div className="text-xs text-muted-foreground">ROI avg</div>
+              <div className="text-foreground font-bold">{formatNum(summary.roi_avg, 4)}</div>
             </div>
           </div>
         )}
       </section>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <section className="bg-panel-dark border border-[#262e54] rounded-2xl p-4 overflow-x-auto">
-          <h2 className="text-white font-semibold mb-3">Breakdown by Market</h2>
+        <section className="bg-muted border border-border rounded-2xl p-4 overflow-x-auto">
+          <h2 className="text-foreground font-semibold mb-3">Breakdown by Market</h2>
           <table className="w-full text-sm min-w-[420px]">
             <thead>
-              <tr className="text-left text-text-muted border-b border-[#232b4b]">
+              <tr className="text-left text-muted-foreground border-b border-border">
                 <th className="py-2 pr-3">Market</th>
                 <th className="py-2 pr-3 text-right">n</th>
                 <th className="py-2 pr-3 text-right">Wins</th>
@@ -334,17 +334,17 @@ export const PapertradePage: React.FC = () => {
             </thead>
             <tbody>
               {(summary?.breakdown_by_market ?? []).map((row) => (
-                <tr key={`${row.market_id}-${row.market_name}`} className="border-b border-[#232b4b]">
-                  <td className="py-2 pr-3 text-white">{row.market_id} - {row.market_name}</td>
-                  <td className="py-2 pr-3 text-right text-white">{row.n}</td>
-                  <td className="py-2 pr-3 text-right text-green-300">{row.wins}</td>
-                  <td className="py-2 pr-3 text-right text-red-300">{row.losses}</td>
-                  <td className="py-2 pr-3 text-right text-white">{formatNum(row.roi_sum, 4)}</td>
+                <tr key={`${row.market_id}-${row.market_name}`} className="border-b border-border">
+                  <td className="py-2 pr-3 text-foreground">{row.market_id} - {row.market_name}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{row.n}</td>
+                  <td className="py-2 pr-3 text-right text-primary">{row.wins}</td>
+                  <td className="py-2 pr-3 text-right text-destructive">{row.losses}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{formatNum(row.roi_sum, 4)}</td>
                 </tr>
               ))}
               {!loading && (summary?.breakdown_by_market ?? []).length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-4 text-center text-text-muted">
+                  <td colSpan={5} className="py-4 text-center text-muted-foreground">
                     No market breakdown yet.
                   </td>
                 </tr>
@@ -353,11 +353,11 @@ export const PapertradePage: React.FC = () => {
           </table>
         </section>
 
-        <section className="bg-panel-dark border border-[#262e54] rounded-2xl p-4 overflow-x-auto">
-          <h2 className="text-white font-semibold mb-3">Breakdown by Bookmaker</h2>
+        <section className="bg-muted border border-border rounded-2xl p-4 overflow-x-auto">
+          <h2 className="text-foreground font-semibold mb-3">Breakdown by Bookmaker</h2>
           <table className="w-full text-sm min-w-[380px]">
             <thead>
-              <tr className="text-left text-text-muted border-b border-[#232b4b]">
+              <tr className="text-left text-muted-foreground border-b border-border">
                 <th className="py-2 pr-3">Bookmaker</th>
                 <th className="py-2 pr-3 text-right">n</th>
                 <th className="py-2 pr-3 text-right">ROI sum</th>
@@ -365,15 +365,15 @@ export const PapertradePage: React.FC = () => {
             </thead>
             <tbody>
               {(summary?.breakdown_by_book ?? []).map((row) => (
-                <tr key={`${row.bookmaker_exec_id}-${row.bookmaker_exec_name}`} className="border-b border-[#232b4b]">
-                  <td className="py-2 pr-3 text-white">{row.bookmaker_exec_id} - {row.bookmaker_exec_name}</td>
-                  <td className="py-2 pr-3 text-right text-white">{row.n}</td>
-                  <td className="py-2 pr-3 text-right text-white">{formatNum(row.roi_sum, 4)}</td>
+                <tr key={`${row.bookmaker_exec_id}-${row.bookmaker_exec_name}`} className="border-b border-border">
+                  <td className="py-2 pr-3 text-foreground">{row.bookmaker_exec_id} - {row.bookmaker_exec_name}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{row.n}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{formatNum(row.roi_sum, 4)}</td>
                 </tr>
               ))}
               {!loading && (summary?.breakdown_by_book ?? []).length === 0 && (
                 <tr>
-                  <td colSpan={3} className="py-4 text-center text-text-muted">
+                  <td colSpan={3} className="py-4 text-center text-muted-foreground">
                     No bookmaker breakdown yet.
                   </td>
                 </tr>
@@ -383,11 +383,11 @@ export const PapertradePage: React.FC = () => {
         </section>
       </div>
 
-      <section className="bg-panel-dark border border-[#262e54] rounded-2xl p-4 overflow-x-auto">
-        <h2 className="text-white font-semibold mb-3">Recent Bets</h2>
+      <section className="bg-muted border border-border rounded-2xl p-4 overflow-x-auto">
+        <h2 className="text-foreground font-semibold mb-3">Recent Bets</h2>
         <table className="w-full min-w-[1100px] text-sm">
           <thead>
-            <tr className="text-left text-text-muted border-b border-[#232b4b]">
+            <tr className="text-left text-muted-foreground border-b border-border">
               <th className="py-2 pr-3">Picked</th>
               <th className="py-2 pr-3">Fixture</th>
               <th className="py-2 pr-3">Market</th>
@@ -403,29 +403,29 @@ export const PapertradePage: React.FC = () => {
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={10} className="py-6 text-center text-text-muted">
+                <td colSpan={10} className="py-6 text-center text-muted-foreground">
                   Loading bets...
                 </td>
               </tr>
             )}
             {!loading &&
               betItems.map((bet) => (
-                <tr key={bet.id} className="border-b border-[#232b4b]">
-                  <td className="py-2 pr-3 text-text-muted">{formatDate(bet.picked_at_utc)}</td>
-                  <td className="py-2 pr-3 text-white">{bet.fixture_id}</td>
-                  <td className="py-2 pr-3 text-white">{bet.market_id} - {bet.market_name}</td>
-                  <td className="py-2 pr-3 text-white">{bet.selection}</td>
-                  <td className="py-2 pr-3 text-right text-white">{formatNum(bet.odd_exec, 2)}</td>
-                  <td className="py-2 pr-3 text-right text-white">{formatPct(bet.edge)}</td>
-                  <td className="py-2 pr-3 text-right text-white">{formatPct(bet.ev_market)}</td>
+                <tr key={bet.id} className="border-b border-border">
+                  <td className="py-2 pr-3 text-muted-foreground">{formatDate(bet.picked_at_utc)}</td>
+                  <td className="py-2 pr-3 text-foreground">{bet.fixture_id}</td>
+                  <td className="py-2 pr-3 text-foreground">{bet.market_id} - {bet.market_name}</td>
+                  <td className="py-2 pr-3 text-foreground">{bet.selection}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{formatNum(bet.odd_exec, 2)}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{formatPct(bet.edge)}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{formatPct(bet.ev_market)}</td>
                   <td className={`py-2 pr-3 font-medium ${resultClass(bet.result)}`}>{resultLabel(bet.result)}</td>
-                  <td className="py-2 pr-3 text-right text-white">{formatNum(bet.roi, 4)}</td>
-                  <td className="py-2 pr-3 text-xs text-amber-200">{bet.note ?? "—"}</td>
+                  <td className="py-2 pr-3 text-right text-foreground">{formatNum(bet.roi, 4)}</td>
+                  <td className="py-2 pr-3 text-xs text-accent-amber">{bet.note ?? "—"}</td>
                 </tr>
               ))}
             {!loading && betItems.length === 0 && (
               <tr>
-                <td colSpan={10} className="py-6 text-center text-text-muted">
+                <td colSpan={10} className="py-6 text-center text-muted-foreground">
                   No paper bets yet. Run Pick to create candidates.
                 </td>
               </tr>

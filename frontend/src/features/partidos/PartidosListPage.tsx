@@ -130,7 +130,7 @@ export const PartidosListPage: React.FC = () => {
 
         {error && (
           <div className="px-6">
-            <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200">
+            <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
               {error}
             </div>
           </div>
@@ -138,14 +138,14 @@ export const PartidosListPage: React.FC = () => {
 
         <div className="flex-1 overflow-auto px-6 pb-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="text-lg font-bold text-foreground">
               Partidos{" "}
-              <span className="ml-2 px-2 py-0.5 rounded-full bg-panel-dark border border-[#262e54] text-text-muted text-xs">
+              <span className="ml-2 px-2 py-0.5 rounded-full bg-muted border border-border text-muted-foreground text-xs">
                 {filtered.length}
               </span>
             </h2>
 
-            <div className="text-xs text-text-muted">
+            <div className="text-xs text-muted-foreground">
               {loading ? "Cargando..." : "Actualizado"}
             </div>
           </div>
@@ -161,7 +161,7 @@ export const PartidosListPage: React.FC = () => {
             ))}
 
             {!loading && filtered.length === 0 && (
-              <div className="bg-panel-dark border border-[#262e54] rounded-2xl p-6 text-text-muted">
+              <div className="bg-muted border border-border rounded-2xl p-6 text-muted-foreground">
                 No hay partidos para los filtros seleccionados.
               </div>
             )}

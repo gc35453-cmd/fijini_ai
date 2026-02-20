@@ -70,7 +70,6 @@ export const PartidoDetallePage = () => {
         equipo_visitante: partido.equipo_visitante,
         liga: partido.liga,
         fecha: partido.fecha,
-        // stats_local: partido.stats_local ...
       };
       const res = await api.post<PartidoAnalisisResponse>("/partidos/analizar", payload);
       if (mountedRef.current) {
@@ -87,32 +86,32 @@ export const PartidoDetallePage = () => {
     }
   };
 
-  if (loadingPartido) return <div>Cargando partido...</div>;
+  if (loadingPartido) return <div className="text-muted-foreground">Cargando partido...</div>;
   if (error) {
     return (
       <div className="space-y-4">
-        <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200">
+        <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
           {error}
         </div>
         <Button onClick={() => void loadPartido()}>Reintentar</Button>
       </div>
     );
   }
-  if (!partido) return <div>No se encontró el partido.</div>;
+  if (!partido) return <div className="text-muted-foreground">No se encontró el partido.</div>;
 
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
-        <h1 className="text-2xl font-bold">Detalle del Partido</h1>
-        <Button onClick={runAnalisis} isLoading={loading}>⚡ Ejecutar Análisis IA</Button>
+        <h1 className="text-2xl font-bold text-foreground">Detalle del Partido</h1>
+        <Button onClick={runAnalisis} isLoading={loading}>Ejecutar Análisis IA</Button>
       </div>
 
       {analisisError && (
-        <div className="flex items-start justify-between gap-3 bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200" role="alert">
+        <div className="flex items-start justify-between gap-3 bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive" role="alert">
           <span>{analisisError}</span>
           <button
             type="button"
-            className="text-xs font-semibold text-red-200 hover:text-white transition-colors"
+            className="text-xs font-semibold text-destructive hover:text-foreground transition-colors"
             onClick={() => setAnalisisError(null)}
             aria-label="Cerrar error de análisis"
           >
@@ -123,11 +122,11 @@ export const PartidoDetallePage = () => {
 
       <Card className="text-center py-8">
         <div className="flex justify-center items-center gap-8">
-            <div className="text-2xl font-bold">{partido.equipo_local}</div>
-            <div className="text-gray-400 font-medium text-sm">VS</div>
-            <div className="text-2xl font-bold">{partido.equipo_visitante}</div>
+            <div className="text-2xl font-bold text-foreground">{partido.equipo_local}</div>
+            <div className="text-muted-foreground font-medium text-sm">VS</div>
+            <div className="text-2xl font-bold text-foreground">{partido.equipo_visitante}</div>
         </div>
-        <div className="mt-4 text-gray-500">
+        <div className="mt-4 text-muted-foreground">
             {partido.liga} • {partido.fecha ? new Date(partido.fecha).toLocaleString() : "Fecha Pendiente"}
         </div>
       </Card>
@@ -136,32 +135,32 @@ export const PartidoDetallePage = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
             <Card title="Predicción del Modelo">
                 <div className="space-y-4">
-                    <div className="flex justify-between text-sm font-medium">
+                    <div className="flex justify-between text-sm font-medium text-foreground">
                         <span>Local</span>
                         <span>{(analisis.prediccion.win_prob_local * 100).toFixed(1)}%</span>
                     </div>
-                    <div className="w-full bg-gray-200 rounded-full h-2.5">
-                        <div className="bg-blue-600 h-2.5 rounded-full" style={{ width: `${analisis.prediccion.win_prob_local * 100}%` }}></div>
+                    <div className="w-full bg-muted rounded-full h-2.5">
+                        <div className="bg-ring h-2.5 rounded-full" style={{ width: `${analisis.prediccion.win_prob_local * 100}%` }}></div>
                     </div>
 
-                    <div className="flex justify-between text-sm font-medium">
+                    <div className="flex justify-between text-sm font-medium text-foreground">
                         <span>Empate</span>
                         <span>{(analisis.prediccion.draw_prob * 100).toFixed(1)}%</span>
                     </div>
-                    <div className="w-full bg-gray-200 rounded-full h-2.5">
-                        <div className="bg-yellow-400 h-2.5 rounded-full" style={{ width: `${analisis.prediccion.draw_prob * 100}%` }}></div>
+                    <div className="w-full bg-muted rounded-full h-2.5">
+                        <div className="bg-accent-amber h-2.5 rounded-full" style={{ width: `${analisis.prediccion.draw_prob * 100}%` }}></div>
                     </div>
 
-                    <div className="flex justify-between text-sm font-medium">
+                    <div className="flex justify-between text-sm font-medium text-foreground">
                         <span>Visitante</span>
                         <span>{(analisis.prediccion.win_prob_visitante * 100).toFixed(1)}%</span>
                     </div>
-                    <div className="w-full bg-gray-200 rounded-full h-2.5">
-                        <div className="bg-red-500 h-2.5 rounded-full" style={{ width: `${analisis.prediccion.win_prob_visitante * 100}%` }}></div>
+                    <div className="w-full bg-muted rounded-full h-2.5">
+                        <div className="bg-destructive h-2.5 rounded-full" style={{ width: `${analisis.prediccion.win_prob_visitante * 100}%` }}></div>
                     </div>
-                    
-                    <div className="mt-4 pt-4 border-t flex justify-between">
-                        <span className="text-gray-500">Confianza del modelo:</span>
+
+                    <div className="mt-4 pt-4 border-t border-border flex justify-between">
+                        <span className="text-muted-foreground">Confianza del modelo:</span>
                         <Badge color="blue">{(analisis.confianza * 100).toFixed(0)}%</Badge>
                     </div>
                 </div>
@@ -170,20 +169,20 @@ export const PartidoDetallePage = () => {
             <Card title="Estrategia Kelly">
                 <div className="flex flex-col gap-3">
                     <div className="flex justify-between">
-                        <span className="text-gray-600">Recomendación:</span>
-                        <span className="font-bold text-gray-900">{analisis.kelly.recomendacion}</span>
+                        <span className="text-muted-foreground">Recomendación:</span>
+                        <span className="font-bold text-foreground">{analisis.kelly.recomendacion}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span className="text-gray-600">Stake Sugerido:</span>
-                        <span className="font-mono text-blue-600">{(analisis.kelly.apuesta_sugerida || 0) * 100}%</span>
+                        <span className="text-muted-foreground">Stake Sugerido:</span>
+                        <span className="font-mono text-ring">{(analisis.kelly.apuesta_sugerida || 0) * 100}%</span>
                     </div>
                     <div className="flex justify-between">
-                        <span className="text-gray-600">Monto (Bank 1000):</span>
-                        <span className="font-mono text-green-600">${analisis.kelly.amount?.toFixed(2)}</span>
+                        <span className="text-muted-foreground">Monto (Bank 1000):</span>
+                        <span className="font-mono text-primary">${analisis.kelly.amount?.toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between">
-                        <span className="text-gray-600">Valor Esperado (EV):</span>
-                        <span className="font-mono text-purple-600">{analisis.kelly.ev?.toFixed(4)}</span>
+                        <span className="text-muted-foreground">Valor Esperado (EV):</span>
+                        <span className="font-mono text-accent-magenta">{analisis.kelly.ev?.toFixed(4)}</span>
                     </div>
                 </div>
             </Card>

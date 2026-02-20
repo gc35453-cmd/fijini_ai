@@ -77,9 +77,9 @@ const outcomeLabel = (value: number | null): string => {
 };
 
 const outcomeClassName = (value: number | null): string => {
-  if (value === 1) return "text-green-300";
-  if (value === 0) return "text-red-300";
-  return "text-text-muted";
+  if (value === 1) return "text-primary";
+  if (value === 0) return "text-destructive";
+  return "text-muted-foreground";
 };
 
 export const MarketValueSignalsPage: React.FC = () => {
@@ -130,27 +130,27 @@ export const MarketValueSignalsPage: React.FC = () => {
     <div className="px-6 py-6 space-y-6">
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Market Value Signals</h1>
-          <p className="text-sm text-text-muted mt-1">
+          <h1 className="text-2xl font-bold text-foreground">Market Value Signals</h1>
+          <p className="text-sm text-muted-foreground mt-1">
             Snapshot:{" "}
-            <span className="text-white font-medium">
+            <span className="text-foreground font-medium">
               {response?.snapshot_date_used ?? "—"}
             </span>{" "}
-            <span className="mx-2 text-text-muted">•</span>
-            Rows: <span className="text-white font-medium">{response?.count ?? 0}</span>
+            <span className="mx-2 text-muted-foreground">•</span>
+            Rows: <span className="text-foreground font-medium">{response?.count ?? 0}</span>
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="px-3 py-2 rounded-lg border border-[#27467d] bg-[#13284a] text-blue-200 hover:bg-[#17325d] text-sm"
+            className="px-3 py-2 rounded-lg border border-ring/30 bg-ring/10 text-foreground hover:bg-ring/20 text-sm"
             onClick={() => applyPreset(VALUE_ONLY_PRESET)}
           >
             Value only
           </button>
           <button
             type="button"
-            className="px-3 py-2 rounded-lg border border-[#275540] bg-[#123428] text-green-200 hover:bg-[#174634] text-sm"
+            className="px-3 py-2 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 text-sm"
             onClick={() => applyPreset(SHOW_ALL_PRESET)}
           >
             Show all
@@ -158,12 +158,12 @@ export const MarketValueSignalsPage: React.FC = () => {
         </div>
       </div>
 
-      <section className="bg-panel-dark border border-[#262e54] rounded-2xl p-4 space-y-4">
+      <section className="bg-muted border border-border rounded-2xl p-4 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Market</span>
+            <span className="text-muted-foreground">Market</span>
             <select
-              className="bg-[#0f162a] border border-[#262e54] rounded-lg px-3 py-2 text-white"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={filters.market_id}
               onChange={(e) => {
                 setFilters((prev) => ({ ...prev, market_id: Number(e.target.value) }));
@@ -178,11 +178,11 @@ export const MarketValueSignalsPage: React.FC = () => {
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Min edge</span>
+            <span className="text-muted-foreground">Min edge</span>
             <input
               type="number"
               step="0.01"
-              className="bg-[#0f162a] border border-[#262e54] rounded-lg px-3 py-2 text-white"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={filters.min_edge}
               onChange={(e) => {
                 setFilters((prev) => ({ ...prev, min_edge: Number(e.target.value) }));
@@ -191,11 +191,11 @@ export const MarketValueSignalsPage: React.FC = () => {
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Min EV</span>
+            <span className="text-muted-foreground">Min EV</span>
             <input
               type="number"
               step="0.01"
-              className="bg-[#0f162a] border border-[#262e54] rounded-lg px-3 py-2 text-white"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={filters.min_ev}
               onChange={(e) => {
                 setFilters((prev) => ({ ...prev, min_ev: Number(e.target.value) }));
@@ -204,13 +204,13 @@ export const MarketValueSignalsPage: React.FC = () => {
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-text-muted">Limit</span>
+            <span className="text-muted-foreground">Limit</span>
             <input
               type="number"
               min={1}
               max={1000}
               step={1}
-              className="bg-[#0f162a] border border-[#262e54] rounded-lg px-3 py-2 text-white"
+              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={filters.limit}
               onChange={(e) => {
                 setFilters((prev) => ({ ...prev, limit: Number(e.target.value) }));
@@ -218,10 +218,10 @@ export const MarketValueSignalsPage: React.FC = () => {
             />
           </label>
 
-          <label className="flex items-center gap-2 text-sm text-text-muted mt-6">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground mt-6">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-[#3a436a] bg-[#0f162a]"
+              className="h-4 w-4 rounded border-border bg-background"
               checked={filters.only_complete_baseline}
               onChange={(e) => {
                 setFilters((prev) => ({
@@ -233,10 +233,10 @@ export const MarketValueSignalsPage: React.FC = () => {
             only_complete_baseline
           </label>
 
-          <label className="flex items-center gap-2 text-sm text-text-muted mt-6">
+          <label className="flex items-center gap-2 text-sm text-muted-foreground mt-6">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded border-[#3a436a] bg-[#0f162a]"
+              className="h-4 w-4 rounded border-border bg-background"
               checked={filters.include_incomplete}
               onChange={(e) => {
                 setFilters((prev) => ({
@@ -252,7 +252,7 @@ export const MarketValueSignalsPage: React.FC = () => {
         <div className="flex items-center justify-end">
           <button
             type="button"
-            className="px-4 py-2 rounded-lg bg-primary text-white hover:opacity-90 text-sm"
+            className="px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-sm"
             onClick={applyFilters}
           >
             Apply filters
@@ -261,16 +261,16 @@ export const MarketValueSignalsPage: React.FC = () => {
       </section>
 
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-200">
+        <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
           {error}
         </div>
       )}
 
-      <section className="bg-panel-dark border border-[#262e54] rounded-2xl overflow-hidden">
+      <section className="bg-muted border border-border rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1100px] text-sm">
             <thead>
-              <tr className="bg-[#121a32] text-left text-text-muted">
+              <tr className="bg-secondary text-left text-muted-foreground">
                 <th className="px-3 py-3">Kickoff</th>
                 <th className="px-3 py-3">Match</th>
                 <th className="px-3 py-3">Market</th>
@@ -286,7 +286,7 @@ export const MarketValueSignalsPage: React.FC = () => {
             <tbody>
               {loading && (
                 <tr>
-                  <td colSpan={10} className="px-3 py-8 text-center text-text-muted">
+                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
                     Loading value signals...
                   </td>
                 </tr>
@@ -294,12 +294,12 @@ export const MarketValueSignalsPage: React.FC = () => {
 
               {!loading && !error && items.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="px-3 py-8 text-center text-text-muted">
+                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
                     <div className="space-y-2">
                       <p>No rows matched filters.</p>
                       <button
                         type="button"
-                        className="px-3 py-2 rounded-lg border border-[#275540] bg-[#123428] text-green-200 hover:bg-[#174634] text-sm"
+                        className="px-3 py-2 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 text-sm"
                         onClick={() => applyPreset(SHOW_ALL_PRESET)}
                       >
                         Show all preset
@@ -312,24 +312,24 @@ export const MarketValueSignalsPage: React.FC = () => {
               {!loading &&
                 !error &&
                 items.map((item) => (
-                  <tr key={`${item.fixture_id}-${item.market_id}-${item.selection}-${item.bookmaker_exec_id}`} className="border-t border-[#232b4b]">
-                    <td className="px-3 py-3 text-text-muted">{formatDateTime(item.kickoff_utc)}</td>
-                    <td className="px-3 py-3 text-white">
+                  <tr key={`${item.fixture_id}-${item.market_id}-${item.selection}-${item.bookmaker_exec_id}`} className="border-t border-border">
+                    <td className="px-3 py-3 text-muted-foreground">{formatDateTime(item.kickoff_utc)}</td>
+                    <td className="px-3 py-3 text-foreground">
                       {(item.home_team ?? "—") + " vs " + (item.away_team ?? "—")}
                     </td>
-                    <td className="px-3 py-3 text-white">
+                    <td className="px-3 py-3 text-foreground">
                       <div className="font-medium">{item.market_name}</div>
-                      <div className="text-text-muted text-xs">{item.selection}</div>
+                      <div className="text-muted-foreground text-xs">{item.selection}</div>
                     </td>
-                    <td className="px-3 py-3 text-right text-white">{formatOdd(item.odd_exec)}</td>
-                    <td className="px-3 py-3 text-right text-white">{formatOdd(item.fair_odds)}</td>
-                    <td className="px-3 py-3 text-right text-white">{formatPercent(item.edge)}</td>
-                    <td className="px-3 py-3 text-right text-white">{formatPercent(item.ev_market)}</td>
-                    <td className="px-3 py-3 text-text-muted">{item.status ?? "—"}</td>
+                    <td className="px-3 py-3 text-right text-foreground">{formatOdd(item.odd_exec)}</td>
+                    <td className="px-3 py-3 text-right text-foreground">{formatOdd(item.fair_odds)}</td>
+                    <td className="px-3 py-3 text-right text-foreground">{formatPercent(item.edge)}</td>
+                    <td className="px-3 py-3 text-right text-foreground">{formatPercent(item.ev_market)}</td>
+                    <td className="px-3 py-3 text-muted-foreground">{item.status ?? "—"}</td>
                     <td className={`px-3 py-3 font-medium ${outcomeClassName(item.outcome)}`}>
                       {outcomeLabel(item.outcome)}
                     </td>
-                    <td className="px-3 py-3 text-xs text-amber-200">{item.note ?? "—"}</td>
+                    <td className="px-3 py-3 text-xs text-accent-amber">{item.note ?? "—"}</td>
                   </tr>
                 ))}
             </tbody>
