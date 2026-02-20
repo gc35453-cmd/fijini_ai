@@ -44,19 +44,6 @@ module.exports = {
         "accent-amber": "hsl(var(--accent-amber) / <alpha-value>)",
         "accent-magenta": "hsl(var(--accent-magenta) / <alpha-value>)",
         "accent-red": "hsl(var(--accent-red) / <alpha-value>)",
-
-        /* ── Legacy backward-compatible aliases (mapped to CSS vars) ── */
-        /* These will be removed in Commit 7 after grep confirms zero usage */
-        "primary-hover": "hsl(var(--primary) / 0.85)",
-        "background-light": "hsl(var(--background) / <alpha-value>)",
-        "background-dark": "hsl(var(--background) / <alpha-value>)",
-        "card-dark": "hsl(var(--card) / <alpha-value>)",
-        "card-surface": "hsl(var(--secondary) / <alpha-value>)",
-        "text-secondary": "hsl(var(--muted-foreground) / <alpha-value>)",
-        "text-main": "hsl(var(--foreground) / <alpha-value>)",
-        "text-muted": "hsl(var(--muted-foreground) / <alpha-value>)",
-        "panel-dark": "hsl(var(--muted) / <alpha-value>)",
-        "panel-highlight": "hsl(var(--muted) / <alpha-value>)",
       },
       borderRadius: {
         lg: "12px",
