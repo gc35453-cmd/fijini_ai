@@ -1,77 +1,102 @@
-import React from "react";
-import { AreaChart, Area, ResponsiveContainer, XAxis, Tooltip } from "recharts";
+import React, { useEffect, useState } from "react";
+import { papertradeSummary } from "../../../api/papertrade";
+import type { PapertradeSummaryResponse } from "../../../api/papertrade";
 
-type ChartPoint = { day: string; value: number };
-
-const DEFAULT_DATA: ChartPoint[] = [
-  { day: "Día 1", value: 120 },
-  { day: "Día 5", value: 240 },
-  { day: "Día 10", value: 180 },
-  { day: "Día 15", value: 420 },
-  { day: "Día 20", value: 560 },
-  { day: "Día 25", value: 610 },
-  { day: "Día 30", value: 740 },
-];
-
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-popover border border-border p-2 rounded-lg shadow-xl">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="text-sm font-bold text-primary">${payload[0].value}</p>
-      </div>
-    );
-  }
-  return null;
+const fmt = (v: number | null | undefined, d = 2): string => {
+  if (v == null || !Number.isFinite(v)) return "—";
+  return v.toFixed(d);
 };
 
-interface Props {
-  data?: ChartPoint[];
-  title?: string;
-  subtitle?: string;
-}
+const fmtPct = (v: number | null | undefined): string => {
+  if (v == null || !Number.isFinite(v)) return "—";
+  return `${(v * 100).toFixed(1)}%`;
+};
 
-export const DashboardPerformanceChart: React.FC<Props> = ({
-  data = DEFAULT_DATA,
-  title = "Tendencia de performance",
-  subtitle = "Últimos 30 días (demo)",
-}) => {
+export const DashboardPerformanceChart: React.FC = () => {
+  const [data, setData] = useState<PapertradeSummaryResponse | null>(null);
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await papertradeSummary();
+        if (!cancelled) setData(res);
+      } catch {
+        if (!cancelled) setError(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, []);
+
   return (
-    <div className="rounded-2xl bg-card border border-border p-6 flex flex-col h-auto">
-      <h3 className="text-lg font-bold text-foreground mb-1">{title}</h3>
-      <p className="text-xs text-muted-foreground mb-6">{subtitle}</p>
+    <div className="rounded-2xl bg-card border border-border p-6 flex flex-col">
+      <h3 className="text-lg font-bold text-foreground mb-1">Papertrade Summary</h3>
+      <p className="text-xs text-muted-foreground mb-4">Resultados acumulados</p>
 
-      <div className="w-full h-[180px] bg-muted/50 rounded-xl overflow-hidden mb-2 relative">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-            <defs>
-              <linearGradient id="gradientAreaPrimary" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.30} />
-                <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
-              </linearGradient>
-            </defs>
+      {loading && <p className="text-sm text-muted-foreground">Cargando...</p>}
 
-            <Tooltip content={<CustomTooltip />} cursor={{ stroke: "rgba(255,255,255,0.10)", strokeWidth: 1 }} />
-            <XAxis dataKey="day" hide />
+      {!loading && error && (
+        <p className="text-sm text-muted-foreground">No disponible</p>
+      )}
 
-            <Area
-              type="monotone"
-              dataKey="value"
-              stroke="hsl(var(--primary))"
-              strokeWidth={3}
-              fill="url(#gradientAreaPrimary)"
-              dot={{ r: 4, fill: "hsl(var(--primary))", strokeWidth: 0, fillOpacity: 0.8 }}
-              activeDot={{ r: 6, fill: "hsl(var(--primary))", stroke: "#fff", strokeWidth: 2 }}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
+      {!loading && !error && data && data.total_bets === 0 && (
+        <p className="text-sm text-muted-foreground">No hay datos de papertrade todavía.</p>
+      )}
 
-        <div className="absolute bottom-4 left-0 right-0 flex justify-between px-6 text-[10px] text-muted-foreground pointer-events-none">
-          <span>{data?.[0]?.day ?? ""}</span>
-          <span>{data?.[Math.floor(data.length / 2)]?.day ?? ""}</span>
-          <span>{data?.[data.length - 1]?.day ?? ""}</span>
-        </div>
-      </div>
+      {!loading && !error && data && data.total_bets > 0 && (
+        <>
+          <div className="grid grid-cols-3 gap-3 mb-4">
+            <div className="bg-muted rounded-lg p-2">
+              <div className="text-[10px] text-muted-foreground uppercase">Total</div>
+              <div className="text-foreground font-bold">{data.total_bets}</div>
+            </div>
+            <div className="bg-muted rounded-lg p-2">
+              <div className="text-[10px] text-muted-foreground uppercase">W / L</div>
+              <div className="text-foreground font-bold">
+                <span className="text-primary">{data.wins}</span>
+                {" / "}
+                <span className="text-destructive">{data.losses}</span>
+              </div>
+            </div>
+            <div className="bg-muted rounded-lg p-2">
+              <div className="text-[10px] text-muted-foreground uppercase">Win Rate</div>
+              <div className="text-foreground font-bold">{fmtPct(data.win_rate)}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 mb-4">
+            <div className="bg-muted rounded-lg p-2">
+              <div className="text-[10px] text-muted-foreground uppercase">ROI Sum</div>
+              <div className="text-foreground font-bold">{fmt(data.roi_sum, 4)}</div>
+            </div>
+            <div className="bg-muted rounded-lg p-2">
+              <div className="text-[10px] text-muted-foreground uppercase">ROI Avg</div>
+              <div className="text-foreground font-bold">{fmt(data.roi_avg, 4)}</div>
+            </div>
+          </div>
+
+          {data.breakdown_by_market.length > 0 && (
+            <div>
+              <div className="text-[10px] text-muted-foreground uppercase mb-2">By Market</div>
+              <div className="space-y-1">
+                {data.breakdown_by_market.map((m) => (
+                  <div key={m.market_id} className="flex justify-between text-xs">
+                    <span className="text-muted-foreground">{m.market_name}</span>
+                    <span className="text-foreground font-medium">
+                      {m.wins}W {m.losses}L · ROI {fmt(m.roi_sum, 3)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 };
