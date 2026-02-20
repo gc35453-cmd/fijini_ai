@@ -16,8 +16,8 @@ const DEFAULT_DATA: ChartPoint[] = [
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-card-dark border border-white/10 p-2 rounded-lg shadow-xl">
-        <p className="text-xs text-text-secondary">{label}</p>
+      <div className="bg-popover border border-border p-2 rounded-lg shadow-xl">
+        <p className="text-xs text-muted-foreground">{label}</p>
         <p className="text-sm font-bold text-primary">${payload[0].value}</p>
       </div>
     );
@@ -37,17 +37,17 @@ export const DashboardPerformanceChart: React.FC<Props> = ({
   subtitle = "Últimos 30 días (demo)",
 }) => {
   return (
-    <div className="rounded-2xl bg-card-dark border border-white/5 p-6 flex flex-col h-auto">
-      <h3 className="text-lg font-bold text-white mb-1">{title}</h3>
-      <p className="text-xs text-text-secondary mb-6">{subtitle}</p>
+    <div className="rounded-2xl bg-card border border-border p-6 flex flex-col h-auto">
+      <h3 className="text-lg font-bold text-foreground mb-1">{title}</h3>
+      <p className="text-xs text-muted-foreground mb-6">{subtitle}</p>
 
-      <div className="w-full h-[180px] bg-[#1a2138]/50 rounded-xl overflow-hidden mb-2 relative">
+      <div className="w-full h-[180px] bg-muted/50 rounded-xl overflow-hidden mb-2 relative">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="gradientAreaPrimary" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor="#28b684" stopOpacity={0.30} />
-                <stop offset="95%" stopColor="#28b684" stopOpacity={0} />
+                <stop offset="5%" stopColor="hsl(var(--primary))" stopOpacity={0.30} />
+                <stop offset="95%" stopColor="hsl(var(--primary))" stopOpacity={0} />
               </linearGradient>
             </defs>
 
@@ -57,16 +57,16 @@ export const DashboardPerformanceChart: React.FC<Props> = ({
             <Area
               type="monotone"
               dataKey="value"
-              stroke="#28b684"
+              stroke="hsl(var(--primary))"
               strokeWidth={3}
               fill="url(#gradientAreaPrimary)"
-              dot={{ r: 4, fill: "#28b684", strokeWidth: 0, fillOpacity: 0.8 }}
-              activeDot={{ r: 6, fill: "#28b684", stroke: "#fff", strokeWidth: 2 }}
+              dot={{ r: 4, fill: "hsl(var(--primary))", strokeWidth: 0, fillOpacity: 0.8 }}
+              activeDot={{ r: 6, fill: "hsl(var(--primary))", stroke: "#fff", strokeWidth: 2 }}
             />
           </AreaChart>
         </ResponsiveContainer>
 
-        <div className="absolute bottom-4 left-0 right-0 flex justify-between px-6 text-[10px] text-text-secondary pointer-events-none">
+        <div className="absolute bottom-4 left-0 right-0 flex justify-between px-6 text-[10px] text-muted-foreground pointer-events-none">
           <span>{data?.[0]?.day ?? ""}</span>
           <span>{data?.[Math.floor(data.length / 2)]?.day ?? ""}</span>
           <span>{data?.[data.length - 1]?.day ?? ""}</span>

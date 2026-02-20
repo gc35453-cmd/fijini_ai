@@ -308,22 +308,22 @@ export const DashboardPage: React.FC = () => {
       {/* Header interno del dashboard */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-white">Dashboard</h1>
-          <p className="text-sm text-text-secondary">
+          <h1 className="text-xl font-bold text-foreground">Dashboard</h1>
+          <p className="text-sm text-muted-foreground">
             Resumen del día, oportunidades destacadas y estado general del sistema.
           </p>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <div className="flex items-center gap-2 rounded-full bg-card-dark border border-white/5 px-3 py-1.5">
+          <div className="flex items-center gap-2 rounded-full bg-card border border-border px-3 py-1.5">
             <div className={`h-2 w-2 rounded-full ${error ? "bg-accent-red" : "bg-primary"} animate-pulse`} />
-            <span className="text-xs font-medium text-text-secondary">
+            <span className="text-xs font-medium text-muted-foreground">
               {error ? "Backend: Error" : "Backend: Online"}
               {systemInfo?.version ? ` • v${systemInfo.version}` : ""}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 rounded-full bg-card-dark border border-white/5 px-3 py-1.5">
+          <div className="flex items-center gap-2 rounded-full bg-card border border-border px-3 py-1.5">
             <span className="material-symbols-outlined text-[18px] text-primary">account_balance_wallet</span>
             <input
               value={bankrollInput}
@@ -331,28 +331,28 @@ export const DashboardPage: React.FC = () => {
               type="number"
               min={0}
               step={10}
-              className="w-32 bg-transparent text-sm text-white outline-none"
+              className="w-32 bg-transparent text-sm text-foreground outline-none"
               placeholder="Bankroll"
             />
-            <span className="text-xs text-text-secondary">USD</span>
+            <span className="text-xs text-muted-foreground">USD</span>
           </div>
         </div>
       </div>
 
       {loading && (
-        <div className="rounded-2xl bg-card-dark border border-white/5 p-6 text-sm text-text-secondary">
+        <div className="rounded-2xl bg-card border border-border p-6 text-sm text-muted-foreground">
           Cargando información del dashboard...
         </div>
       )}
 
       {error && (
-        <div className="rounded-2xl bg-card-dark border border-accent-red/30 p-6 text-sm text-text-secondary flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4" role="alert">
+        <div className="rounded-2xl bg-card border border-accent-red/30 p-6 text-sm text-muted-foreground flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4" role="alert">
           <span>{error}</span>
           <button
             type="button"
             onClick={() => void loadDashboard()}
             disabled={loading}
-            className="inline-flex items-center justify-center rounded-full bg-primary hover:bg-primary-hover text-black text-xs font-bold px-4 py-2 transition-colors disabled:opacity-70"
+            className="inline-flex items-center justify-center rounded-full bg-primary hover:bg-primary/85 text-primary-foreground text-xs font-bold px-4 py-2 transition-colors disabled:opacity-70"
           >
             Reintentar
           </button>
@@ -389,7 +389,7 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* Footer micro */}
-      <div className="text-xs text-text-secondary">
+      <div className="text-xs text-muted-foreground">
         Último análisis: {systemInfo?.ultimo_analisis ? `${systemInfo.ultimo_analisis.partido} (${new Date(systemInfo.ultimo_analisis.fecha).toLocaleString()})` : "—"}
       </div>
     </div>

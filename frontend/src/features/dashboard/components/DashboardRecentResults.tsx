@@ -8,24 +8,22 @@ interface Props {
 
 export const DashboardRecentResults: React.FC<Props> = ({ results, title = "Actividad reciente" }) => {
   return (
-    <div className="rounded-2xl bg-card-dark border border-white/5 p-6 flex flex-col">
-      <h3 className="text-lg font-bold text-white mb-4">{title}</h3>
+    <div className="rounded-2xl bg-card border border-border p-6 flex flex-col">
+      <h3 className="text-lg font-bold text-foreground mb-4">{title}</h3>
       <div className="flex flex-col gap-4">
         {results.length === 0 ? (
-          <p className="text-sm text-text-secondary">Sin actividad reciente.</p>
+          <p className="text-sm text-muted-foreground">Sin actividad reciente.</p>
         ) : (
           results.map((result) => {
             const isWin = result.result === "win";
             const isLoss = result.result === "loss";
-            const isPending = result.result === "pending";
-
             const colorClass = isWin
               ? "text-primary"
               : isLoss
                 ? "text-accent-red"
-                : "text-text-secondary";
+                : "text-muted-foreground";
 
-            const barClass = isWin ? "bg-primary" : isLoss ? "bg-accent-red" : "bg-white/10";
+            const barClass = isWin ? "bg-primary" : isLoss ? "bg-accent-red" : "bg-muted";
 
             const amountText =
               result.amount == null
@@ -39,13 +37,13 @@ export const DashboardRecentResults: React.FC<Props> = ({ results, title = "Acti
                 <div className={`h-10 w-1 ${barClass} rounded-full`} />
                 <div className="flex-1">
                   <div className="flex justify-between items-center mb-1 gap-3">
-                    <span className="text-sm font-bold text-white truncate" title={result.match}>
+                    <span className="text-sm font-bold text-foreground truncate" title={result.match}>
                       {result.match}
                     </span>
                     <span className={`text-xs ${colorClass} font-bold whitespace-nowrap`}>{amountText}</span>
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-text-secondary">
-                    <span className="bg-white/10 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold text-white/80">
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="bg-muted px-1.5 py-0.5 rounded text-[10px] uppercase font-bold text-foreground/80">
                       {result.leagueShort}
                     </span>
                     <span className="truncate" title={result.prediction}>Predicción: {result.prediction}</span>

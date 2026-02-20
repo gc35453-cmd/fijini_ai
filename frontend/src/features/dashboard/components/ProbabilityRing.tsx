@@ -26,7 +26,7 @@ export const ProbabilityRing: React.FC<ProbabilityRingProps> = ({
     <div style={{ height: size, width: size }} className="relative shrink-0">
       <svg className="h-full w-full -rotate-90" viewBox="0 0 36 36">
         <path
-          className="text-white/10"
+          className="text-muted"
           d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
           fill="none"
           stroke="currentColor"
@@ -43,7 +43,7 @@ export const ProbabilityRing: React.FC<ProbabilityRingProps> = ({
           strokeWidth="4"
         />
       </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-white">
+      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-foreground">
         {Math.round(percent)}%
       </span>
     </div>
