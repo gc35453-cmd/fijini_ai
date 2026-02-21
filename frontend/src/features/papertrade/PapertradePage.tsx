@@ -12,6 +12,24 @@ import type {
   PapertradePickResponse,
   PapertradeSummaryResponse,
 } from "../../api/papertrade";
+import apiClient from "../../lib/apiClient";
+
+interface CalibrationBucket {
+  bucket: string;
+  n: number;
+  mean_predicted: number;
+  observed_rate: number;
+  calibration_error: number;
+}
+
+interface CalibrationReport {
+  n_samples: number;
+  brier_score: number | null;
+  log_loss: number | null;
+  ece: number | null;
+  buckets: CalibrationBucket[];
+  by_market: Record<string, { n: number; brier_score: number; log_loss: number }>;
+}
 
 type PickFormState = {
   snapshot_date: string;
@@ -79,17 +97,20 @@ export const PapertradePage: React.FC = () => {
   const [pickResult, setPickResult] = useState<PapertradePickResponse | null>(null);
   const [settleCount, setSettleCount] = useState<number | null>(null);
   const [clvUpdated, setClvUpdated] = useState<number | null>(null);
+  const [calibration, setCalibration] = useState<CalibrationReport | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [summaryRes, betsRes] = await Promise.all([
+      const [summaryRes, betsRes, calibRes] = await Promise.all([
         papertradeSummary(),
         papertradeListBets({ limit: 200, offset: 0 }),
+        apiClient.get<CalibrationReport>("/papertrade/calibration-report").then((r) => r.data).catch(() => null),
       ]);
       setSummary(summaryRes);
       setBets(betsRes);
+      setCalibration(calibRes);
     } catch (err) {
       console.error("Error loading papertrade data", err);
       setError("No se pudo cargar papertrade.");
@@ -488,6 +509,81 @@ export const PapertradePage: React.FC = () => {
             )}
           </tbody>
         </table>
+      </section>
+
+      {/* Calibration Report */}
+      <section className="bg-muted border border-border rounded-2xl p-4">
+        <h2 className="text-foreground font-semibold mb-3">Calibration Report</h2>
+        {!calibration || calibration.n_samples === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {loading ? "Loading..." : "No settled signals with probabilities yet."}
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <div className="bg-secondary rounded-lg p-3">
+                <div className="text-xs text-muted-foreground">Samples</div>
+                <div className="text-foreground font-bold">{calibration.n_samples}</div>
+              </div>
+              <div className="bg-secondary rounded-lg p-3">
+                <div className="text-xs text-muted-foreground">Brier Score</div>
+                <div className="text-foreground font-bold">{formatNum(calibration.brier_score, 4)}</div>
+              </div>
+              <div className="bg-secondary rounded-lg p-3">
+                <div className="text-xs text-muted-foreground">Log Loss</div>
+                <div className="text-foreground font-bold">{formatNum(calibration.log_loss, 4)}</div>
+              </div>
+              <div className="bg-secondary rounded-lg p-3">
+                <div className="text-xs text-muted-foreground">ECE</div>
+                <div className="text-foreground font-bold">{formatNum(calibration.ece, 4)}</div>
+              </div>
+            </div>
+
+            {calibration.buckets.length > 0 && (
+              <div className="overflow-x-auto mb-4">
+                <h3 className="text-sm text-muted-foreground mb-2">Reliability Buckets</h3>
+                <table className="w-full text-sm min-w-[500px]">
+                  <thead>
+                    <tr className="text-left text-muted-foreground border-b border-border">
+                      <th className="py-2 pr-3">Bucket</th>
+                      <th className="py-2 pr-3 text-right">n</th>
+                      <th className="py-2 pr-3 text-right">Mean Pred</th>
+                      <th className="py-2 pr-3 text-right">Obs Rate</th>
+                      <th className="py-2 pr-3 text-right">Error</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {calibration.buckets.map((b) => (
+                      <tr key={b.bucket} className="border-b border-border">
+                        <td className="py-2 pr-3 text-foreground">{b.bucket}</td>
+                        <td className="py-2 pr-3 text-right text-foreground">{b.n}</td>
+                        <td className="py-2 pr-3 text-right text-foreground">{formatNum(b.mean_predicted, 4)}</td>
+                        <td className="py-2 pr-3 text-right text-foreground">{formatNum(b.observed_rate, 4)}</td>
+                        <td className="py-2 pr-3 text-right text-foreground">{formatNum(b.calibration_error, 4)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {Object.keys(calibration.by_market).length > 0 && (
+              <div>
+                <h3 className="text-sm text-muted-foreground mb-2">By Market</h3>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {Object.entries(calibration.by_market).map(([mid, m]) => (
+                    <div key={mid} className="bg-secondary rounded-lg p-3 border border-border">
+                      <div className="text-xs text-muted-foreground">Market {mid}</div>
+                      <div className="text-foreground text-sm">
+                        n={m.n} · Brier={formatNum(m.brier_score, 4)} · LL={formatNum(m.log_loss, 4)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </section>
     </div>
   );
