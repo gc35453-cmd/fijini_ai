@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useSettings, type SettingsState, type SettingsTabId } from "../../hooks/useSettings";
 import { useTheme } from "../../providers/ThemeProvider";
+import apiClient from "../../lib/apiClient";
 
 interface SettingsTabsProps {
   activeTab: SettingsTabId;
@@ -299,15 +300,157 @@ interface SettingsActionProps {
   onNotImplemented: () => void;
 }
 
+interface SystemHealthData {
+  status: string;
+  version?: string;
+  database?: { status: string; info?: string };
+  ai_engine?: { status: string; info?: string };
+  timestamp?: string;
+}
+
+interface SystemInfoData {
+  estadisticas?: {
+    analisis_realizados?: number;
+    partidos_registrados?: number;
+    usuarios?: number;
+  };
+  ultimo_analisis?: { fecha: string; partido: string } | null;
+  timestamp?: string;
+}
+
 const SettingsSystemSection: React.FC<SettingsActionProps> = ({
   onNotImplemented,
 }) => {
+  const [health, setHealth] = useState<SystemHealthData | null>(null);
+  const [info, setInfo] = useState<SystemInfoData | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const [h, i] = await Promise.all([
+        apiClient.get<SystemHealthData>("/system/health"),
+        apiClient.get<SystemInfoData>("/system/info"),
+      ]);
+      setHealth(h.data);
+      setInfo(i.data);
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const statusColor = (s?: string) => {
+    if (s === "ok" || s === "loaded") return "text-primary";
+    if (s === "degraded") return "text-accent-amber";
+    return "text-muted-foreground";
+  };
+
+  const statusDot = (s?: string) => {
+    if (s === "ok" || s === "loaded") return "bg-primary";
+    if (s === "degraded") return "bg-accent-amber";
+    return "bg-muted-foreground";
+  };
+
   return (
     <section className="pt-8">
       <h2 className="text-xl font-bold text-foreground mb-6 border-l-4 border-primary pl-3">
         System Status &amp; Integrations
       </h2>
+
+      {loadError && (
+        <div className="mb-4 flex items-center justify-between bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
+          <span>No disponible</span>
+          <button type="button" onClick={() => void load()} className="text-xs font-bold">Reintentar</button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {/* System Health */}
+        <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col gap-4">
+          <h3 className="text-lg font-bold text-foreground mb-2 flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary">monitor_heart</span>
+            System Health
+          </h3>
+
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Cargando...</p>
+          ) : !health ? (
+            <p className="text-sm text-muted-foreground">Sin datos</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-secondary rounded-lg p-3 border border-border">
+                <p className="text-[11px] text-muted-foreground uppercase font-semibold">Status</p>
+                <p className={`text-sm font-semibold ${statusColor(health.status)} flex items-center gap-1`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${statusDot(health.status)}`} />
+                  {health.status}
+                </p>
+              </div>
+              <div className="bg-secondary rounded-lg p-3 border border-border">
+                <p className="text-[11px] text-muted-foreground uppercase font-semibold">Version</p>
+                <p className="text-sm font-bold text-foreground">{health.version ?? "—"}</p>
+              </div>
+              <div className="bg-secondary rounded-lg p-3 border border-border">
+                <p className="text-[11px] text-muted-foreground uppercase font-semibold">Database</p>
+                <p className={`text-sm font-semibold ${statusColor(health.database?.status)} flex items-center gap-1`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${statusDot(health.database?.status)}`} />
+                  {health.database?.status ?? "—"}
+                </p>
+                {health.database?.info && <p className="text-[11px] text-muted-foreground">{health.database.info}</p>}
+              </div>
+              <div className="bg-secondary rounded-lg p-3 border border-border">
+                <p className="text-[11px] text-muted-foreground uppercase font-semibold">AI Engine</p>
+                <p className={`text-sm font-semibold ${statusColor(health.ai_engine?.status)} flex items-center gap-1`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${statusDot(health.ai_engine?.status)}`} />
+                  {health.ai_engine?.status ?? "—"}
+                </p>
+                {health.ai_engine?.info && <p className="text-[11px] text-muted-foreground">{health.ai_engine.info}</p>}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* System Info / Stats */}
+        <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col gap-4">
+          <h3 className="text-lg font-bold text-foreground mb-2 flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary">database</span>
+            System Stats
+          </h3>
+
+          {loading ? (
+            <p className="text-sm text-muted-foreground">Cargando...</p>
+          ) : !info ? (
+            <p className="text-sm text-muted-foreground">Sin datos</p>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">Análisis realizados</span>
+                <span className="font-bold text-foreground">{info.estadisticas?.analisis_realizados ?? 0}</span>
+              </div>
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">Partidos registrados</span>
+                <span className="font-bold text-foreground">{info.estadisticas?.partidos_registrados ?? 0}</span>
+              </div>
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">Usuarios</span>
+                <span className="font-bold text-foreground">{info.estadisticas?.usuarios ?? 0}</span>
+              </div>
+              {info.ultimo_analisis && (
+                <div className="pt-2 border-t border-border">
+                  <p className="text-[11px] text-muted-foreground uppercase font-semibold">Último análisis</p>
+                  <p className="text-sm text-foreground">{info.ultimo_analisis.partido}</p>
+                  <p className="text-xs text-muted-foreground">{new Date(info.ultimo_analisis.fecha).toLocaleString()}</p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* API Connections */}
         <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col h-full">
           <h3 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
@@ -315,174 +458,34 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
             API Connections
           </h3>
           <div className="space-y-4 flex-1">
-            {/* API Football */}
             <div className="flex items-center justify-between p-3 bg-secondary rounded-lg border border-border">
               <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-foreground">
-                  sports_soccer
-                </span>
+                <span className="material-symbols-outlined text-foreground">sports_soccer</span>
                 <span className="text-sm font-medium">API-Football</span>
               </div>
-              <span className="px-2 py-1 bg-green-500/20 text-green-400 text-xs font-bold rounded-md flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-green-400" />
+              <span className="px-2 py-1 bg-primary/20 text-primary text-xs font-bold rounded-md flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-primary" />
                 Connected
               </span>
             </div>
-
-            {/* SofaScore / Scraper */}
             <div className="flex items-center justify-between p-3 bg-secondary rounded-lg border border-border">
               <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-foreground">
-                  bar_chart
-                </span>
-                <span className="text-sm font-medium">Scraper SofaScore</span>
-              </div>
-              <span className="px-2 py-1 bg-amber-500/20 text-amber-300 text-xs font-bold rounded-md flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
-                Partial
-              </span>
-            </div>
-
-            {/* Odds Provider */}
-            <div className="flex items-center justify-between p-3 bg-secondary rounded-lg border border-border">
-              <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-foreground">
-                  show_chart
-                </span>
+                <span className="material-symbols-outlined text-foreground">show_chart</span>
                 <span className="text-sm font-medium">Odds Provider</span>
               </div>
-              <span className="px-2 py-1 bg-yellow-500/20 text-yellow-400 text-xs font-bold rounded-md flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-yellow-400" />
+              <span className="px-2 py-1 bg-accent-amber/20 text-accent-amber text-xs font-bold rounded-md flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-accent-amber" />
                 Config req.
               </span>
             </div>
           </div>
-
-          {/* API key placeholder */}
           <div className="pt-4">
-            <label className="text-xs text-muted-foreground uppercase font-semibold">
-              API Key (Football)
-            </label>
+            <label className="text-xs text-muted-foreground uppercase font-semibold">API Key (Football)</label>
             <div className="flex gap-2 mt-1">
-              <input
-                type="text"
-                className="bg-secondary text-muted-foreground text-sm border border-border rounded-lg px-3 py-1.5 flex-1"
-                disabled
-                title="Próximamente"
-                value="••••••••••••••••aB49"
-              />
-              <button
-                type="button"
-                onClick={onNotImplemented}
-                className="text-primary hover:text-foreground text-xs font-bold uppercase px-2 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
-                title="Próximamente"
-              >
-                Update
-              </button>
+              <input type="text" className="bg-secondary text-muted-foreground text-sm border border-border rounded-lg px-3 py-1.5 flex-1" disabled value="••••••••••••••••aB49" />
+              <button type="button" onClick={onNotImplemented} className="text-primary hover:text-foreground text-xs font-bold uppercase px-2 transition-colors opacity-60" title="Próximamente">Update</button>
             </div>
           </div>
-        </div>
-
-        {/* System Health */}
-        <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col gap-4">
-          <h3 className="text-lg font-bold text-foreground mb-2 flex items-center gap-2">
-            <span className="material-symbols-outlined text-primary">
-              monitor_heart
-            </span>
-            System Health
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            Estado general del backend, base de datos y tareas programadas.
-          </p>
-
-          <div className="grid grid-cols-2 gap-3 pt-2">
-            <div className="bg-secondary rounded-lg p-3 border border-border">
-              <p className="text-[11px] text-muted-foreground uppercase font-semibold">
-                CPU Load
-              </p>
-              <p className="text-lg font-bold text-foreground">21%</p>
-              <p className="text-[11px] text-muted-foreground">
-                Promedio últimos 5 min.
-              </p>
-            </div>
-            <div className="bg-secondary rounded-lg p-3 border border-border">
-              <p className="text-[11px] text-muted-foreground uppercase font-semibold">
-                Memoria
-              </p>
-              <p className="text-lg font-bold text-foreground">3.1 GB</p>
-              <p className="text-[11px] text-muted-foreground">
-                De 8 GB asignados.
-              </p>
-            </div>
-            <div className="bg-secondary rounded-lg p-3 border border-border">
-              <p className="text-[11px] text-muted-foreground uppercase font-semibold">
-                DB Status
-              </p>
-              <p className="text-sm font-semibold text-emerald-400 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                Online
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                SQLite / fijini.db
-              </p>
-            </div>
-            <div className="bg-secondary rounded-lg p-3 border border-border">
-              <p className="text-[11px] text-muted-foreground uppercase font-semibold">
-                Scheduler
-              </p>
-              <p className="text-sm font-semibold text-amber-300 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
-                Parcial
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                Revisar tareas pendientes.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Storage & Logs */}
-        <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col justify-between">
-          <div>
-            <h3 className="text-lg font-bold text-foreground mb-2 flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary">
-                database
-              </span>
-              Storage &amp; Logs
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Uso de disco de la base local y políticas de limpieza de logs.
-            </p>
-
-            <div className="mt-4 space-y-3">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Base de datos</span>
-                <span className="font-medium text-foreground">412 MB</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
-                <div className="h-full w-2/5 bg-primary" />
-              </div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Logs</span>
-                <span className="font-medium text-foreground">75 MB</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-secondary overflow-hidden">
-                <div className="h-full w-1/5 bg-primary/70" />
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className="mt-5 inline-flex items-center justify-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground px-3 py-2 rounded-full border border-border hover:border-primary/60 transition-colors disabled:opacity-60 disabled:cursor-not-allowed opacity-60"
-            onClick={onNotImplemented}
-            title="Próximamente"
-          >
-            <span className="material-symbols-outlined text-sm">
-              auto_delete
-            </span>
-            Limpiar logs antiguos
-          </button>
         </div>
       </div>
     </section>
