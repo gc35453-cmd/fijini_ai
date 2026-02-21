@@ -18,14 +18,19 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from backend.papertrade_scope import TARGET_MARKET_IDS
-from backend.services.value_report_service import build_value_report
+from backend.papertrade_scope import REF_BOOKMAKER_ID, TARGET_MARKET_IDS
+from backend.services.value_report_service import (
+    REQUIRED_SELECTIONS_BY_MARKET,
+    build_value_report,
+)
 
 EXEC_BOOKMAKER_ID = 11
 EXEC_BOOKMAKER_NAME = "1xBet"
+REF_BOOKMAKER_NAME = "Pinnacle"
 DEFAULT_EXEC_BOOKMAKER_IDS = (EXEC_BOOKMAKER_ID,)
 SOURCE_API_FOOTBALL = "api_football"
 STAGE_B_NOTE = "stage-b: model-based fair odds (no external baseline bookmaker)"
+STAGE_B_REF_NOTE = "stage-b+ref: model EV + Pinnacle-derived edge"
 
 LEAGUE_ID = 78
 SEASON = 2025
@@ -88,6 +93,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pvs_fixture_id ON prematch_value_signals (fixture_id);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pvs_snapshot_date ON prematch_value_signals (snapshot_date);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pvs_market_id ON prematch_value_signals (market_id);")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_pvs_snapshot_status ON prematch_value_signals (snapshot_date, status, market_id);")
     conn.commit()
 
 
@@ -287,6 +293,75 @@ def _normalization_candidate_from_row(row: sqlite3.Row) -> Optional[float]:
     return float(candidate)
 
 
+def load_pinnacle_devigged_probs(
+    conn: sqlite3.Connection,
+    fixture_id: int,
+    source: str = SOURCE_API_FOOTBALL,
+) -> Dict[int, Dict[str, Dict[str, Optional[float]]]]:
+    """Load Pinnacle odds and return devigged probabilities per market/selection.
+
+    Returns ``{market_id: {selection_key: {"prob": float, "odds": float}}}``
+    for every market where Pinnacle has a complete selection set.
+    """
+    ref_book_id = int(REF_BOOKMAKER_ID)
+    market_placeholders = ", ".join("?" for _ in MARKET_IDS)
+
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(
+        f"""
+        SELECT market_id, selection_key, odds, captured_at_utc, line
+        FROM odds_snapshots
+        WHERE fixture_id = ?
+          AND bookmaker_id = ?
+          AND source = ?
+          AND market_id IN ({market_placeholders})
+          AND (market_id <> 5 OR (line IS NOT NULL AND ABS(line - 2.5) < 1e-9))
+        ORDER BY captured_at_utc DESC, id DESC
+        """,
+        (int(fixture_id), ref_book_id, str(source), *MARKET_IDS),
+    ).fetchall()
+
+    if not rows:
+        return {}
+
+    # Keep latest row per (market_id, selection_key)
+    latest: Dict[Tuple[int, str], float] = {}
+    for row in rows:
+        mid = int(row["market_id"])
+        sel = str(row["selection_key"]).strip().lower()
+        key = (mid, sel)
+        if key not in latest:
+            odds_val = _to_float(row["odds"])
+            if odds_val is not None and odds_val > 0:
+                latest[key] = odds_val
+
+    # Group by market_id, check completeness, devig
+    result: Dict[int, Dict[str, Dict[str, Optional[float]]]] = {}
+    for mid, required_sels in REQUIRED_SELECTIONS_BY_MARKET.items():
+        odds_by_sel: Dict[str, float] = {}
+        for sel in required_sels:
+            key = (mid, sel)
+            if key in latest:
+                odds_by_sel[sel] = latest[key]
+
+        if len(odds_by_sel) != len(required_sels):
+            continue  # Incomplete market — skip
+
+        # Devig: divide implied prob by overround
+        implied_sum = sum(1.0 / o for o in odds_by_sel.values())
+        if implied_sum <= 0:
+            continue
+
+        market_result: Dict[str, Dict[str, Optional[float]]] = {}
+        for sel, odds_val in odds_by_sel.items():
+            raw_implied = 1.0 / odds_val
+            devigged = raw_implied / implied_sum
+            market_result[sel] = {"prob": devigged, "odds": odds_val}
+        result[mid] = market_result
+
+    return result
+
+
 def backfill_missing_p_ref_novig(
     conn: sqlite3.Connection,
     market_ids: Iterable[int] = MARKET_IDS_REQUIRING_REF_NOVIG,
@@ -444,7 +519,7 @@ def outcome_for_selection(
     goals_away: Optional[int],
     status: Optional[str],
 ) -> Optional[int]:
-    if status != "FT":
+    if not status or str(status).strip().upper() not in ("FT", "AET", "PEN"):
         return None
     if goals_home is None or goals_away is None:
         return None
@@ -505,6 +580,8 @@ def compute_and_upsert(
     computed_at = utc_now_z()
     upserts = 0
 
+    ref_hits = 0
+
     for fid in sorted(fixture_meta.keys()):
         meta = fixture_meta[fid]
         kickoff_utc = meta.get("kickoff_utc")
@@ -523,6 +600,9 @@ def compute_and_upsert(
         )
         items = list(report.get("items") or [])
 
+        # Load Pinnacle devigged probs for this fixture (may be empty)
+        pinnacle_probs = load_pinnacle_devigged_probs(conn, int(fid), source=str(source))
+
         for item in items:
             odd_exec = _to_float(item.get("odds"))
             if odd_exec is None or odd_exec <= 0.0:
@@ -530,16 +610,44 @@ def compute_and_upsert(
 
             market_id = int(item["market_id"])
             selection = _selection_label(item)
+            selection_key = str(item.get("selection_key") or "").strip().lower()
             model_prob = _coerce_model_prob(item.get("model_prob"), float(odd_exec))
-            fair_odds = 1.0 / float(model_prob)
-            edge = float(odd_exec) / float(fair_odds) - 1.0
 
+            # ev_market: always model-based
             ev_market = _to_float(item.get("ev"))
             if ev_market is None:
                 ev_market = float(model_prob) * float(odd_exec) - 1.0
 
-            reason = str(item.get("reason") or "").strip()
-            note = STAGE_B_NOTE if not reason else f"{STAGE_B_NOTE}; {reason}"
+            # Check if Pinnacle data is available for this market/selection
+            pinnacle_market = pinnacle_probs.get(market_id, {})
+            pinnacle_sel = pinnacle_market.get(selection_key)
+
+            if pinnacle_sel is not None and pinnacle_sel.get("prob"):
+                # Pinnacle available: edge = market edge (exec vs Pinnacle fair)
+                ref_prob = float(pinnacle_sel["prob"])
+                ref_odds = float(pinnacle_sel["odds"])
+                ref_fair_odds = 1.0 / ref_prob
+                edge = float(odd_exec) / ref_fair_odds - 1.0
+                p_ref_raw = 1.0 / ref_odds  # raw implied (not devigged)
+                p_ref_novig = ref_prob  # devigged
+                odd_ref = ref_odds
+                ref_book_id = int(REF_BOOKMAKER_ID)
+                ref_book_name = REF_BOOKMAKER_NAME
+                fair_odds = ref_fair_odds
+                reason = str(item.get("reason") or "").strip()
+                note = STAGE_B_REF_NOTE if not reason else f"{STAGE_B_REF_NOTE}; {reason}"
+                ref_hits += 1
+            else:
+                # Pinnacle not available: fallback to model-based (old behavior)
+                fair_odds = 1.0 / float(model_prob)
+                edge = float(odd_exec) / fair_odds - 1.0
+                p_ref_raw = float(model_prob)
+                p_ref_novig = float(model_prob)
+                odd_ref = None
+                ref_book_id = EXEC_BOOKMAKER_ID
+                ref_book_name = EXEC_BOOKMAKER_NAME
+                reason = str(item.get("reason") or "").strip()
+                note = STAGE_B_NOTE if not reason else f"{STAGE_B_NOTE}; {reason}"
 
             outc = outcome_for_selection(
                 market_id=market_id,
@@ -601,14 +709,14 @@ def compute_and_upsert(
                     market_id,
                     _market_name(market_id),
                     selection,
+                    ref_book_id,
+                    ref_book_name,
                     EXEC_BOOKMAKER_ID,
                     EXEC_BOOKMAKER_NAME,
-                    EXEC_BOOKMAKER_ID,
-                    EXEC_BOOKMAKER_NAME,
-                    None,
+                    odd_ref,
                     float(odd_exec),
-                    float(model_prob),
-                    float(model_prob),
+                    float(p_ref_raw),
+                    float(p_ref_novig),
                     float(fair_odds),
                     float(edge),
                     float(ev_market),
@@ -629,6 +737,7 @@ def compute_and_upsert(
         "snapshot_date": snapshot_prefix,
         "fixtures_seen": len(fixture_meta),
         "rows_upserted": upserts,
+        "rows_with_pinnacle_ref": ref_hits,
         "rows_backfilled": rows_backfilled,
         "computed_at_utc": computed_at,
     }

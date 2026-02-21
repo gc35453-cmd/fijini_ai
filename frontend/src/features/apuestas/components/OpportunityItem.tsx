@@ -34,7 +34,7 @@ function typeDotClass(type: OpportunityVM["type"]) {
     case "DREAMER":
       return "bg-accent-magenta";
     default:
-      return "bg-text-muted";
+      return "bg-muted-foreground";
   }
 }
 

@@ -7,14 +7,18 @@ import { ApuestaResponse } from "../../types";
 export const ApuestasHistorialPage = () => {
   const api = useApi();
   const [apuestas, setApuestas] = useState<ApuestaResponse[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get("/apuestas/historial").then(res => setApuestas(res.data.apuestas));
+    api.get("/apuestas/historial")
+      .then(res => setApuestas(res.data?.apuestas ?? []))
+      .catch(() => setError("Error al cargar el historial de apuestas."));
   }, [api]);
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-foreground">Mis Apuestas</h1>
+      {error && <p className="text-destructive text-sm">{error}</p>}
       <Card>
         <table className="w-full text-left">
             <thead>

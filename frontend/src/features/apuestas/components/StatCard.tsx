@@ -71,10 +71,7 @@ export const StatCard: React.FC<StatCardProps> = ({ stat }) => {
 
       <div className="flex justify-between items-start z-10">
         <span
-          className={`${stat.colorClass.replace(
-            "text-",
-            "text-opacity-80 ",
-          )} text-sm font-bold flex items-center gap-1`}
+          className={`${stat.colorClass} opacity-80 text-sm font-bold flex items-center gap-1`}
         >
           {isPro && (
             <span className="size-2 rounded-full bg-primary animate-pulse mr-1" />

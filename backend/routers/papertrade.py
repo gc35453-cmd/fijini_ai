@@ -11,13 +11,14 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend import database, schemas
 from backend.deps.auth import get_current_user
-from backend.papertrade_scope import TARGET_BOOKMAKER_ID, TARGET_MARKET_IDS
+from backend.papertrade_scope import ALLOWED_SYNC_BOOKMAKER_IDS, REF_BOOKMAKER_ID, TARGET_BOOKMAKER_ID, TARGET_MARKET_IDS
 from backend.services import api_football_service
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema, sync_odds_for_fixture_ids
 from backend.services.sqlite_path import normalize_sqlite_path
 from backend.services.value_report_service import build_value_report
 from scripts.papertrade_bundesliga_value_signals import (
     FINAL_STATUSES,
+    capture_closing_odds,
     ensure_fixtures_results_integrity,
     ensure_paper_bets_schema,
     get_latest_snapshot_date,
@@ -153,11 +154,14 @@ def _extract_fixture_kickoff_utc(item: Dict[str, Any]) -> Optional[str]:
 class PickRequest(BaseModel):
     snapshot_date: Optional[str] = None
     market_id: Optional[int] = None
-    min_edge: float = 0.0
-    min_ev: float = 0.0
+    min_edge: float = 0.03
+    min_ev: float = 0.02
     only_complete_baseline: bool = True
     include_incomplete: bool = False
     limit: int = Field(default=10, ge=1, le=1000)
+    min_odds: float = Field(default=1.10, ge=1.01)
+    max_odds: float = Field(default=8.0, ge=1.01)
+    max_bets_per_fixture: int = Field(default=1, ge=0)
 
 
 class FixtureResultUpsertItem(BaseModel):
@@ -233,7 +237,7 @@ class SyncResultsRequest(BaseModel):
 
 
 class SyncOddsRequest(BaseModel):
-    fixture_ids: List[int] = Field(..., min_length=1)
+    fixture_ids: List[int] = Field(..., min_length=1, max_length=200)
     bookmaker_id: int = Field(default=TARGET_BOOKMAKER_ID, ge=1)
     captured_at_utc: Optional[str] = None
     is_closing: bool = False
@@ -302,30 +306,38 @@ def papertrade_pick(payload: PickRequest) -> Dict[str, Any]:
                 only_complete_baseline=payload.only_complete_baseline,
                 include_incomplete=payload.include_incomplete,
                 limit=payload.limit,
+                min_odds=payload.min_odds,
+                max_odds=payload.max_odds,
+                max_bets_per_fixture=payload.max_bets_per_fixture,
             )
     except sqlite3.OperationalError as exc:
-        raise HTTPException(status_code=500, detail=f"Database error while picking paper bets: {exc}") from exc
+        logger.exception("Database error while picking paper bets")
+        raise HTTPException(status_code=500, detail="Database error while picking paper bets") from exc
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected error while picking paper bets: {exc}") from exc
+        logger.exception("Unexpected error while picking paper bets")
+        raise HTTPException(status_code=500, detail="Unexpected error while picking paper bets") from exc
 
     return {
         "snapshot_date_used": snapshot_date_used,
         "candidates_seen": out["candidates_seen"],
         "skipped_incomplete": out["skipped_incomplete"],
+        "skipped_correlated": out.get("skipped_correlated", 0),
         "picked_rows_inserted": out["picked_rows_inserted"],
         "skipped_existing": out["skipped_existing"],
     }
 
 
 @router.post("/settle")
-def papertrade_settle() -> Dict[str, int]:
+def papertrade_settle() -> Dict[str, Any]:
     db_path = _get_database_path()
     try:
         with sqlite3.connect(db_path) as conn:
             ensure_paper_bets_schema(conn)
             ensure_fixtures_results_integrity(conn)
+            # Capture closing odds before settling (CLV tracking)
+            clv_updated = capture_closing_odds(conn)
             pending_before = conn.execute(
                 "SELECT COUNT(*) FROM paper_bets WHERE result IS NULL"
             ).fetchone()[0]
@@ -335,11 +347,13 @@ def papertrade_settle() -> Dict[str, int]:
             ).fetchone()[0]
             settled_count = max(0, int(pending_before) - int(pending_after))
     except sqlite3.OperationalError as exc:
-        raise HTTPException(status_code=500, detail=f"Database error while settling paper bets: {exc}") from exc
+        logger.exception("Database error while settling paper bets")
+        raise HTTPException(status_code=500, detail="Database error while settling paper bets") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected error while settling paper bets: {exc}") from exc
+        logger.exception("Unexpected error while settling paper bets")
+        raise HTTPException(status_code=500, detail="Unexpected error while settling paper bets") from exc
 
-    return {"settled_count": int(settled_count)}
+    return {"settled_count": int(settled_count), "clv_updated": int(clv_updated)}
 
 
 @router.get("/pending")
@@ -492,9 +506,11 @@ def papertrade_pending(
                     (str(snapshot_date_used), int(limit), str(snapshot_date_used)),
                 ).fetchall()
     except sqlite3.OperationalError as exc:
-        raise HTTPException(status_code=500, detail=f"Database error while reading pending paper bets: {exc}") from exc
+        logger.exception("Database error while reading pending paper bets")
+        raise HTTPException(status_code=500, detail="Database error while reading pending paper bets") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected error while reading pending paper bets: {exc}") from exc
+        logger.exception("Unexpected error while reading pending paper bets")
+        raise HTTPException(status_code=500, detail="Unexpected error while reading pending paper bets") from exc
 
     fixtures_by_id: Dict[int, Dict[str, Any]] = {}
     fixture_order: List[int] = []
@@ -567,7 +583,7 @@ def papertrade_upsert_fixtures_results(
             if has_updated_at_utc:
                 rows = [
                     (
-                        str(item.status),
+                        str(item.status).strip().upper(),
                         *_effective_goals(item),
                         item.kickoff_utc,
                         now_utc,
@@ -591,7 +607,7 @@ def papertrade_upsert_fixtures_results(
             else:
                 rows = [
                     (
-                        str(item.status),
+                        str(item.status).strip().upper(),
                         *_effective_goals(item),
                         item.kickoff_utc,
                         int(item.fixture_id),
@@ -614,13 +630,16 @@ def papertrade_upsert_fixtures_results(
     except HTTPException:
         raise
     except sqlite3.OperationalError as exc:
-        raise HTTPException(status_code=500, detail=f"Database error while upserting fixture results: {exc}") from exc
+        logger.exception("Database error while upserting fixture results")
+        raise HTTPException(status_code=500, detail="Database error while upserting fixture results") from exc
     except sqlite3.IntegrityError as exc:
-        raise HTTPException(status_code=500, detail=f"Integrity error while upserting fixture results: {exc}") from exc
+        logger.exception("Integrity error while upserting fixture results")
+        raise HTTPException(status_code=500, detail="Integrity error while upserting fixture results") from exc
     except Exception as exc:
+        logger.exception("Unexpected error while upserting fixture results")
         raise HTTPException(
             status_code=500,
-            detail=f"Unexpected error while upserting fixture results: {exc}",
+            detail="Unexpected error while upserting fixture results",
         ) from exc
 
     return FixturesResultsUpsertResponse(upserted=len(rows))
@@ -802,8 +821,9 @@ def papertrade_sync_results(
                 if api_error is None:
                     not_returned_fixture_ids = [fid for fid in target_ids if fid not in fixtures_by_id]
 
-                has_updated_at_utc = "updated_at_utc" in _fixtures_results_columns(conn)
-                has_kickoff_utc = "kickoff_utc" in _fixtures_results_columns(conn)
+                fr_cols = _fixtures_results_columns(conn)
+                has_updated_at_utc = "updated_at_utc" in fr_cols
+                has_kickoff_utc = "kickoff_utc" in fr_cols
                 now_utc = _utc_now_z()
 
                 if api_error is not None:
@@ -923,9 +943,11 @@ def papertrade_sync_results(
     except HTTPException:
         raise
     except sqlite3.OperationalError as exc:
-        raise HTTPException(status_code=500, detail=f"Database error while syncing fixture results: {exc}") from exc
+        logger.exception("Database error while syncing fixture results")
+        raise HTTPException(status_code=500, detail="Database error while syncing fixture results") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected error while syncing fixture results: {exc}") from exc
+        logger.exception("Unexpected error while syncing fixture results")
+        raise HTTPException(status_code=500, detail="Unexpected error while syncing fixture results") from exc
 
     return {
         "requested": int(requested),
@@ -955,10 +977,14 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
             detail="Database path does not exist for /papertrade/sync-odds. Refusing to create a new SQLite file.",
         )
 
-    if int(payload.bookmaker_id) != int(TARGET_BOOKMAKER_ID):
+    requested_bookmaker_id = int(payload.bookmaker_id)
+    if requested_bookmaker_id not in ALLOWED_SYNC_BOOKMAKER_IDS:
         raise HTTPException(
             status_code=422,
-            detail=f"bookmaker_id must be {int(TARGET_BOOKMAKER_ID)} for /papertrade/sync-odds.",
+            detail=(
+                f"bookmaker_id must be one of {list(ALLOWED_SYNC_BOOKMAKER_IDS)} "
+                f"for /papertrade/sync-odds."
+            ),
         )
 
     if not api_football_service.has_api_key_configured():
@@ -980,22 +1006,24 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
                 fixture_ids=list(payload.fixture_ids),
                 fetch_fixture_odds=lambda fixture_id: api_football_service.fetch_odds_by_fixture_meta(
                     fixture_id,
-                    bookmaker_id=int(TARGET_BOOKMAKER_ID),
+                    bookmaker_id=requested_bookmaker_id,
                 ),
                 source=str(payload.source),
                 captured_at_utc=captured_at_utc,
                 is_closing=bool(payload.is_closing),
                 fixture_teams_by_id=fixture_teams_by_id,
-                allowed_bookmaker_ids=(int(TARGET_BOOKMAKER_ID),),
+                allowed_bookmaker_ids=(requested_bookmaker_id,),
                 allowed_market_ids=tuple(int(market_id) for market_id in TARGET_MARKET_IDS),
             )
             conn.commit()
     except HTTPException:
         raise
     except sqlite3.OperationalError as exc:
-        raise HTTPException(status_code=500, detail=f"Database error while syncing odds snapshots: {exc}") from exc
+        logger.exception("Database error while syncing odds snapshots")
+        raise HTTPException(status_code=500, detail="Database error while syncing odds snapshots") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected error while syncing odds snapshots: {exc}") from exc
+        logger.exception("Unexpected error while syncing odds snapshots")
+        raise HTTPException(status_code=500, detail="Unexpected error while syncing odds snapshots") from exc
 
     return {
         "requested": int(out["requested"]),
@@ -1054,11 +1082,13 @@ def papertrade_value_report(
                 status_code=404,
                 detail="No odds snapshots available: table odds_snapshots does not exist.",
             ) from exc
-        raise HTTPException(status_code=500, detail=f"Database error while building value report: {exc}") from exc
+        logger.exception("Database error while building value report")
+        raise HTTPException(status_code=500, detail="Database error while building value report") from exc
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected error while building value report: {exc}") from exc
+        logger.exception("Unexpected error while building value report")
+        raise HTTPException(status_code=500, detail="Unexpected error while building value report") from exc
 
     return schemas.ValueReportResponse.model_validate(report)
 
@@ -1126,9 +1156,11 @@ def papertrade_summary(
                 params,
             ).fetchall()
     except sqlite3.OperationalError as exc:
-        raise HTTPException(status_code=500, detail=f"Database error while reading papertrade summary: {exc}") from exc
+        logger.exception("Database error while reading papertrade summary")
+        raise HTTPException(status_code=500, detail="Database error while reading papertrade summary") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected error while reading papertrade summary: {exc}") from exc
+        logger.exception("Unexpected error while reading papertrade summary")
+        raise HTTPException(status_code=500, detail="Unexpected error while reading papertrade summary") from exc
 
     total_bets = int(totals["total_bets"] or 0)
     pending = int(totals["pending"] or 0)
@@ -1222,7 +1254,11 @@ def papertrade_bets(
                     settled_at_utc,
                     result,
                     roi,
-                    note
+                    note,
+                    stake,
+                    closing_odds,
+                    clv,
+                    closing_captured_at_utc
                 FROM paper_bets
                 {where_sql}
                 ORDER BY picked_at_utc DESC, id DESC
@@ -1231,12 +1267,143 @@ def papertrade_bets(
                 [*params, int(limit), int(offset)],
             ).fetchall()
     except sqlite3.OperationalError as exc:
-        raise HTTPException(status_code=500, detail=f"Database error while reading paper bets: {exc}") from exc
+        logger.exception("Database error while reading paper bets")
+        raise HTTPException(status_code=500, detail="Database error while reading paper bets") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected error while reading paper bets: {exc}") from exc
+        logger.exception("Unexpected error while reading paper bets")
+        raise HTTPException(status_code=500, detail="Unexpected error while reading paper bets") from exc
 
     items = [dict(r) for r in rows]
     return {
         "count": len(items),
         "items": items,
+    }
+
+
+@router.get("/calibration-report")
+def papertrade_calibration_report(
+    market_id: Optional[int] = Query(default=None, ge=1),
+    bucket_width: float = Query(default=0.1, ge=0.01, le=0.5),
+) -> Dict[str, Any]:
+    """Calibration monitoring: reliability diagram data, Brier, log-loss, ECE.
+
+    Computes metrics from settled prematch_value_signals rows where
+    outcome IS NOT NULL.  Groups predicted probabilities into buckets
+    of *bucket_width* and compares predicted vs. observed rates.
+    """
+    import math
+
+    db_path = _get_database_path()
+    try:
+        with sqlite3.connect(db_path) as conn:
+            conn.row_factory = sqlite3.Row
+
+            where = ["outcome IS NOT NULL", "p_ref_raw IS NOT NULL", "p_ref_raw > 0"]
+            params: List[Any] = []
+            if market_id is not None:
+                where.append("market_id = ?")
+                params.append(int(market_id))
+
+            where_sql = " AND ".join(where)
+            rows = conn.execute(
+                f"""
+                SELECT market_id, p_ref_raw, outcome
+                FROM prematch_value_signals
+                WHERE {where_sql}
+                ORDER BY market_id, p_ref_raw
+                """,
+                params,
+            ).fetchall()
+    except sqlite3.OperationalError as exc:
+        logger.exception("Database error in calibration report")
+        raise HTTPException(
+            status_code=500,
+            detail="Database error in calibration report",
+        ) from exc
+
+    if not rows:
+        return {
+            "n_samples": 0,
+            "brier_score": None,
+            "log_loss": None,
+            "ece": None,
+            "buckets": [],
+            "by_market": {},
+        }
+
+    # --- global metrics ---
+    brier_sum = 0.0
+    logloss_sum = 0.0
+    n_total = 0
+    eps = 1e-15
+
+    # --- per-bucket accumulators ---
+    bucket_data: Dict[str, Dict[str, float]] = {}
+    # --- per-market accumulators ---
+    market_data: Dict[int, Dict[str, float]] = {}
+
+    for row in rows:
+        mid = int(row["market_id"])
+        p = float(row["p_ref_raw"])
+        o = int(row["outcome"])
+        p_clamped = max(eps, min(1.0 - eps, p))
+
+        brier_sum += (p_clamped - o) ** 2
+        logloss_sum += -(o * math.log(p_clamped) + (1 - o) * math.log(1 - p_clamped))
+        n_total += 1
+
+        # bucket key
+        bucket_lower = math.floor(p / bucket_width) * bucket_width
+        bucket_key = f"{bucket_lower:.2f}-{bucket_lower + bucket_width:.2f}"
+        bd = bucket_data.setdefault(bucket_key, {"sum_pred": 0.0, "sum_obs": 0.0, "n": 0.0})
+        bd["sum_pred"] += p_clamped
+        bd["sum_obs"] += float(o)
+        bd["n"] += 1.0
+
+        # per-market
+        md = market_data.setdefault(mid, {"brier_sum": 0.0, "ll_sum": 0.0, "n": 0.0})
+        md["brier_sum"] += (p_clamped - o) ** 2
+        md["ll_sum"] += -(o * math.log(p_clamped) + (1 - o) * math.log(1 - p_clamped))
+        md["n"] += 1.0
+
+    brier_score = brier_sum / n_total if n_total > 0 else None
+    log_loss_val = logloss_sum / n_total if n_total > 0 else None
+
+    # ECE and bucket details
+    ece_sum = 0.0
+    buckets_out: List[Dict[str, Any]] = []
+    for bk in sorted(bucket_data.keys()):
+        bd = bucket_data[bk]
+        n_b = int(bd["n"])
+        if n_b <= 0:
+            continue
+        mean_pred = bd["sum_pred"] / n_b
+        mean_obs = bd["sum_obs"] / n_b
+        bucket_error = abs(mean_pred - mean_obs)
+        ece_sum += n_b * bucket_error
+        buckets_out.append({
+            "bucket": bk,
+            "n": n_b,
+            "mean_predicted": round(mean_pred, 4),
+            "observed_rate": round(mean_obs, 4),
+            "calibration_error": round(bucket_error, 4),
+        })
+    ece = ece_sum / n_total if n_total > 0 else None
+
+    by_market: Dict[str, Dict[str, Any]] = {}
+    for mid, md in sorted(market_data.items()):
+        n_m = int(md["n"])
+        by_market[str(mid)] = {
+            "n": n_m,
+            "brier_score": round(md["brier_sum"] / n_m, 6) if n_m > 0 else None,
+            "log_loss": round(md["ll_sum"] / n_m, 6) if n_m > 0 else None,
+        }
+
+    return {
+        "n_samples": n_total,
+        "brier_score": round(brier_score, 6) if brier_score is not None else None,
+        "log_loss": round(log_loss_val, 6) if log_loss_val is not None else None,
+        "ece": round(ece, 6) if ece is not None else None,
+        "buckets": buckets_out,
+        "by_market": by_market,
     }

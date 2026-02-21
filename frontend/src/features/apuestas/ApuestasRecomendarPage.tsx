@@ -197,10 +197,10 @@ export const ApuestasRecomendarPage: React.FC = () => {
     try {
       if (settings.confirmBeforeRegisterBet) {
         const message =
-          `Confirmar registro de apuesta?\\n\\n` +
-          `Partido: ${opportunity.homeTeam.name} vs ${opportunity.awayTeam.name}\\n` +
-          `Pick: ${opportunity.pick}\\n` +
-          `Odds: ${opportunity.odds.toFixed(2)}\\n` +
+          `Confirmar registro de apuesta?\n\n` +
+          `Partido: ${opportunity.homeTeam.name} vs ${opportunity.awayTeam.name}\n` +
+          `Pick: ${opportunity.pick}\n` +
+          `Odds: ${opportunity.odds.toFixed(2)}\n` +
           `Monto: ${monto}`;
         const confirmed = window.confirm(message);
         if (!confirmed) return;
