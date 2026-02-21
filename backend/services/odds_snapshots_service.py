@@ -78,6 +78,12 @@ def ensure_odds_snapshots_schema(conn: sqlite3.Connection) -> None:
         )
         """
     )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_odds_snapshots_clv_lookup
+        ON odds_snapshots (fixture_id, market_id, selection_key, bookmaker_id, captured_at_utc DESC, id DESC)
+        """
+    )
 
 
 def canonicalize_provider_selection(value: str) -> str:

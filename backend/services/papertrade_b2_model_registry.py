@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 from joblib import load
+
+log = logging.getLogger(__name__)
 
 from backend.ml.b2.constants import FEATURE_NAMES, MARKET_CLASS_CONTRACTS, SCHEMA_VERSION
 
@@ -67,12 +70,14 @@ class PapertradeB2ModelRegistry:
 
         try:
             bundle = load(str(bundle_path))
-        except Exception:
-            self._cache[market_id] = {"bundle": None, "error_code": "B2_MODEL_METADATA_INVALID"}
-            return None, "B2_MODEL_METADATA_INVALID"
+        except Exception as exc:
+            log.error("Failed to load B2 model for market %s from %s: %s", market_id, bundle_path, exc)
+            self._cache[market_id] = {"bundle": None, "error_code": "B2_MODEL_LOAD_ERROR"}
+            return None, "B2_MODEL_LOAD_ERROR"
 
         is_valid, error_code = self._validate_bundle(market_id, bundle)
         if not is_valid:
+            log.warning("B2 model validation failed for market %s: %s", market_id, error_code)
             self._cache[market_id] = {"bundle": None, "error_code": error_code}
             return None, error_code
 

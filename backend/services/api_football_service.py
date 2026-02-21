@@ -183,6 +183,10 @@ def _request_json(endpoint: str, params: Dict[str, Any]) -> Tuple[Dict[str, Any]
             )
             time.sleep(2 ** attempt)
 
+    log.error(
+        "API-Football exhausted %s retries for endpoint=%s params=%s last_error=%s",
+        RETRIES_API, endpoint, params, last_exc,
+    )
     if last_exc:
         if isinstance(last_exc, HTTPException):
             raise last_exc

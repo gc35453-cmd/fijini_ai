@@ -53,11 +53,8 @@ def test_startup_installs_fixtures_results_integrity_triggers(monkeypatch, tmp_p
     monkeypatch.setattr(starlette.routing, "run_in_threadpool", _run_direct)
     monkeypatch.setattr(starlette.concurrency, "run_in_threadpool", _run_direct)
 
-    client = TestClient(main_module.app)
-    try:
-        main_module.on_startup()
-    finally:
-        client.close()
+    with TestClient(main_module.app):
+        pass  # lifespan startup runs on __enter__
 
     with sqlite3.connect(str(db_path)) as conn:
         rows = conn.execute(

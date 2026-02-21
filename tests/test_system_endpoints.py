@@ -63,7 +63,7 @@ def test_system_health_ok():
     assert "status" in data
     assert data["status"] in ("ok", "degraded")
 
-    assert data.get("version") == "1.0.0"
+    assert data.get("version") == "2.0.0"
 
     # Sección database
     db_info = data.get("database")
@@ -104,7 +104,7 @@ def test_system_info_ok():
 
     # Campos básicos
     assert data.get("sistema") == "Fijini.ai"
-    assert data.get("version") == "1.0.0"
+    assert data.get("version") == "2.0.0"
     assert "descripcion" in data
 
     # Estadísticas

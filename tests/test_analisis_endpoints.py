@@ -1,6 +1,6 @@
 from pathlib import Path
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 import os
 import uuid
 
@@ -89,7 +89,7 @@ def crear_analisis_en_db(
     y lo devuelve.
     """
     if fecha_analisis is None:
-        fecha_analisis = datetime.utcnow()
+        fecha_analisis = datetime.now(timezone.utc)
 
     db = SessionLocal()
     try:

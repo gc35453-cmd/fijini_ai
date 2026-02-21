@@ -83,7 +83,7 @@ def test_analizar_partido_ok_con_stats_en_request(monkeypatch):
             },
             "confianza": 0.85,
             "kelly": {"1": 0.1, "X": 0.05, "2": 0.02},
-            # Podemos omitir timestamp: el endpoint usará datetime.utcnow()
+            # Podemos omitir timestamp: el endpoint usará datetime.now(timezone.utc)
         }
 
     # Parcheamos la función que usa el router

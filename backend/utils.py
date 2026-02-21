@@ -1,6 +1,6 @@
 import sqlite3
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import time
 from typing import Any, Optional
@@ -25,6 +25,26 @@ _LEVELS = {
     "CRITICAL": logging.CRITICAL,
 }
 
+def ensure_datetime(value: object) -> datetime:
+    """Coerce a value to datetime; return UTC now as fallback."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            pass
+    return datetime.now(timezone.utc)
+
+
+def safe_float(value: object, default: float = 0.0) -> float:
+    """Coerce a value to float; return default on failure."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
 def _require_secret_key() -> str:
     secret = os.getenv("SECRET_KEY")
     if secret and secret.strip():
@@ -39,7 +59,7 @@ def log_verbose(message: str, level: str = "INFO") -> str:
     """
     Logging personalizado: imprime en consola, envía al logger y (opcional) guarda en DB logs.
     """
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     full_msg = f"[{timestamp}] [{level}] {message}"
     print(full_msg)
     level_int = _LEVELS.get(str(level).upper(), logging.INFO)
@@ -93,7 +113,7 @@ def save_bet(match_id: str, equipo1: str, equipo2: str, market: str, odds: float
         roi = ((odds * bet_size) - bet_size) / bet_size if result == 'win' else -1.0
         cursor.execute('''INSERT INTO bets (match_id, equipo1, equipo2, fecha, market, odds, probability, bet_size, result, reason, precision, roi)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                      (match_id, equipo1, equipo2, datetime.now().strftime('%Y-%m-%d'), market, odds, probability,
+                      (match_id, equipo1, equipo2, datetime.now(timezone.utc).strftime('%Y-%m-%d'), market, odds, probability,
                        bet_size, result, reason, precision, roi))
         conn.commit()
 
@@ -112,7 +132,7 @@ def crear_token_jwt(data: dict, expires_delta: timedelta = timedelta(hours=1)):
     """
     secret_key = _require_secret_key()
     to_encode = data.copy()
-    expire = datetime.utcnow() + expires_delta
+    expire = datetime.now(timezone.utc) + expires_delta
     to_encode.update({"exp": expire})
     token = jwt.encode(to_encode, secret_key, algorithm=ALGORITHM)
     return token

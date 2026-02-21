@@ -1,7 +1,7 @@
 # backend/models.py
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from sqlalchemy import (
@@ -113,7 +113,7 @@ class AnalisisIA(Base):
     stats_local = Column(Text, nullable=True)
     stats_visitante = Column(Text, nullable=True)
     kelly_json = Column(Text, nullable=True)
-    fecha_analisis = Column(DateTime, default=datetime.utcnow, nullable=False)
+    fecha_analisis = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
 
     partido = relationship("Partido", back_populates="analisis", lazy="joined")
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 import logging
 
@@ -31,11 +31,11 @@ def guardar_analisis_en_db(
         try:
             timestamp_dt = datetime.fromisoformat(timestamp_value)
         except ValueError:
-            timestamp_dt = datetime.utcnow()
+            timestamp_dt = datetime.now(timezone.utc)
     elif isinstance(timestamp_value, datetime):
         timestamp_dt = timestamp_value
     else:
-        timestamp_dt = datetime.utcnow()
+        timestamp_dt = datetime.now(timezone.utc)
 
     analisis = models.AnalisisIA(
         partido_id=partido.id if partido else None,

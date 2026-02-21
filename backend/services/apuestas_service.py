@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Dict, List, Optional, Tuple
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -308,7 +308,7 @@ def _generar_recomendaciones_desde_analisis(
     """
     from sqlalchemy import desc
 
-    ahora = datetime.utcnow()
+    ahora = datetime.now(timezone.utc)
     limite_fecha = ahora - timedelta(days=dias_max)
 
     query = (
@@ -484,20 +484,13 @@ def obtener_recomendaciones_categorizadas(
 
     return resultado
 
-def crear_apuesta(db: Session, datos: ApuestaCreate) -> models.Apuesta:
+def crear_apuesta(db: Session, datos: ApuestaCreate, *, usuario_id: int) -> models.Apuesta:
     """
     Crea una apuesta en la base de datos.
+    - usuario_id viene del token autenticado (no del body).
     - Valida que el partido exista.
     - Inserta en la tabla 'apuestas'.
     """
-    usuario = (
-        db.query(models.Usuario)
-        .filter(models.Usuario.id == datos.usuario_id)
-        .first()
-    )
-    if not usuario:
-        raise ValueError(f"No existe usuario con id={datos.usuario_id}")
-
     partido = (
         db.query(models.Partido)
         .filter(models.Partido.id == datos.partido_id)
@@ -507,7 +500,7 @@ def crear_apuesta(db: Session, datos: ApuestaCreate) -> models.Apuesta:
         raise ValueError(f"No existe partido con id={datos.partido_id}")
 
     apuesta = models.Apuesta(
-        usuario_id=datos.usuario_id,
+        usuario_id=usuario_id,
         partido_id=datos.partido_id,
         tipo=datos.tipo,
         monto=datos.monto,
@@ -523,14 +516,16 @@ def actualizar_estado_apuesta(
     db: Session,
     apuesta_id: int,
     nuevo_estado: str,
+    *,
+    usuario_id: int,
 ) -> models.Apuesta:
     """
     Actualiza el estado de una apuesta y devuelve la apuesta actualizada.
-    Lanza ValueError si la apuesta no existe.
+    Lanza ValueError si la apuesta no existe o no pertenece al usuario.
     """
     apuesta = (
         db.query(models.Apuesta)
-        .filter(models.Apuesta.id == apuesta_id)
+        .filter(models.Apuesta.id == apuesta_id, models.Apuesta.usuario_id == usuario_id)
         .first()
     )
     if not apuesta:

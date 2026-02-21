@@ -349,7 +349,7 @@ async def test_sync_odds_rejects_non_target_bookmaker_without_calling_provider(m
         "/papertrade/sync-odds",
         json={
             "fixture_ids": [12001],
-            "bookmaker_id": 4,
+            "bookmaker_id": 99,
             "source": "api_football",
         },
         headers=headers,

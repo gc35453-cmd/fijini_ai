@@ -133,6 +133,9 @@ def create_table_and_indexes(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_fixtures_results_kickoff_utc ON fixtures_results (kickoff_utc)"
     )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_fixtures_results_status ON fixtures_results (status)"
+    )
 
 
 def fetch_json(

@@ -4,7 +4,7 @@ import numpy as np
 from scipy.stats import poisson
 import xgboost as xgb
 from sklearn.calibration import CalibratedClassifierCV
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Optional, Tuple, List, Any
 import os
 import time
@@ -360,7 +360,7 @@ def analizar_partido(equipo_local: str, equipo_visitante: str, live: bool = Fals
                 }
             ),
 
-            "timestamp": datetime.utcnow().isoformat()
+            "timestamp": datetime.now(timezone.utc).isoformat()
         }
 
         return resultado
@@ -417,7 +417,7 @@ def analizar_partido_real(features_dict: dict, contexto: Optional[Dict[str, Any]
     if isinstance(timestamp, datetime):
         resultado_base["timestamp"] = timestamp.isoformat()
     elif not timestamp:
-        resultado_base["timestamp"] = datetime.utcnow().isoformat()
+        resultado_base["timestamp"] = datetime.now(timezone.utc).isoformat()
 
     return resultado_base
 

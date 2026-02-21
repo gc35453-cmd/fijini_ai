@@ -3,26 +3,16 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 
 from backend.database import get_db
 from backend import models
 from backend.deps.auth import require_admin
+from backend.utils import ensure_datetime
 
 router = APIRouter(prefix="/system", tags=["System"])
 logger = logging.getLogger(__name__)
-
-
-def _ensure_datetime(value):
-    if isinstance(value, datetime):
-        return value
-    if isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value)
-        except ValueError:
-            pass
-    return datetime.utcnow()
 
 # ----------------------------------------------------------
 # 🏥 GET /system/health - Health Check
@@ -44,7 +34,7 @@ def health_check(db: Session = Depends(get_db)):
     Example Response:
         {
             "status": "ok",
-            "version": "1.0.0",
+            "version": "2.0.0",
             "database": "connected",
             "ai_engine": "operational",
             "timestamp": "2025-11-02T15:30:00.123456"
@@ -52,15 +42,14 @@ def health_check(db: Session = Depends(get_db)):
     """
     # Test conexión a base de datos
     try:
-        # Intentar una query simple
         db.execute(text("SELECT 1"))
         db_status = "connected"
-        db_error = None
+        db_info = "ok"
     except Exception as e:
         db_status = "error"
-        db_error = str(e)
-        logger.error(f"Database health check failed: {e}")
-    
+        db_info = "No se pudo conectar a la base de datos"
+        logger.error("Database health check failed: %s", e)
+
     # Verificar tabla de análisis existe
     try:
         count = db.query(models.AnalisisIA).count()
@@ -68,27 +57,25 @@ def health_check(db: Session = Depends(get_db)):
         ai_engine_info = f"{count} análisis en sistema"
     except Exception as e:
         ai_engine_status = "error"
-        ai_engine_info = str(e)
-        logger.error(f"AI Engine health check failed: {e}")
-    
+        ai_engine_info = "Error al consultar análisis"
+        logger.error("AI Engine health check failed: %s", e)
+
     # Determinar estado general
     overall_status = "ok" if (db_status == "connected" and ai_engine_status == "operational") else "degraded"
-    
-    response = {
+
+    return {
         "status": overall_status,
-        "version": "1.0.0",
+        "version": "2.0.0",
         "database": {
             "status": db_status,
-            "info": ai_engine_info if db_status == "connected" else db_error
+            "info": db_info,
         },
         "ai_engine": {
             "status": ai_engine_status,
-            "info": ai_engine_info
+            "info": ai_engine_info,
         },
-        "timestamp": datetime.now().isoformat()
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
-    
-    return response
 
 
 # ----------------------------------------------------------
@@ -110,12 +97,12 @@ def system_info(db: Session = Depends(get_db)):
         # Intentar contar otras tablas (si existen)
         try:
             total_partidos = db.query(models.Partido).count()
-        except:
+        except Exception:
             total_partidos = 0
-        
+
         try:
             total_usuarios = db.query(models.Usuario).count()
-        except:
+        except Exception:
             total_usuarios = 0
         
         # Análisis más reciente
@@ -126,13 +113,13 @@ def system_info(db: Session = Depends(get_db)):
         ultimo_analisis_info = None
         if ultimo_analisis:
             ultimo_analisis_info = {
-                "fecha": _ensure_datetime(ultimo_analisis.fecha_analisis).isoformat(),
+                "fecha": ensure_datetime(ultimo_analisis.fecha_analisis).isoformat(),
                 "partido": f"{ultimo_analisis.equipo_local} vs {ultimo_analisis.equipo_visitante}"
             }
         
         return {
             "sistema": "Fijini.ai",
-            "version": "1.0.0",
+            "version": "2.0.0",
             "descripcion": "IA predictiva para análisis deportivo",
             "estadisticas": {
                 "analisis_realizados": total_analisis,
@@ -140,14 +127,14 @@ def system_info(db: Session = Depends(get_db)):
                 "usuarios": total_usuarios
             },
             "ultimo_analisis": ultimo_analisis_info,
-            "timestamp": datetime.now().isoformat()
+            "timestamp": datetime.now(timezone.utc).isoformat()
         }
     
     except Exception as e:
         logger.error(f"Error obteniendo info del sistema: {e}")
         return {
             "error": "No se pudo obtener información del sistema",
-            "detalle": str(e)
+            "detalle": "Error interno del sistema"
         }
 
 
@@ -178,7 +165,8 @@ def list_tables(
         for table in tables:
             try:
                 # IMPORTANTE: también usar text() aquí
-                count_result = db.execute(text(f"SELECT COUNT(*) FROM {table}"))
+                safe_table = table.replace('"', '""')
+                count_result = db.execute(text(f'SELECT COUNT(*) FROM "{safe_table}"'))
                 count = count_result.scalar() or 0
 
                 table_info.append({
@@ -201,5 +189,5 @@ def list_tables(
         logger.error(f"Error listando tablas: {e}")
         return {
             "error": "No se pudieron listar las tablas",
-            "detalle": str(e)
+            "detalle": "Error interno del sistema"
         }

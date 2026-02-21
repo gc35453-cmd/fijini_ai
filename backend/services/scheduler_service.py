@@ -11,7 +11,7 @@ import os
 import sys
 import subprocess
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from backend.config import is_scheduler_enabled
@@ -110,7 +110,7 @@ def start_scheduler():
         _job_retrain,
         "interval",
         days=RETRAIN_INTERVAL_DAYS,
-        next_run_time=datetime.now() + timedelta(seconds=10),
+        next_run_time=datetime.now(timezone.utc) + timedelta(seconds=10),
     )
 
     _scheduler.start()

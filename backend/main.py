@@ -1,6 +1,6 @@
 # backend/main.py
-# from backend.custom_docs import router as custom_docs_router
-from datetime import datetime
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 import logging
 import os
 import sqlite3
@@ -30,19 +30,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-app = FastAPI(
-    title="Fijini.ai API",
-    description="Backend principal de Fijini.ai - motor de predicción y gestión de apuestas",
-    version="2.0.0",
-)
 
 def _is_missing_fixtures_results_error(exc: sqlite3.OperationalError) -> bool:
     message = str(exc).lower()
     return "no such table" in message and "fixtures_results" in message
 
 
-@app.on_event("startup")
-def on_startup():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # --- startup ---
     validate_runtime_config()
     database.init_db()
 
@@ -80,6 +76,16 @@ def on_startup():
     if ML_ENABLED and start_scheduler and is_scheduler_enabled():
         start_scheduler()
 
+    yield
+
+
+app = FastAPI(
+    title="Fijini.ai API",
+    description="Backend principal de Fijini.ai - motor de predicción y gestión de apuestas",
+    version="2.0.0",
+    lifespan=lifespan,
+)
+
 
 allowed_origins = parse_allowed_origins(os.getenv("ALLOWED_ORIGINS"))
 
@@ -92,7 +98,6 @@ app.add_middleware(
 )
 
 # Registrar routers principales
-# app.include_router(custom_docs_router)
 app.include_router(usuarios.router)
 app.include_router(partidos.router)
 app.include_router(apuestas.router)
@@ -130,7 +135,7 @@ def health_check():
     return {
         "status": status,
         "database": db_status,
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
 

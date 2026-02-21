@@ -1,7 +1,7 @@
 # backend/routers/partidos.py
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -19,6 +19,7 @@ from backend.schemas import (
 )
 from backend.services.analisis_service import guardar_analisis_en_db
 from backend.services.feature_builder import features_from_stats
+from backend.utils import safe_float
 
 router = APIRouter(
     prefix="/partidos",
@@ -37,13 +38,6 @@ def _stats_default() -> Dict[str, float]:
         "form_factor": 0.5,
         "amarillas": 0.0,
     }
-
-
-def _as_float(value: object, default: float = 0.0) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return float(default)
 
 
 @router.post("/analizar", response_model=PartidoAnalisisResponse)
@@ -78,7 +72,7 @@ def analizar_partido_endpoint(data: PartidoAnalisisRequest, db: Session = Depend
             "equipo_visitante": data.equipo_visitante,
             "stats_local": stats_local,
             "stats_visitante": stats_visitante,
-            "timestamp": datetime.utcnow(),
+            "timestamp": datetime.now(timezone.utc),
         }
 
         resultado = analizar_partido_real(features, contexto=contexto)
@@ -97,37 +91,37 @@ def analizar_partido_endpoint(data: PartidoAnalisisRequest, db: Session = Depend
         elif isinstance(timestamp, datetime):
             timestamp_dt = timestamp
         else:
-            timestamp_dt = datetime.utcnow()
+            timestamp_dt = datetime.now(timezone.utc)
 
         prediccion = resultado.get("prediccion", {})
 
         stats_local_out = {
-            "goles_promedio": _as_float(stats_local.get("goles_promedio", 0.0)),
-            "goles_contra_promedio": _as_float(stats_local.get("goles_contra_promedio", 0.0)),
-            "posesion": _as_float(stats_local.get("posesion", 50.0)),
-            "win_rate": _as_float(stats_local.get("win_rate", 0.0)),
-            "tiros_promedio": _as_float(stats_local.get("tiros_promedio", 0.0)),
-            "form_factor": _as_float(stats_local.get("form_factor", 0.0)),
+            "goles_promedio": safe_float(stats_local.get("goles_promedio", 0.0)),
+            "goles_contra_promedio": safe_float(stats_local.get("goles_contra_promedio", 0.0)),
+            "posesion": safe_float(stats_local.get("posesion", 50.0)),
+            "win_rate": safe_float(stats_local.get("win_rate", 0.0)),
+            "tiros_promedio": safe_float(stats_local.get("tiros_promedio", 0.0)),
+            "form_factor": safe_float(stats_local.get("form_factor", 0.0)),
         }
 
         stats_visitante_out = {
-            "goles_promedio": _as_float(stats_visitante.get("goles_promedio", 0.0)),
-            "goles_contra_promedio": _as_float(stats_visitante.get("goles_contra_promedio", 0.0)),
-            "posesion": _as_float(stats_visitante.get("posesion", 50.0)),
-            "win_rate": _as_float(stats_visitante.get("win_rate", 0.0)),
-            "tiros_promedio": _as_float(stats_visitante.get("tiros_promedio", 0.0)),
-            "form_factor": _as_float(stats_visitante.get("form_factor", 0.0)),
+            "goles_promedio": safe_float(stats_visitante.get("goles_promedio", 0.0)),
+            "goles_contra_promedio": safe_float(stats_visitante.get("goles_contra_promedio", 0.0)),
+            "posesion": safe_float(stats_visitante.get("posesion", 50.0)),
+            "win_rate": safe_float(stats_visitante.get("win_rate", 0.0)),
+            "tiros_promedio": safe_float(stats_visitante.get("tiros_promedio", 0.0)),
+            "form_factor": safe_float(stats_visitante.get("form_factor", 0.0)),
         }
 
         return PartidoAnalisisResponse(
             equipo_local=data.equipo_local,
             equipo_visitante=data.equipo_visitante,
             prediccion=PartidoPrediccion(
-                win_prob_local=_as_float(prediccion.get("win_prob_local", 0.0)),
-                draw_prob=_as_float(prediccion.get("draw_prob", 0.0)),
-                win_prob_visitante=_as_float(prediccion.get("win_prob_visitante", 0.0)),
+                win_prob_local=safe_float(prediccion.get("win_prob_local", 0.0)),
+                draw_prob=safe_float(prediccion.get("draw_prob", 0.0)),
+                win_prob_visitante=safe_float(prediccion.get("win_prob_visitante", 0.0)),
             ),
-            confianza=_as_float(resultado.get("confianza", 0.0)),
+            confianza=safe_float(resultado.get("confianza", 0.0)),
             stats_local=stats_local_out,
             stats_visitante=stats_visitante_out,
             kelly=resultado.get("kelly", {}),

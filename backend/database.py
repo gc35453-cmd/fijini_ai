@@ -1,12 +1,15 @@
 # backend/database.py
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 from typing import Dict
 
+log = logging.getLogger(__name__)
+
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
 
 # === RUTA ABSOLUTA SEGURA (válida sin importar desde dónde se ejecute) ===
@@ -43,11 +46,18 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 def _ensure_columns(cursor: sqlite3.Cursor, table: str, required: Dict[str, str]) -> None:
-    cursor.execute(f"PRAGMA table_info({table})")
+    safe_table = table.replace('"', '""')
+    cursor.execute(f'PRAGMA table_info("{safe_table}")')
     existing = {row[1] for row in cursor.fetchall()}
     for column, ddl in required.items():
         if column not in existing:
-            cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+            safe_col = column.replace('"', '""')
+            try:
+                cursor.execute(f'ALTER TABLE "{safe_table}" ADD COLUMN "{safe_col}" {ddl}')
+            except sqlite3.OperationalError as e:
+                if "duplicate column" in str(e).lower():
+                    continue  # Another process added it concurrently
+                raise
 
 
 def init_db() -> None:
@@ -199,20 +209,32 @@ def _migrate_analisis_fecha_analisis_to_datetime(conn: sqlite3.Connection) -> No
 
     try:
         conn.execute("PRAGMA foreign_keys=OFF;")
+        log.info("Migrating analisis.fecha_analisis from TEXT to DATETIME")
         cur.execute("ALTER TABLE analisis RENAME TO analisis__old;")
         cur.execute(create_sql)
         cur.execute(f"INSERT INTO analisis__new ({cols_csv}) SELECT {cols_csv} FROM analisis__old;")
         cur.execute("DROP TABLE analisis__old;")
         cur.execute("ALTER TABLE analisis__new RENAME TO analisis;")
         conn.commit()
-    except Exception:
+        log.info("Migration analisis.fecha_analisis completed successfully")
+    except Exception as exc:
+        log.error("Migration analisis.fecha_analisis failed: %s", exc)
         conn.rollback()
-        # Best-effort rollback: si quedó old/new, intentamos restaurar.
+        # Best-effort recovery: restore original table if possible.
         try:
             cur.execute("DROP TABLE IF EXISTS analisis__new;")
-            cur.execute("ALTER TABLE analisis__old RENAME TO analisis;")
+            # Only rename back if analisis__old exists and analisis doesn't
+            tables = {
+                r[0]
+                for r in cur.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('analisis', 'analisis__old')"
+                ).fetchall()
+            }
+            if "analisis__old" in tables and "analisis" not in tables:
+                cur.execute("ALTER TABLE analisis__old RENAME TO analisis;")
             conn.commit()
-        except Exception:
+        except Exception as recovery_exc:
+            log.error("Migration recovery also failed: %s", recovery_exc)
             conn.rollback()
         raise
     finally:
