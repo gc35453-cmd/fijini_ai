@@ -58,11 +58,8 @@ def login(
     Autentica al usuario usando OAuth2PasswordRequestForm.
     """
     db_user = db.query(models.Usuario).filter(models.Usuario.email == form_data.username).first()
-    if not db_user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Correo no registrado")
-
-    if not verify_password(form_data.password, db_user.hashed_password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Contraseña incorrecta")
+    if not db_user or not verify_password(form_data.password, db_user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas")
 
     # 🔑 Generar token con la función oficial de utils
     access_token = crear_token_jwt({"sub": db_user.email})

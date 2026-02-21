@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend.deps.auth import get_current_user
+from backend.models import Usuario
 from backend.schemas import (
     ApuestaCreate,
     ApuestaResponse,
@@ -24,7 +25,6 @@ from backend.services import apuestas_service
 router = APIRouter(
     prefix="/apuestas",
     tags=["Apuestas"],
-    dependencies=[Depends(get_current_user)],
 )
 logger = logging.getLogger(__name__)
 
@@ -42,13 +42,15 @@ logger = logging.getLogger(__name__)
 )
 async def crear_apuesta_endpoint(
     datos: ApuestaCreate,
+    current_user: Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
     Crea una apuesta en la base de datos.
+    El usuario se obtiene del token autenticado.
     """
     try:
-        apuesta = apuestas_service.crear_apuesta(db, datos)
+        apuesta = apuestas_service.crear_apuesta(db, datos, usuario_id=current_user.id)
         return apuesta
     except ValueError as exc:
         # Ejemplo: partido no existe
@@ -76,10 +78,6 @@ async def crear_apuesta_endpoint(
 async def historial_apuestas_endpoint(
     page: int = Query(1, ge=1, description="Número de página (>= 1)"),
     page_size: int = Query(20, ge=1, le=100, description="Cantidad de apuestas por página"),
-    usuario_id: Optional[int] = Query(
-        None,
-        description="Filtrar por ID de usuario (opcional).",
-    ),
     estado: Optional[EstadoApuesta] = Query(
         None,
         description="Filtrar por estado (pendiente, ganada, perdida, anulada).",
@@ -96,17 +94,18 @@ async def historial_apuestas_endpoint(
         None,
         description="Filtrar por ID de partido.",
     ),
+    current_user: Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Devuelve una lista paginada de apuestas.
+    Devuelve una lista paginada de apuestas del usuario autenticado.
     """
     try:
         total, apuestas = apuestas_service.obtener_historial_apuestas(
             db=db,
             page=page,
             page_size=page_size,
-            usuario_id=usuario_id,
+            usuario_id=current_user.id,
             estado=(estado.value if estado is not None else None),
             fecha_desde=fecha_desde,
             fecha_hasta=fecha_hasta,
@@ -156,6 +155,7 @@ async def recomendar_apuestas(
         le=1.0,
         description="Probabilidad mínima (0.0 - 1.0) para filtrar apuestas.",
     ),
+    _current_user: Usuario = Depends(get_current_user),
 ) -> List[ApuestaRecomendada]:
     """
     Endpoint de recomendación de apuestas.
@@ -211,6 +211,7 @@ async def recomendar_apuestas_categorizadas(
         le=1.0,
         description="Probabilidad mínima (0.0 - 1.0) para filtrar apuestas antes de clasificar.",
     ),
+    _current_user: Usuario = Depends(get_current_user),
 ) -> ApuestasRecomendadasCategorizadas:
     try:
         data = apuestas_service.obtener_recomendaciones_categorizadas(
@@ -245,11 +246,17 @@ async def recomendar_apuestas_categorizadas(
 )
 async def obtener_apuesta_endpoint(
     apuesta_id: int,
+    current_user: Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     try:
         apuesta = apuestas_service.obtener_apuesta_por_id(db, apuesta_id)
         if not apuesta:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Apuesta no encontrada.",
+            )
+        if apuesta.usuario_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Apuesta no encontrada.",
@@ -278,6 +285,7 @@ async def obtener_apuesta_endpoint(
 async def actualizar_estado_apuesta_endpoint(
     apuesta_id: int,
     datos: ApuestaUpdateEstado,
+    current_user: Usuario = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     try:
@@ -285,6 +293,7 @@ async def actualizar_estado_apuesta_endpoint(
             db=db,
             apuesta_id=apuesta_id,
             nuevo_estado=datos.estado.value,  # EstadoApuesta -> str
+            usuario_id=current_user.id,
         )
         return apuesta
     except ValueError as exc:

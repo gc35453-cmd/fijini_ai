@@ -93,7 +93,6 @@ def crear_partido_test() -> int:
     return partido_id
 
 def crear_apuesta_test(
-    usuario_id: int = 1,
     tipo: str = "1X2",
     monto: float = 1000.0,
 ) -> int:
@@ -104,7 +103,6 @@ def crear_apuesta_test(
     partido_id = crear_partido_test()
 
     payload = {
-        "usuario_id": usuario_id,
         "partido_id": partido_id,
         "tipo": tipo,
         "monto": monto,
@@ -128,7 +126,6 @@ def test_crear_apuesta_ok():
     partido_id = crear_partido_test()
 
     payload = {
-        "usuario_id": 1,
         "partido_id": partido_id,
         "tipo": "1X2",
         "monto": 1000.0,
@@ -139,7 +136,7 @@ def test_crear_apuesta_ok():
 
     data = response.json()
     assert data["partido_id"] == partido_id
-    assert data["usuario_id"] == 1
+    assert "usuario_id" in data
     assert data["tipo"] == "1X2"
     assert data["monto"] == 1000.0
     assert data["estado"] == "pendiente"
@@ -161,7 +158,6 @@ def test_crear_apuesta_partido_inexistente():
     partido_invalido = max_id + 1000
 
     payload = {
-        "usuario_id": 1,
         "partido_id": partido_invalido,
         "tipo": "1X2",
         "monto": 500.0,

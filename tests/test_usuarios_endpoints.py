@@ -113,19 +113,20 @@ def test_login_ok():
 
 def test_login_correo_no_registrado():
     """
-    Si el correo no existe en la base, debe devolver 401 'Correo no registrado'.
+    Si el correo no existe en la base, debe devolver 401 con mensaje genérico.
     """
     email = _nuevo_email("login_no_reg")
     resp_login = _login_usuario(email, "CualquierPass123")
 
     assert resp_login.status_code == 401
     data = resp_login.json()
-    assert "Correo no registrado" in data["detail"]
+    assert "Credenciales inválidas" in data["detail"]
 
 
 def test_login_password_incorrecta():
     """
-    Si la contraseña es incorrecta, debe devolver 401 'Contraseña incorrecta'.
+    Si la contraseña es incorrecta, debe devolver 401 con el mismo mensaje genérico
+    (no distingue email incorrecto de password incorrecto).
     """
     email = _nuevo_email("login_pass_incorrecta")
     password_real = "PassCorrecta123"
@@ -138,7 +139,7 @@ def test_login_password_incorrecta():
     resp_login = _login_usuario(email, "PassIncorrecta999")
     assert resp_login.status_code == 401
     data = resp_login.json()
-    assert "Contraseña incorrecta" in data["detail"]
+    assert "Credenciales inválidas" in data["detail"]
 
 
 # -------------------------------------------------------------------

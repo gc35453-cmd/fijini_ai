@@ -162,11 +162,9 @@ class ApuestaBase(BaseModel):
 class ApuestaCreate(ApuestaBase):
     """
     Esquema de entrada para crear una apuesta.
-
-    Por ahora incluimos usuario_id en el body.
-    Más adelante lo podés sacar del token con get_current_user.
+    usuario_id se obtiene del token autenticado (no del body).
     """
-    usuario_id: int
+    pass
 
 class ApuestaResponse(ApuestaBase):
     id: int
