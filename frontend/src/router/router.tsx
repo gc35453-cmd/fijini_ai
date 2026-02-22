@@ -1,23 +1,66 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { createBrowserRouter, Navigate } from "react-router-dom";
-import { LoginPage } from "../features/auth/LoginPage";
-import { RegisterPage } from "../features/auth/RegisterPage";
-import { DashboardLayout } from "../layout/DashboardLayout";
-import { DashboardPage } from "../features/dashboard/DashboardPage";
-import { PartidosListPage } from "../features/partidos/PartidosListPage";
-import { PartidoDetallePage } from "../features/partidos/PartidoDetallePage";
-import { AnalisisHistorialPage } from "../features/analisis/AnalisisHistorialPage";
-import { AnalisisDetallePage } from "../features/analisis/AnalisisDetallePage";
-import { ApuestasRecomendarPage } from "../features/apuestas/ApuestasRecomendarPage";
-import { ApuestasHistorialPage } from "../features/apuestas/ApuestasHistorialPage";
-import { SettingsPage } from "../features/settings/SettingsPage";
-import { SystemInfoPage } from "../features/system/SystemInfoPage";
 import { useAuth } from "../hooks/useAuth";
-import { MePage } from "../features/me/MePage";
-import { DebugPage } from "../features/debug/DebugPage";
 import { useSettings } from "../hooks/useSettings";
-import { MarketValueSignalsPage } from "../features/market/MarketValueSignalsPage";
-import { PapertradePage } from "../features/papertrade/PapertradePage";
+
+const LoginPage = lazy(() =>
+  import("../features/auth/LoginPage").then((module) => ({ default: module.LoginPage })),
+);
+const RegisterPage = lazy(() =>
+  import("../features/auth/RegisterPage").then((module) => ({ default: module.RegisterPage })),
+);
+const DashboardLayout = lazy(() =>
+  import("../layout/DashboardLayout").then((module) => ({ default: module.DashboardLayout })),
+);
+const DashboardPage = lazy(() =>
+  import("../features/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })),
+);
+const PartidosListPage = lazy(() =>
+  import("../features/partidos/PartidosListPage").then((module) => ({ default: module.PartidosListPage })),
+);
+const PartidoDetallePage = lazy(() =>
+  import("../features/partidos/PartidoDetallePage").then((module) => ({ default: module.PartidoDetallePage })),
+);
+const AnalisisHistorialPage = lazy(() =>
+  import("../features/analisis/AnalisisHistorialPage").then((module) => ({ default: module.AnalisisHistorialPage })),
+);
+const AnalisisDetallePage = lazy(() =>
+  import("../features/analisis/AnalisisDetallePage").then((module) => ({ default: module.AnalisisDetallePage })),
+);
+const ApuestasRecomendarPage = lazy(() =>
+  import("../features/apuestas/ApuestasRecomendarPage").then((module) => ({ default: module.ApuestasRecomendarPage })),
+);
+const ApuestasHistorialPage = lazy(() =>
+  import("../features/apuestas/ApuestasHistorialPage").then((module) => ({ default: module.ApuestasHistorialPage })),
+);
+const SettingsPage = lazy(() =>
+  import("../features/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })),
+);
+const SystemInfoPage = lazy(() =>
+  import("../features/system/SystemInfoPage").then((module) => ({ default: module.SystemInfoPage })),
+);
+const MePage = lazy(() =>
+  import("../features/me/MePage").then((module) => ({ default: module.MePage })),
+);
+const DebugPage = lazy(() =>
+  import("../features/debug/DebugPage").then((module) => ({ default: module.DebugPage })),
+);
+const MarketValueSignalsPage = lazy(() =>
+  import("../features/market/MarketValueSignalsPage").then((module) => ({ default: module.MarketValueSignalsPage })),
+);
+const PapertradePage = lazy(() =>
+  import("../features/papertrade/PapertradePage").then((module) => ({ default: module.PapertradePage })),
+);
+
+const RouteLoader = () => (
+  <div className="h-screen flex items-center justify-center text-sm text-slate-400">Cargando vista...</div>
+);
+
+const lazyElement = (Component: React.LazyExoticComponent<React.ComponentType>) => (
+  <Suspense fallback={<RouteLoader />}>
+    <Component />
+  </Suspense>
+);
 
 const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
   const { isAuthenticated, isLoading } = useAuth();
@@ -37,19 +80,19 @@ const HomeRedirect: React.FC = () => {
     return <Navigate to="/apuestas" replace />;
   }
 
-  return <DashboardPage />;
+  return lazyElement(DashboardPage);
 };
 
 export const router = createBrowserRouter([
   {
     path: "/login",
-    element: <LoginPage />,
+    element: lazyElement(LoginPage),
   },
   {
     path: "/me",
     element: (
       <ProtectedRoute>
-        <MePage />
+        {lazyElement(MePage)}
       </ProtectedRoute>
     ),
   },
@@ -57,42 +100,42 @@ export const router = createBrowserRouter([
     path: "/debug",
     element: (
       <ProtectedRoute>
-        <DebugPage />
+        {lazyElement(DebugPage)}
       </ProtectedRoute>
     ),
   },
   {
     path: "/registro",
-    element: <RegisterPage />,
+    element: lazyElement(RegisterPage),
   },
   {
     path: "/",
     element: (
       <ProtectedRoute>
-        <DashboardLayout />
+        {lazyElement(DashboardLayout)}
       </ProtectedRoute>
     ),
     children: [
       { index: true, element: <HomeRedirect /> },
       
       // Partidos
-      { path: "partidos", element: <PartidosListPage /> },
-      { path: "partidos/:id", element: <PartidoDetallePage /> },
+      { path: "partidos", element: lazyElement(PartidosListPage) },
+      { path: "partidos/:id", element: lazyElement(PartidoDetallePage) },
       
       // Análisis
-      { path: "analisis", element: <AnalisisHistorialPage /> },
-      { path: "analisis/:id", element: <AnalisisDetallePage /> },
+      { path: "analisis", element: lazyElement(AnalisisHistorialPage) },
+      { path: "analisis/:id", element: lazyElement(AnalisisDetallePage) },
       
       // Apuestas
-      { path: "apuestas", element: <ApuestasRecomendarPage /> }, // Default a recomendar
-      { path: "apuestas/historial", element: <ApuestasHistorialPage /> },
-      { path: "market/value-signals", element: <MarketValueSignalsPage /> },
-      { path: "papertrade", element: <PapertradePage /> },
+      { path: "apuestas", element: lazyElement(ApuestasRecomendarPage) },
+      { path: "apuestas/historial", element: lazyElement(ApuestasHistorialPage) },
+      { path: "market/value-signals", element: lazyElement(MarketValueSignalsPage) },
+      { path: "papertrade", element: lazyElement(PapertradePage) },
       
       // Admin
       { path: "ml", element: <Navigate to="/settings?tab=ml" replace /> },
-      { path: "system", element: <SystemInfoPage /> },
-      { path: "settings", element: <SettingsPage /> },
+      { path: "system", element: lazyElement(SystemInfoPage) },
+      { path: "settings", element: lazyElement(SettingsPage) },
     ],
   },
 ]);

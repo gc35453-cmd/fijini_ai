@@ -1,398 +1,202 @@
-# 🤖 Fijini.ai - Inteligencia Artificial para Predicción Deportiva
+# Fijini.ai (v2.0.0)
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/tu-usuario/fijini-ai)
-[![Python](https://img.shields.io/badge/python-3.9+-green.svg)](https://www.python.org/)
+[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](#)
+[![Python](https://img.shields.io/badge/python-3.12-green.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.104+-teal.svg)](https://fastapi.tiangolo.com/)
-[![License](https://img.shields.io/badge/license-MIT-orange.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-passing-brightgreen.svg)]()
 
-> **Fijini.ai** es una inteligencia artificial predictiva diseñada para analizar partidos de fútbol, evaluar cuotas de apuestas y tomar decisiones óptimas de inversión deportiva de manera autónoma, precisa y autoaprendente.
+Backend + frontend para análisis deportivo, señales de valor (prematch), papertrade y administración operativa.
 
----
+## Contenido
 
-## 📋 Tabla de Contenidos
+- Arquitectura
+- Requisitos
+- Setup local
+- Docker
+- Endpoints principales
+- Testing
+- Variables de entorno
 
-- [Características](#-características)
-- [Arquitectura](#-arquitectura)
-- [Instalación](#-instalación)
-- [Uso](#-uso)
-- [API Endpoints](#-api-endpoints)
-- [Testing](#-testing)
-- [Roadmap](#-roadmap)
-- [Contribución](#-contribución)
+## Arquitectura
 
----
-
-## ✨ Características
-
-### ✅ Implementadas (v1.0)
-
-- **Análisis IA simulado** con cálculo de probabilidades
-- **Gestión de usuarios** con autenticación segura (bcrypt)
-- **Persistencia automática** en SQLite
-- **Historial completo** con filtros y paginación
-- **Exportación** en CSV y JSON
-- **Estadísticas globales** del sistema
-- **API REST completa** con FastAPI
-- **Documentación automática** con Swagger/OpenAPI
-
-### 🚧 Próximamente (v2.0)
-
-- Motor de IA real con modelos ML (XGBoost, Redes Neuronales)
-- Integración con API-Football / SofaScore
-- Scraper automatizado de estadísticas
-- Bot de apuestas automáticas
-- Dashboard web interactivo
-- Backtesting de estrategias
-
----
-
-## 🏗️ Arquitectura
-
-```
+```text
 Fijini_ai_web/
 ├── backend/
-│   ├── __init__.py
-│   ├── main.py              # Punto de entrada FastAPI
-│   ├── ai_engine.py         # Motor de análisis IA
-│   ├── database.py          # Configuración SQLAlchemy
-│   ├── models.py            # Modelos ORM
-│   ├── schemas.py           # Schemas Pydantic
-│   ├── utils.py             # Utilidades
-│   └── routers/
-│       ├── usuarios.py      # Autenticación
-│       ├── partidos.py      # Análisis de partidos
-│       ├── apuestas.py      # Recomendaciones
-│       ├── estadisticas.py  # Datos históricos
-│       ├── analisis.py      # Gestión de análisis
-│       └── system.py        # Health check
-├── database/
-│   └── fijini.db            # Base de datos SQLite
-├── tests/
-│   └── test_analisis.py     # Suite de tests
+│   ├── main.py
+│   ├── database.py
+│   ├── models.py
+│   ├── schemas.py
+│   ├── deps/
+│   ├── routers/
+│   │   ├── usuarios.py
+│   │   ├── partidos.py
+│   │   ├── partidos_admin.py
+│   │   ├── apuestas.py
+│   │   ├── analisis.py
+│   │   ├── market.py
+│   │   ├── papertrade.py
+│   │   ├── ml_admin.py
+│   │   └── system.py
+│   └── services/
+├── frontend/
+│   ├── src/
+│   │   ├── router/
+│   │   ├── features/
+│   │   ├── api/
+│   │   └── layout/
+│   └── vite.config.ts
 ├── scripts/
-│   ├── init_db.py           # Inicialización DB
-│   └── update_db.py         # Migraciones
-├── requirements.txt
+├── tests/
+├── database/
+├── Dockerfile
+├── docker-compose.yml
 └── README.md
 ```
 
----
+## Requisitos
 
-## 🚀 Instalación
+- Python 3.12+
+- Node.js 18+
+- npm
 
-### Requisitos Previos
+## Setup local
 
-- Python 3.9 o superior
-- pip (gestor de paquetes)
-- Git
-
-### Paso 1: Clonar el Repositorio
+### 1) Backend
 
 ```bash
-git clone https://github.com/tu-usuario/fijini-ai.git
-cd fijini-ai
-```
-
-### Paso 2: Crear Entorno Virtual
-
-```bash
-python -m venv venv
-
-# Windows
-venv\Scripts\activate
-
-# Linux/Mac
-source venv/bin/activate
-```
-
-### Paso 3: Instalar Dependencias
-
-```bash
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env
 ```
 
-### Paso 4: Inicializar Base de Datos
+Variables mínimas obligatorias para levantar backend:
+
+- `SECRET_KEY` (obligatoria)
+- `DATABASE_URL` o `DATABASE_PATH` (si no se define, usa SQLite local)
+
+Levantar API:
 
 ```bash
-python scripts/init_db.py
+.venv/bin/uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-### Paso 5: Ejecutar el Servidor
+### 2) Frontend
 
 ```bash
-uvicorn backend.main:app --reload
+cd frontend
+npm install
+npm run dev
 ```
 
-El servidor estará disponible en: `http://localhost:8000`
+Frontend por defecto en `http://localhost:5173`.
 
----
+### 3) Docs OpenAPI
 
-## 💻 Uso
+- Swagger: `http://localhost:8000/docs`
+- Redoc: `http://localhost:8000/redoc`
 
-### Documentación Interactiva
+## Docker
 
-Accede a la documentación automática en:
-
-- **Swagger UI**: `http://localhost:8000/docs`
-- **ReDoc**: `http://localhost:8000/redoc`
-
-### Ejemplos Rápidos
-
-#### 1. Registrar Usuario
+El repositorio incluye `Dockerfile` para backend y `docker-compose.yml`.
 
 ```bash
-curl -X POST "http://localhost:8000/usuarios/registro" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "tu_usuario",
-    "password": "tu_contraseña",
-    "email": "tu@email.com"
-  }'
+docker compose up --build
 ```
 
-#### 2. Analizar un Partido
+API disponible en `http://localhost:8000`.
+
+## Endpoints principales
+
+### Core
+
+- `GET /`
+- `GET /health`
+- `GET /system/health`
+- `GET /system/info`
+- `GET /system/db/tables` (admin)
+
+### Usuarios
+
+- `POST /usuarios/registro`
+- `POST /usuarios/login`
+- `GET /usuarios/me`
+
+### Partidos / análisis
+
+- `POST /partidos/analizar`
+- `GET /analisis/exportar`
+- `GET /analisis/historial`
+- `GET /analisis/stats/resumen`
+- `GET /analisis/{analisis_id}`
+- `DELETE /analisis/{analisis_id}` (admin)
+- `DELETE /analisis/bulk` (admin)
+
+### Apuestas
+
+- `POST /apuestas`
+- `GET /apuestas/recomendar`
+- `GET /apuestas/historial`
+- `GET /apuestas/{apuesta_id}`
+- `PATCH /apuestas/{apuesta_id}`
+
+### Market / signals
+
+- `GET /market/value-signals` (requiere auth)
+
+### Papertrade
+
+- `POST /papertrade/pick`
+- `POST /papertrade/settle`
+- `GET /papertrade/pending`
+- `POST /papertrade/fixtures-results`
+- `POST /papertrade/sync-results`
+- `POST /papertrade/sync-odds`
+- `GET /papertrade/value-report`
+- `GET /papertrade/summary`
+- `GET /papertrade/bets`
+- `GET /papertrade/calibration-report`
+
+### Admin ML
+
+- `GET /ml/status`
+- `POST /ml/predict`
+- `POST /ml/generate-dataset`
+- `POST /ml/train`
+- `POST /ml/reload`
+- `GET /ml/metrics`
+
+## Testing
+
+Suite completa:
 
 ```bash
-curl -X POST "http://localhost:8000/partidos/analizar" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "equipo_local": "Real Madrid",
-    "equipo_visitante": "Barcelona",
-    "liga": "La Liga",
-    "fecha": "2025-11-05T20:00:00"
-  }'
+.venv/bin/pytest -q
 ```
 
-**Respuesta:**
-```json
-{
-  "id": 1,
-  "equipo_local": "Real Madrid",
-  "equipo_visitante": "Barcelona",
-  "probabilidad_local": 0.45,
-  "probabilidad_empate": 0.30,
-  "probabilidad_visitante": 0.25,
-  "confianza": 0.78,
-  "kelly_stake": 0.05,
-  "recomendacion": "Apostar a victoria local"
-}
-```
-
-#### 3. Consultar Historial
+Subsets útiles:
 
 ```bash
-curl "http://localhost:8000/analisis/historial?equipo=Barcelona&page=1&page_size=10"
+# Config/runtime
+.venv/bin/pytest -q tests/test_config_validates_secret_key.py tests/test_runtime_config.py
+
+# Seguridad market + sanitización de errores
+.venv/bin/pytest -q tests/test_market_security_unit.py tests/test_error_sanitization_unit.py
 ```
 
-#### 4. Exportar Análisis
-
-```bash
-# CSV
-curl "http://localhost:8000/analisis/exportar?formato=csv" -o analisis.csv
-
-# JSON
-curl "http://localhost:8000/analisis/exportar?formato=json" > analisis.json
-```
-
----
-
-## 📡 API Endpoints
-
-### 🏥 Sistema
-
-| Método | Endpoint | Descripción |
-|--------|----------|-------------|
-| `GET` | `/system/health` | Estado del sistema |
-| `GET` | `/system/info` | Información general |
-| `GET` | `/system/db/tables` | Lista de tablas |
-
-### 👤 Usuarios
-
-| Método | Endpoint | Descripción |
-|--------|----------|-------------|
-| `POST` | `/usuarios/registro` | Crear usuario |
-| `POST` | `/usuarios/login` | Autenticación |
-
-### ⚽ Partidos
-
-| Método | Endpoint | Descripción |
-|--------|----------|-------------|
-| `POST` | `/partidos/analizar` | Analizar partido |
-| `GET` | `/partidos/{id}` | Detalle de partido |
-
-### 📊 Análisis
-
-| Método | Endpoint | Descripción |
-|--------|----------|-------------|
-| `GET` | `/analisis/historial` | Lista paginada |
-| `GET` | `/analisis/{id}` | Detalle completo |
-| `DELETE` | `/analisis/{id}` | Eliminar análisis |
-| `DELETE` | `/analisis/bulk` | Eliminación masiva |
-| `GET` | `/analisis/exportar` | Exportar CSV/JSON |
-| `GET` | `/analisis/stats/resumen` | Estadísticas globales |
-
-### 🎯 Apuestas
-
-| Método | Endpoint | Descripción |
-|--------|----------|-------------|
-| `GET` | `/apuestas/recomendar` | Obtener recomendaciones |
-
-### 📈 Estadísticas
-
-| Método | Endpoint | Descripción |
-|--------|----------|-------------|
-| `POST` | `/estadisticas/partidos` | Guardar estadísticas |
-| `GET` | `/estadisticas/partidos` | Listar estadísticas |
-
----
-
-## 🧪 Testing
-
-### Ejecutar Tests Completos
-
-```bash
-pytest tests/ -v
-```
-
-### Tests por Módulo
-
-```bash
-# Solo tests de análisis
-pytest tests/test_analisis.py -v
-
-# Con cobertura
-pytest tests/ --cov=backend --cov-report=html
-```
-
-### Tests Individuales
-
-```bash
-# Test específico
-pytest tests/test_analisis.py::test_obtener_analisis_detalle_existente -v
-```
-
----
-
-## 📊 Estadísticas del Proyecto
-
-```
-📁 Archivos:     25+
-📝 Líneas:       5000+
-🧪 Tests:        30+
-📡 Endpoints:    20+
-💾 Tablas DB:    8
-```
-
----
-
-## 🗺️ Roadmap
-
-### ✅ Fase 1: Backend Estable (COMPLETADO)
-
-- [x] API REST modular
-- [x] Base de datos funcional
-- [x] IA simulada operativa
-- [x] Sistema de autenticación
-- [x] Tests unitarios
-
-### 🔄 Fase 2: IA Real (En Planificación)
-
-- [ ] Integración API-Football
-- [ ] Entrenamiento modelos ML
-- [ ] Pipeline de datos históricos
-- [ ] Feature engineering
-- [ ] Backtesting framework
-
-### 🚀 Fase 3: Automatización (Futuro)
-
-- [ ] Bot de apuestas automáticas
-- [ ] Integración casas de apuestas
-- [ ] Sistema de notificaciones
-- [ ] Gestión de bankroll
-
-### 🌐 Fase 4: Plataforma Web (Futuro)
-
-- [ ] Dashboard interactivo
-- [ ] Visualizaciones en tiempo real
-- [ ] Panel de control de usuario
-- [ ] Modo multijugador
-
----
-
-## 🔧 Configuración Avanzada
-
-### Variables de Entorno
-
-Crea un archivo `.env`:
-
-```env
-DATABASE_URL=sqlite:///./database/fijini.db
-SECRET_KEY=tu_clave_secreta_aqui
-API_FOOTBALL_KEY=tu_api_key
-DEBUG=True
-```
-
-### Configuración de Producción
-
-```bash
-# Instalar dependencias de producción
-pip install gunicorn
-
-# Ejecutar con Gunicorn
-gunicorn backend.main:app -w 4 -k uvicorn.workers.UvicornWorker
-```
-
----
-
-## 🤝 Contribución
-
-¡Las contribuciones son bienvenidas! Por favor:
-
-1. Fork el proyecto
-2. Crea una rama (`git checkout -b feature/nueva-funcionalidad`)
-3. Commit tus cambios (`git commit -m 'Agregar nueva funcionalidad'`)
-4. Push a la rama (`git push origin feature/nueva-funcionalidad`)
-5. Abre un Pull Request
-
----
-
-## 📄 Licencia
-
-Este proyecto está bajo la Licencia MIT. Ver archivo `LICENSE` para más detalles.
-
----
-
-## 👨‍💻 Autor
-
-**Tu Nombre**
-- GitHub: [@tu-usuario](https://github.com/tu-usuario)
-- Email: tu@email.com
-
----
-
-## 🙏 Agradecimientos
-
-- [FastAPI](https://fastapi.tiangolo.com/) - Framework web
-- [SQLAlchemy](https://www.sqlalchemy.org/) - ORM
-- [API-Football](https://www.api-football.com/) - Datos deportivos
-
----
-
-## 📞 Soporte
-
-¿Problemas o preguntas?
-
-- 📧 Email: soporte@fijini.ai
-- 💬 Discord: [Únete a la comunidad](#)
-- 📚 Wiki: [Documentación completa](#)
-
----
-
-<div align="center">
-
-**⚡ Desarrollado con FastAPI y ❤️**
-
-[Reportar Bug](https://github.com/tu-usuario/fijini-ai/issues) · [Solicitar Feature](https://github.com/tu-usuario/fijini-ai/issues) · [Documentación](https://docs.fijini.ai)
-
-</div>
+## Variables de entorno clave
+
+Ejemplo base (`.env.example`):
+
+- `SECRET_KEY`
+- `DATABASE_URL` / `DATABASE_PATH`
+- `ALLOWED_ORIGINS`
+- `API_FOOTBALL_KEY`
+- `ML_ENABLED`
+- `SCHEDULER_ENABLED`
+- `ADMIN_EMAILS`
+
+## Notas
+
+- La documentación API viva está en OpenAPI (`/docs`).
+- Para detalle de inventario OpenAPI: `docs/openapi_inventory.txt`.
+- Nota de performance frontend (bundle): `docs/frontend-bundle-note.md`.
