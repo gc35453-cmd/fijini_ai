@@ -33,9 +33,8 @@ def anyio_backend():
 
 
 @pytest.fixture()
-async def api_client(monkeypatch):
+async def api_client(monkeypatch, isolated_database):
     monkeypatch.setenv("SECRET_KEY", "test-secret-key")
-    database.init_db()
 
     async def _run_direct(func, *args, **kwargs):
         return func(*args, **kwargs)
