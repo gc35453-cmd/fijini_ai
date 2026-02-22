@@ -130,7 +130,7 @@ def health_check():
     except Exception as exc:  # noqa: BLE001
         logging.getLogger(__name__).error("Health check DB error: %s", exc)
         status = "degraded"
-        db_status = f"error: {exc}"
+        db_status = "error"
 
     return {
         "status": status,

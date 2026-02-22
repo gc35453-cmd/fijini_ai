@@ -1,17 +1,27 @@
 import os
 import sqlite3
+import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-router = APIRouter(prefix="/market", tags=["Market"])
+from backend import database
+from backend.deps.auth import get_current_user
+from backend.services.sqlite_path import normalize_sqlite_path
 
-DEFAULT_DATABASE_PATH = "database/fijini.db"
+router = APIRouter(
+    prefix="/market",
+    tags=["Market"],
+    dependencies=[Depends(get_current_user)],
+)
+
+logger = logging.getLogger(__name__)
+
 ALLOWED_MARKET_IDS = (5, 8)
 
 
 def _get_database_path() -> str:
-    return os.getenv("DATABASE_PATH", DEFAULT_DATABASE_PATH)
+    return os.getenv("DATABASE_PATH", database.DATABASE_PATH)
 
 
 def _resolve_snapshot_date(conn: sqlite3.Connection, snapshot_date: Optional[str]) -> str:
@@ -42,7 +52,18 @@ def list_value_signals(
     if market_id is not None and market_id not in ALLOWED_MARKET_IDS:
         raise HTTPException(status_code=422, detail="market_id must be one of: 5, 8")
 
-    db_path = _get_database_path()
+    db_path_raw = _get_database_path()
+    db_path = normalize_sqlite_path(db_path_raw)
+    if db_path != ":memory:" and not os.path.exists(db_path):
+        logger.warning(
+            "Skipping /market/value-signals because DB file does not exist: path=%s raw_path=%s",
+            db_path,
+            db_path_raw,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Database path does not exist for /market/value-signals. Refusing to create a new SQLite file.",
+        )
 
     try:
         with sqlite3.connect(db_path) as conn:
@@ -102,11 +123,13 @@ def list_value_signals(
                 status_code=404,
                 detail="No prematch value signals available: table prematch_value_signals does not exist.",
             ) from exc
-        raise HTTPException(status_code=500, detail=f"Database error while reading signals: {exc}") from exc
+        logger.exception("Database error while reading signals")
+        raise HTTPException(status_code=500, detail="Database error while reading signals") from exc
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Unexpected error while reading signals: {exc}") from exc
+        logger.exception("Unexpected error while reading signals")
+        raise HTTPException(status_code=500, detail="Unexpected error while reading signals") from exc
 
     return {
         "snapshot_date_used": snapshot_date_used,

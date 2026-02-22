@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Dict
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -26,6 +27,7 @@ router = APIRouter(
     tags=["Partidos"],
     dependencies=[Depends(get_current_user)],
 )
+logger = logging.getLogger(__name__)
 
 def _stats_default() -> Dict[str, float]:
     return {
@@ -133,7 +135,9 @@ def analizar_partido_endpoint(data: PartidoAnalisisRequest, db: Session = Depend
             status_code=500,
             detail="El modelo IA no se encontró. Ejecutá 'python scripts/train_model.py' antes de analizar."
         )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=f"Error en datos del partido: {e}")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error interno en el análisis: {e}")
+    except ValueError as exc:
+        logger.warning("Error de validación en analizar_partido_endpoint: %s", exc)
+        raise HTTPException(status_code=400, detail="Error en datos del partido.")
+    except Exception as exc:
+        logger.exception("Error interno en analizar_partido_endpoint")
+        raise HTTPException(status_code=500, detail="Error interno en el análisis.")
