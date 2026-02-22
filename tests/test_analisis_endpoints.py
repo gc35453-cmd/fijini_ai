@@ -5,26 +5,19 @@ import os
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
-
-# ------------------------------------------------------------------
-# Configurar sys.path para poder importar backend.*
-# ------------------------------------------------------------------
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 sys.path.append(str(BASE_DIR))
 
-from backend.main import app  # noqa: E402
-from backend.database import SessionLocal  # noqa: E402
-from backend import models  # noqa: E402
+from backend import database, models  # noqa: E402
 
-client = TestClient(app)
 
 def _nuevo_email(sufijo: str) -> str:
     return f"test_{sufijo}_{uuid.uuid4().hex}@example.com"
 
 
-def _user_headers() -> dict:
+@pytest.fixture()
+def user_headers(client) -> dict:
     email = _nuevo_email("analisis_user")
     password = "Pass12345"
 
@@ -38,12 +31,13 @@ def _user_headers() -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _admin_headers() -> dict:
+@pytest.fixture()
+def admin_headers(client, monkeypatch) -> dict:
     email = _nuevo_email("analisis_admin")
     password = "Pass12345"
 
     existing = os.getenv("ADMIN_EMAILS", "")
-    os.environ["ADMIN_EMAILS"] = ",".join([v for v in [existing, email] if v])
+    monkeypatch.setenv("ADMIN_EMAILS", ",".join([v for v in [existing, email] if v]))
 
     resp_reg = client.post("/usuarios/registro", json={"email": email, "password": password})
     assert resp_reg.status_code == 200, resp_reg.text
@@ -53,24 +47,6 @@ def _admin_headers() -> dict:
 
     token = resp_login.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
-
-
-_USER_HEADERS = None
-_ADMIN_HEADERS = None
-
-
-def user_headers() -> dict:
-    global _USER_HEADERS
-    if _USER_HEADERS is None:
-        _USER_HEADERS = _user_headers()
-    return _USER_HEADERS
-
-
-def admin_headers() -> dict:
-    global _ADMIN_HEADERS
-    if _ADMIN_HEADERS is None:
-        _ADMIN_HEADERS = _admin_headers()
-    return _ADMIN_HEADERS
 
 
 # ------------------------------------------------------------------
@@ -85,13 +61,12 @@ def crear_analisis_en_db(
     recomendacion: str | None = "LOCAL",
 ) -> models.AnalisisIA:
     """
-    Crea un registro de AnalisisIA en la base de datos real de Fijini.ai
-    y lo devuelve.
+    Crea un registro de AnalisisIA en la base de datos y lo devuelve.
     """
     if fecha_analisis is None:
         fecha_analisis = datetime.now(timezone.utc)
 
-    db = SessionLocal()
+    db = database.SessionLocal()
     try:
         analisis = models.AnalisisIA(
             equipo_local=equipo_local,
@@ -117,12 +92,13 @@ def crear_analisis_en_db(
 # Tests: GET /analisis/exportar
 # ------------------------------------------------------------------
 
-def test_analisis_exportar_requiere_auth():
+
+def test_analisis_exportar_requiere_auth(client):
     resp = client.get("/analisis/exportar", params={"formato": "json"})
     assert resp.status_code == 401, resp.text
 
 
-def test_exportar_analisis_json_ok():
+def test_exportar_analisis_json_ok(client, user_headers):
     """
     Debe exportar en JSON al menos un análisis filtrando por equipo.
     """
@@ -136,7 +112,7 @@ def test_exportar_analisis_json_ok():
         "equipo": "Analisis Export JSON Local",
     }
 
-    response = client.get("/analisis/exportar", params=params, headers=user_headers())
+    response = client.get("/analisis/exportar", params=params, headers=user_headers)
     assert response.status_code == 200, response.text
 
     data = response.json()
@@ -145,7 +121,6 @@ def test_exportar_analisis_json_ok():
     assert data["total"] >= 1
     assert len(data["analisis"]) >= 1
 
-    # Verificamos que al menos uno de los análisis corresponda al equipo
     assert any(
         item["local"] == analisis.equipo_local
         or item["visitante"] == analisis.equipo_local
@@ -153,7 +128,7 @@ def test_exportar_analisis_json_ok():
     )
 
 
-def test_exportar_analisis_csv_ok():
+def test_exportar_analisis_csv_ok(client, user_headers):
     """
     Debe exportar en CSV con encabezados correctos.
     """
@@ -167,29 +142,28 @@ def test_exportar_analisis_csv_ok():
         "equipo": "Analisis Export CSV Local",
     }
 
-    response = client.get("/analisis/exportar", params=params, headers=user_headers())
+    response = client.get("/analisis/exportar", params=params, headers=user_headers)
     assert response.status_code == 200, response.text
-    # Debe ser CSV
     assert "text/csv" in response.headers.get("content-type", "")
 
     content = response.text
     lines = content.splitlines()
-    assert len(lines) >= 2  # encabezado + al menos una fila
+    assert len(lines) >= 2
 
     header = lines[0]
     assert "ID,Fecha,Local,Visitante" in header
 
 
-def test_exportar_analisis_fecha_desde_invalida():
+def test_exportar_analisis_fecha_desde_invalida(client, user_headers):
     """
     Si se pasa fecha_desde con formato inválido, debe devolver 400.
     """
     params = {
         "formato": "json",
-        "fecha_desde": "2025-13-01",  # mes inválido
+        "fecha_desde": "2025-13-01",
     }
 
-    response = client.get("/analisis/exportar", params=params, headers=user_headers())
+    response = client.get("/analisis/exportar", params=params, headers=user_headers)
     assert response.status_code == 400
     data = response.json()
     assert "fecha_desde" in data["detail"]
@@ -199,12 +173,13 @@ def test_exportar_analisis_fecha_desde_invalida():
 # Tests: GET /analisis/historial
 # ------------------------------------------------------------------
 
-def test_analisis_historial_requiere_auth():
+
+def test_analisis_historial_requiere_auth(client):
     resp = client.get("/analisis/historial")
     assert resp.status_code == 401, resp.text
 
 
-def test_historial_analisis_ok_con_filtro_equipo():
+def test_historial_analisis_ok_con_filtro_equipo(client, user_headers):
     """
     Debe devolver historial paginado filtrando por equipo.
     """
@@ -220,7 +195,7 @@ def test_historial_analisis_ok_con_filtro_equipo():
         "page_size": 10,
     }
 
-    response = client.get("/analisis/historial", params=params, headers=user_headers())
+    response = client.get("/analisis/historial", params=params, headers=user_headers)
     assert response.status_code == 200, response.text
 
     data = response.json()
@@ -229,7 +204,6 @@ def test_historial_analisis_ok_con_filtro_equipo():
     assert data["total"] >= 1
     assert len(data["analisis"]) >= 1
 
-    # Comprobamos que la respuesta tiene la forma esperada
     item = data["analisis"][0]
     assert "id" in item
     assert "fecha" in item
@@ -240,7 +214,7 @@ def test_historial_analisis_ok_con_filtro_equipo():
     assert "kelly_stake" in item
 
 
-def test_historial_analisis_fecha_invalida():
+def test_historial_analisis_fecha_invalida(client, user_headers):
     """
     Si se pasa fecha_desde inválida, debe devolver 400.
     """
@@ -250,7 +224,7 @@ def test_historial_analisis_fecha_invalida():
         "page_size": 10,
     }
 
-    response = client.get("/analisis/historial", params=params, headers=user_headers())
+    response = client.get("/analisis/historial", params=params, headers=user_headers)
     assert response.status_code == 400
     data = response.json()
     assert "fecha_desde" in data["detail"]
@@ -261,7 +235,7 @@ def test_historial_analisis_fecha_invalida():
 # ------------------------------------------------------------------
 
 
-def test_obtener_y_eliminar_analisis_por_id():
+def test_obtener_y_eliminar_analisis_por_id(client, user_headers, admin_headers):
     """
     Debe obtener el detalle de un análisis y luego poder eliminarlo.
     """
@@ -270,8 +244,7 @@ def test_obtener_y_eliminar_analisis_por_id():
         equipo_visitante="Analisis Detalle Visitante",
     )
 
-    # 1) Obtener detalle
-    response = client.get(f"/analisis/{analisis.id}", headers=user_headers())
+    response = client.get(f"/analisis/{analisis.id}", headers=user_headers)
     assert response.status_code == 200, response.text
 
     data = response.json()
@@ -282,24 +255,21 @@ def test_obtener_y_eliminar_analisis_por_id():
     assert "probabilidad_empate" in data
     assert "probabilidad_visitante" in data
 
-    # 2) Eliminar (normal user) => 403
-    response_del = client.delete(f"/analisis/{analisis.id}", headers=user_headers())
+    response_del = client.delete(f"/analisis/{analisis.id}", headers=user_headers)
     assert response_del.status_code == 403, response_del.text
 
-    # 3) Eliminar (admin) => 204
-    response_del_admin = client.delete(f"/analisis/{analisis.id}", headers=admin_headers())
+    response_del_admin = client.delete(f"/analisis/{analisis.id}", headers=admin_headers)
     assert response_del_admin.status_code == 204, response_del_admin.text
 
-    # 4) Verificar que ya no existe
-    response_get_again = client.get(f"/analisis/{analisis.id}", headers=admin_headers())
+    response_get_again = client.get(f"/analisis/{analisis.id}", headers=admin_headers)
     assert response_get_again.status_code == 404
 
 
-def test_obtener_analisis_inexistente():
+def test_obtener_analisis_inexistente(client, user_headers):
     """
     Debe devolver 404 si se consulta un análisis que no existe.
     """
-    response = client.get("/analisis/999999999", headers=user_headers())
+    response = client.get("/analisis/999999999", headers=user_headers)
     assert response.status_code == 404
 
 
@@ -307,7 +277,8 @@ def test_obtener_analisis_inexistente():
 # Tests: DELETE /analisis/bulk
 # ------------------------------------------------------------------
 
-def test_eliminar_analisis_masivo():
+
+def test_eliminar_analisis_masivo(client, user_headers, admin_headers):
     """
     Debe eliminar múltiples análisis pasando la lista de IDs.
     """
@@ -322,38 +293,36 @@ def test_eliminar_analisis_masivo():
 
     ids = [a1.id, a2.id]
 
-    # En este endpoint, FastAPI espera la lista de IDs en el body (JSON)
-    response_user = client.request("DELETE", "/analisis/bulk", json=ids, headers=user_headers())
+    response_user = client.request("DELETE", "/analisis/bulk", json=ids, headers=user_headers)
     assert response_user.status_code == 403, response_user.text
 
-    response = client.request("DELETE", "/analisis/bulk", json=ids, headers=admin_headers())
+    response = client.request("DELETE", "/analisis/bulk", json=ids, headers=admin_headers)
     assert response.status_code == 200, response.text
 
     data = response.json()
     assert data["ids_solicitados"] == 2
     assert data["eliminados"] >= 1
 
-    # Confirmar que ya no existen
-    resp_a1 = client.get(f"/analisis/{a1.id}", headers=admin_headers())
-    resp_a2 = client.get(f"/analisis/{a2.id}", headers=admin_headers())
+    resp_a1 = client.get(f"/analisis/{a1.id}", headers=admin_headers)
+    resp_a2 = client.get(f"/analisis/{a2.id}", headers=admin_headers)
     assert resp_a1.status_code == 404
     assert resp_a2.status_code == 404
+
 
 # ------------------------------------------------------------------
 # Tests: GET /analisis/stats/resumen
 # ------------------------------------------------------------------
 
 
-def test_stats_resumen_estructura_ok():
+def test_stats_resumen_estructura_ok(client, user_headers):
     """
     Verifica que /analisis/stats/resumen siempre devuelve una estructura válida,
     tanto si hay análisis como si no.
     """
-    response = client.get("/analisis/stats/resumen", headers=user_headers())
+    response = client.get("/analisis/stats/resumen", headers=user_headers)
     assert response.status_code == 200, response.text
 
     data = response.json()
-    # Claves principales
     assert "total_analisis" in data
     assert "confianza_promedio" in data
     assert "kelly_promedio" in data
