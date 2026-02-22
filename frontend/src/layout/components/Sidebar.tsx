@@ -11,6 +11,7 @@ import {
   BadgeDollarSign,
 } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
+import { useSettings } from "../../hooks/useSettings";
 
 type NavItem = {
   path: string;
@@ -18,18 +19,23 @@ type NavItem = {
   icon: React.ReactNode;
 };
 
-const NAV: NavItem[] = [
+const MAIN_NAV: NavItem[] = [
   { path: "/", label: "Dashboard", icon: <LayoutDashboard size={20} /> },
-  { path: "/partidos", label: "Matches", icon: <Trophy size={20} /> },
-  { path: "/apuestas", label: "Opportunities", icon: <LineChart size={20} /> },
-  { path: "/market/value-signals", label: "Value Signals", icon: <BarChart3 size={20} /> },
-  { path: "/papertrade", label: "Papertrade", icon: <BadgeDollarSign size={20} /> },
-  { path: "/analisis", label: "Analysis History", icon: <History size={20} /> },
-  { path: "/settings", label: "Settings", icon: <Settings size={20} /> },
+  { path: "/partidos", label: "Partidos", icon: <Trophy size={20} /> },
+  { path: "/apuestas", label: "Oportunidades", icon: <LineChart size={20} /> },
+  { path: "/apuestas/historial", label: "Mis Apuestas", icon: <History size={20} /> },
+  { path: "/settings", label: "Ajustes", icon: <Settings size={20} /> },
+];
+
+const ADVANCED_NAV: NavItem[] = [
+  { path: "/market/value-signals", label: "Radar técnico", icon: <BarChart3 size={18} /> },
+  { path: "/papertrade", label: "Simulación técnica", icon: <BadgeDollarSign size={18} /> },
+  { path: "/analisis", label: "Análisis IA", icon: <History size={18} /> },
 ];
 
 export const Sidebar: React.FC = () => {
   const { user } = useAuth();
+  const [settings] = useSettings();
 
   const initial = (user?.email?.[0] ?? "?").toUpperCase();
 
@@ -53,7 +59,10 @@ export const Sidebar: React.FC = () => {
 
         {/* Navigation */}
         <nav className="flex flex-col gap-1 p-3 mt-2">
-          {NAV.map((item) => (
+          <div className="hidden lg:block px-3 pb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+            Flujo principal
+          </div>
+          {MAIN_NAV.map((item) => (
             <NavLink key={item.path} to={item.path} end={item.path === "/"}>
               {({ isActive }) => (
                 <div
@@ -82,6 +91,43 @@ export const Sidebar: React.FC = () => {
               )}
             </NavLink>
           ))}
+
+          {settings.showAdvancedTools && (
+            <div className="hidden lg:block mt-3 pt-3 border-t border-border/60">
+              <div className="px-3 pb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                Avanzado
+              </div>
+              {ADVANCED_NAV.map((item) => (
+                <NavLink key={item.path} to={item.path} end={false}>
+                  {({ isActive }) => (
+                    <div
+                      className={
+                        "flex items-center gap-3 px-3 py-2 rounded-lg transition-colors group relative overflow-hidden " +
+                        (isActive
+                          ? "bg-muted border border-border text-foreground"
+                          : "text-muted-foreground hover:text-foreground hover:bg-muted/60")
+                      }
+                    >
+                      {isActive && (
+                        <div className="absolute left-0 top-0 bottom-0 w-1 bg-primary rounded-l-lg" />
+                      )}
+                      <span
+                        className={
+                          "ml-1 transition-colors " +
+                          (isActive ? "text-primary" : "group-hover:text-primary")
+                        }
+                      >
+                        {item.icon}
+                      </span>
+                      <span className="hidden lg:block text-xs font-medium">
+                        {item.label}
+                      </span>
+                    </div>
+                  )}
+                </NavLink>
+              ))}
+            </div>
+          )}
         </nav>
       </div>
 

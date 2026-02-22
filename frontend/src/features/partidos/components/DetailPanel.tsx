@@ -7,6 +7,7 @@ interface DetailPanelProps {
   match: MatchVM | null;
   onClose: () => void;
   onOpenDetalle: (id: number) => void;
+  onOpenOportunidades: (match: MatchVM) => void;
   isMobile?: boolean;
 }
 
@@ -15,7 +16,13 @@ function prettyKickoff(match: MatchVM): string {
   return `${match.kickoff.toLocaleDateString()} ${formatTime(match.kickoff)}`;
 }
 
-export const DetailPanel: React.FC<DetailPanelProps> = ({ match, onClose, onOpenDetalle, isMobile }) => {
+export const DetailPanel: React.FC<DetailPanelProps> = ({
+  match,
+  onClose,
+  onOpenDetalle,
+  onOpenOportunidades,
+  isMobile,
+}) => {
   if (!match) {
     return (
       <div className="h-full border-l border-border bg-background/70 flex items-center justify-center text-muted-foreground">
@@ -59,8 +66,16 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({ match, onClose, onOpen
           <div className="mt-3 flex flex-col gap-2">
             <button
               type="button"
-              onClick={() => onOpenDetalle(match.id)}
+              onClick={() => onOpenOportunidades(match)}
               className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground text-sm font-bold transition-colors"
+            >
+              Ver oportunidades de este partido
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenDetalle(match.id)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-border bg-secondary hover:bg-secondary/80 text-foreground text-sm font-semibold transition-colors"
             >
               <ExternalLink size={16} />
               Abrir detalle / Analizar

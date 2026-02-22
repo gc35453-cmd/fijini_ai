@@ -1,6 +1,7 @@
 // src/api/partidos.ts
 import apiClient from "../lib/apiClient";
 import {
+  ApuestasRecomendadasCategorizadas,
   PartidoResponse,
   PartidoCreate,
   PartidoAnalisisRequest,
@@ -9,16 +10,16 @@ import {
 
 /**
  * Cliente API para endpoints de partidos.
- * Combina /partidos-admin y /partidos (análisis).
+ * Combina /partidos (lectura/análisis) y /partidos-admin (alta).
  */
 export const partidosApi = {
   /**
    * Lista todos los partidos registrados.
-   * Mapea a: GET /partidos-admin/partidos
+   * Mapea a: GET /partidos
    */
   list: async (): Promise<PartidoResponse[]> => {
     const { data } = await apiClient.get<PartidoResponse[]>(
-      "/partidos-admin/partidos"
+      "/partidos"
     );
     return data;
   },
@@ -39,13 +40,13 @@ export const partidosApi = {
 
   /**
    * Obtiene un partido por ID.
-   * Mapea a: GET /partidos-admin/partidos/{id}
+   * Mapea a: GET /partidos/{id}
    */
   getById: async (
     id: number | string
   ): Promise<PartidoResponse> => {
     const { data } = await apiClient.get<PartidoResponse>(
-      `/partidos-admin/partidos/${id}`
+      `/partidos/${id}`
     );
     return data;
   },
@@ -62,6 +63,27 @@ export const partidosApi = {
         "/partidos/analizar",
         payload
       );
+    return data;
+  },
+
+  /**
+   * Recomendaciones contextuales para un partido concreto.
+   * Mapea a: GET /partidos/{id}/recomendaciones
+   */
+  getRecomendaciones: async (
+    id: number | string,
+    filters: {
+      cantidad?: number;
+      min_probabilidad?: number;
+      auto_preparar?: boolean;
+      lookback_partidos?: number;
+      max_edad_analisis_min?: number;
+    } = {}
+  ): Promise<ApuestasRecomendadasCategorizadas> => {
+    const { data } = await apiClient.get<ApuestasRecomendadasCategorizadas>(
+      `/partidos/${id}/recomendaciones`,
+      { params: filters },
+    );
     return data;
   },
 };

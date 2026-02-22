@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Search, SlidersHorizontal } from "lucide-react";
-import apiClient from "../../lib/apiClient";
 import { apuestasApi } from "../../api/apuestas";
+import { partidosApi } from "../../api/partidos";
 import { useAuth } from "../../hooks/useAuth";
 import { useLocalStorageState } from "../../hooks/useLocalStorage";
 import { useSettings } from "../../hooks/useSettings";
@@ -29,8 +30,19 @@ function sumCounts(x: ApuestasRecomendadasCategorizadas | null) {
   return (x.pro?.length ?? 0) + (x.valor?.length ?? 0) + (x.sonadoras?.length ?? 0);
 }
 
+function mapCategoriaParamToType(value: string | null): BetType | null {
+  const normalized = String(value ?? "").trim().toLowerCase();
+  if (normalized === "pro") return "PRO";
+  if (normalized === "valor" || normalized === "value") return "VALUE";
+  if (normalized === "sonadoras" || normalized === "sonadora" || normalized === "dreamer") {
+    return "DREAMER";
+  }
+  return null;
+}
+
 export const ApuestasRecomendarPage: React.FC = () => {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settings] = useSettings();
@@ -58,6 +70,31 @@ export const ApuestasRecomendarPage: React.FC = () => {
 
   const [favorites, setFavorites] = useLocalStorageState<string[]>(FAVORITES_KEY, []);
 
+  const partidoIdQuery = searchParams.get("partidoId");
+  const partidoIdFilter = partidoIdQuery != null && partidoIdQuery !== "" ? Number(partidoIdQuery) : null;
+  const validPartidoIdFilter = Number.isFinite(partidoIdFilter) ? partidoIdFilter : null;
+  const homeFilter = (searchParams.get("home") ?? "").trim();
+  const awayFilter = (searchParams.get("away") ?? "").trim();
+  const homeFilterNorm = homeFilter.toLowerCase();
+  const awayFilterNorm = awayFilter.toLowerCase();
+  const categoryFromQuery = mapCategoriaParamToType(searchParams.get("categoria"));
+
+  const hasPartidoContext = validPartidoIdFilter != null || homeFilterNorm.length > 0 || awayFilterNorm.length > 0;
+  const partidoContextLabel = [homeFilter, awayFilter].filter(Boolean).join(" vs ");
+
+  useEffect(() => {
+    if (!categoryFromQuery) return;
+    setTypeFilter(categoryFromQuery);
+  }, [categoryFromQuery]);
+
+  useEffect(() => {
+    if (!hasPartidoContext) return;
+    if (search.trim().length > 0) return;
+    if (partidoContextLabel) {
+      setSearch(partidoContextLabel);
+    }
+  }, [hasPartidoContext, partidoContextLabel, search]);
+
   const isFavorite = (id: string) => favorites.includes(id);
 
   const toggleFavorite = (opportunity: OpportunityVM) => {
@@ -72,15 +109,17 @@ export const ApuestasRecomendarPage: React.FC = () => {
       setLoading(true);
       setError(null);
 
-      const { data } = await apiClient.get<ApuestasRecomendadasCategorizadas>(
-        "/apuestas/recomendar/categorizadas",
-        {
-          params: {
-            cantidad,
-            min_probabilidad: minProb,
-          },
-        },
-      );
+      const data =
+        validPartidoIdFilter != null
+          ? await partidosApi.getRecomendaciones(validPartidoIdFilter, {
+              cantidad,
+              min_probabilidad: minProb,
+              auto_preparar: true,
+            })
+          : await apuestasApi.getRecomendadasCategorizadas({
+              cantidad,
+              min_probabilidad: minProb,
+            });
 
       setPayload(data);
 
@@ -112,7 +151,7 @@ export const ApuestasRecomendarPage: React.FC = () => {
   useEffect(() => {
     void fetchRecs();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [validPartidoIdFilter]);
 
   const opportunities: OpportunityVM[] = useMemo(() => {
     if (!payload) return [];
@@ -129,6 +168,23 @@ export const ApuestasRecomendarPage: React.FC = () => {
   const filtered: OpportunityVM[] = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = opportunities;
+
+    if (validPartidoIdFilter != null) {
+      const byId = list.filter((x) => Number(x.raw.partido_id) === validPartidoIdFilter);
+      if (byId.length > 0) {
+        list = byId;
+      }
+    }
+
+    if (homeFilterNorm || awayFilterNorm) {
+      list = list.filter((x) => {
+        const home = x.homeTeam.name.toLowerCase();
+        const away = x.awayTeam.name.toLowerCase();
+        const homeMatches = !homeFilterNorm || home.includes(homeFilterNorm);
+        const awayMatches = !awayFilterNorm || away.includes(awayFilterNorm);
+        return homeMatches && awayMatches;
+      });
+    }
 
     if (typeFilter !== "ALL") {
       list = list.filter((x) => x.type === typeFilter);
@@ -157,12 +213,21 @@ export const ApuestasRecomendarPage: React.FC = () => {
     });
 
     return sorted;
-  }, [opportunities, search, sortKey, typeFilter]);
+  }, [awayFilterNorm, homeFilterNorm, opportunities, search, sortKey, typeFilter, validPartidoIdFilter]);
 
   const selected = useMemo(() => {
     if (!selectedId) return null;
-    return opportunities.find((x) => x.id === selectedId) ?? null;
-  }, [opportunities, selectedId]);
+    return filtered.find((x) => x.id === selectedId) ?? null;
+  }, [filtered, selectedId]);
+
+  useEffect(() => {
+    if (filtered.length === 0) {
+      if (selectedId !== null) setSelectedId(null);
+      return;
+    }
+    if (selectedId != null && filtered.some((x) => x.id === selectedId)) return;
+    setSelectedId(filtered[0].id);
+  }, [filtered, selectedId]);
 
   const handleRegisterBet = async (opportunity: OpportunityVM) => {
     const usuarioId = user?.id;
@@ -171,9 +236,9 @@ export const ApuestasRecomendarPage: React.FC = () => {
       return;
     }
 
-    const partidoId = Number(opportunity.raw.id);
+    const partidoId = Number(opportunity.raw.partido_id);
     if (!Number.isFinite(partidoId)) {
-      alert("No se pudo determinar el partido para registrar la apuesta.");
+      alert("No se pudo determinar el partido real para registrar la apuesta.");
       return;
     }
 
@@ -209,7 +274,6 @@ export const ApuestasRecomendarPage: React.FC = () => {
         partido_id: partidoId,
         tipo,
         monto,
-        usuario_id: usuarioId,
       });
       alert("Apuesta registrada.");
     } catch (e) {
@@ -226,31 +290,31 @@ export const ApuestasRecomendarPage: React.FC = () => {
   const stats: StatVM[] = useMemo(
     () => [
       {
-        label: "Total Opportunities",
+        label: "Total oportunidades",
         value: total.toString(),
         trend: undefined,
-        trendLabel: loading ? "loading" : formatTodayShort(),
+        trendLabel: loading ? "cargando" : formatTodayShort(),
         iconName: "dataset",
         colorClass: "text-primary",
       },
       {
-        label: "Pro Bets",
+        label: "Picks PRO",
         value: proCount.toString(),
-        trendLabel: proCount > 0 ? "Core" : "—",
+        trendLabel: proCount > 0 ? "núcleo" : "—",
         iconName: "verified",
         colorClass: "text-primary",
       },
       {
-        label: "Value Bets",
+        label: "Picks VALUE",
         value: valueCount.toString(),
         trendLabel: valueCount > 0 ? "EV+" : "—",
         iconName: "stars",
         colorClass: "text-accent-amber",
       },
       {
-        label: "Dreamer Bets",
+        label: "Picks DREAMER",
         value: dreamerCount.toString(),
-        trendLabel: dreamerCount > 0 ? "Long" : "—",
+        trendLabel: dreamerCount > 0 ? "alto riesgo" : "—",
         iconName: "rocket",
         colorClass: "text-accent-magenta",
       },
@@ -267,7 +331,7 @@ export const ApuestasRecomendarPage: React.FC = () => {
           <div className="flex flex-col lg:flex-row lg:items-center gap-4 justify-between">
             <div>
               <h1 className="text-2xl font-bold text-foreground tracking-tight">
-                Betting Opportunities
+                Oportunidades de apuesta
               </h1>
               <p className="text-xs text-muted-foreground mt-1">
                 Picks con valor esperado, clasificados por riesgo. Fuente: motor de
@@ -295,7 +359,7 @@ export const ApuestasRecomendarPage: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground text-sm font-bold transition-colors"
                 disabled={loading}
               >
-                {loading ? "Actualizando..." : "Refresh"}
+                {loading ? "Actualizando..." : "Actualizar"}
               </button>
             </div>
           </div>
@@ -309,7 +373,7 @@ export const ApuestasRecomendarPage: React.FC = () => {
               />
               <input
                 type="text"
-                placeholder="Search matches, leagues, markets..."
+                placeholder="Buscar por equipos, liga o mercado..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="bg-transparent text-foreground w-full px-3 outline-none text-sm"
@@ -319,13 +383,13 @@ export const ApuestasRecomendarPage: React.FC = () => {
             <div className="flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2 bg-muted border border-border px-3 py-2 rounded-xl">
                 <SlidersHorizontal size={16} className="text-muted-foreground" />
-                <span className="text-xs text-muted-foreground">Type</span>
+                <span className="text-xs text-muted-foreground">Tipo</span>
                 <select
                   value={typeFilter}
                   onChange={(e) => setTypeFilter(e.target.value as any)}
                   className="bg-transparent text-foreground text-sm outline-none"
                 >
-                  <option value="ALL">All</option>
+                  <option value="ALL">Todos</option>
                   <option value="PRO">PRO</option>
                   <option value="VALUE">VALUE</option>
                   <option value="DREAMER">DREAMER</option>
@@ -333,20 +397,20 @@ export const ApuestasRecomendarPage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 bg-muted border border-border px-3 py-2 rounded-xl">
-                <span className="text-xs text-muted-foreground">Sort</span>
+                <span className="text-xs text-muted-foreground">Orden</span>
                 <select
                   value={sortKey}
                   onChange={(e) => setSortKey(e.target.value as SortKey)}
                   className="bg-transparent text-foreground text-sm outline-none"
                 >
-                  <option value="ev_desc">EV (high)</option>
-                  <option value="prob_desc">AI Prob (high)</option>
-                  <option value="odds_asc">Odds (low)</option>
+                  <option value="ev_desc">EV (alto)</option>
+                  <option value="prob_desc">Prob IA (alta)</option>
+                  <option value="odds_asc">Cuota (baja)</option>
                 </select>
               </div>
 
               <div className="flex items-center gap-2 bg-muted border border-border px-3 py-2 rounded-xl">
-                <span className="text-xs text-muted-foreground">Max</span>
+                <span className="text-xs text-muted-foreground">Máx</span>
                 <input
                   type="number"
                   min={1}
@@ -358,7 +422,7 @@ export const ApuestasRecomendarPage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 bg-muted border border-border px-3 py-2 rounded-xl">
-                <span className="text-xs text-muted-foreground">Min Prob</span>
+                <span className="text-xs text-muted-foreground">Prob mín</span>
                 <input
                   type="number"
                   step={0.05}
@@ -371,6 +435,29 @@ export const ApuestasRecomendarPage: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {hasPartidoContext && (
+            <div className="mt-4 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 flex items-center justify-between gap-3">
+              <p className="text-xs text-primary">
+                Filtrando por partido
+                {partidoContextLabel ? `: ${partidoContextLabel}` : ""}
+                {validPartidoIdFilter != null ? ` (ID ${validPartidoIdFilter})` : ""}
+              </p>
+              <button
+                type="button"
+                className="text-xs font-semibold text-primary hover:text-primary/80"
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.delete("partidoId");
+                  next.delete("home");
+                  next.delete("away");
+                  setSearchParams(next);
+                }}
+              >
+                Quitar filtro
+              </button>
+            </div>
+          )}
 
           {error && (
             <div className="mt-4 bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
@@ -389,13 +476,13 @@ export const ApuestasRecomendarPage: React.FC = () => {
 
           <div className="flex justify-between items-center">
             <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-              Opportunity Feed
+              Feed de oportunidades
               <span className="px-2 py-0.5 rounded-full bg-muted border border-border text-muted-foreground text-xs">
                 {filtered.length}
               </span>
             </h2>
             <div className="text-xs text-muted-foreground">
-              {loading ? "Loading" : payload ? "Updated" : "—"}
+              {loading ? "Cargando" : payload ? "Actualizado" : "—"}
             </div>
           </div>
 
@@ -413,7 +500,9 @@ export const ApuestasRecomendarPage: React.FC = () => {
 
             {!loading && filtered.length === 0 && (
               <div className="bg-muted border border-border rounded-2xl p-6 text-muted-foreground">
-                No hay oportunidades con los filtros actuales.
+                {validPartidoIdFilter != null
+                  ? "No hay recomendaciones disponibles para este partido (faltan datos o no pasa umbrales de riesgo)."
+                  : "No hay oportunidades con los filtros actuales."}
               </div>
             )}
           </div>

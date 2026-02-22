@@ -16,6 +16,7 @@ export interface ApuestasHistorialFilters {
   estado?: EstadoApuesta; // "pendiente" | "ganada" | "perdida" | "anulada"
   fecha_desde?: string;
   fecha_hasta?: string;
+  partido_id?: number;
 }
 
 export interface RecomendacionesFilters {
@@ -55,6 +56,7 @@ export const apuestasApi = {
       estado,
       fecha_desde,
       fecha_hasta,
+      partido_id,
     } = filters;
 
     const params: Record<string, unknown> = {
@@ -66,6 +68,7 @@ export const apuestasApi = {
     if (estado) params.estado = estado;
     if (fecha_desde) params.fecha_desde = fecha_desde;
     if (fecha_hasta) params.fecha_hasta = fecha_hasta;
+    if (partido_id != null) params.partido_id = partido_id;
 
     const { data } =
       await apiClient.get<ApuestaHistorialResponse>(

@@ -6,6 +6,16 @@ import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
 import { PartidoResponse, PartidoAnalisisResponse } from "../../types";
 
+function apiErrorDetail(error: unknown, fallback: string): string {
+  const e = error as any;
+  return (
+    e?.data?.detail ||
+    e?.response?.data?.detail ||
+    e?.message ||
+    fallback
+  );
+}
+
 export const PartidoDetallePage = () => {
   const { id } = useParams();
   const api = useApi();
@@ -42,11 +52,11 @@ export const PartidoDetallePage = () => {
       setError(null);
     });
     try {
-      const res = await api.get<PartidoResponse>(`/partidos-admin/partidos/${id}`);
+      const res = await api.get<PartidoResponse>(`/partidos/${id}`);
       safeUpdate(() => setPartido(res.data));
     } catch (e: any) {
       safeUpdate(() => {
-        setError(e?.response?.data?.detail ?? "Error al cargar partido");
+        setError(apiErrorDetail(e, "Error al cargar partido"));
         setPartido(null);
       });
     } finally {

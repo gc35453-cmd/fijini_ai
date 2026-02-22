@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { getMarketValueSignals } from "../../api/market";
 import type { MarketValueSignalItem, MarketValueSignalsResponse } from "../../api/market";
+import { humanizeSignalNote } from "../../lib/signalNote";
 
 type FilterState = {
   market_id: number;
@@ -12,29 +14,29 @@ type FilterState = {
 };
 
 const MARKET_OPTIONS: Array<{ id: number; label: string }> = [
-  { id: 5, label: "Goals Over/Under" },
-  { id: 8, label: "Both Teams Score" },
+  { id: 5, label: "Goles Over/Under" },
+  { id: 8, label: "Ambos anotan" },
 ];
 
-const DEFAULT_FILTERS: FilterState = {
+const BALANCED_PRESET: FilterState = {
   market_id: 5,
-  min_edge: -1,
-  min_ev: -1,
-  only_complete_baseline: false,
-  include_incomplete: false,
-  limit: 50,
-};
-
-const VALUE_ONLY_PRESET: FilterState = {
-  market_id: 5,
-  min_edge: 0,
-  min_ev: 0,
+  min_edge: 0.02,
+  min_ev: 0.01,
   only_complete_baseline: true,
   include_incomplete: false,
-  limit: 50,
+  limit: 20,
 };
 
-const SHOW_ALL_PRESET: FilterState = {
+const CONSERVATIVE_PRESET: FilterState = {
+  market_id: 5,
+  min_edge: 0.04,
+  min_ev: 0.03,
+  only_complete_baseline: true,
+  include_incomplete: false,
+  limit: 15,
+};
+
+const EXPLORE_PRESET: FilterState = {
   market_id: 5,
   min_edge: -1,
   min_ev: -1,
@@ -44,7 +46,7 @@ const SHOW_ALL_PRESET: FilterState = {
 };
 
 const clampLimit = (value: number): number => {
-  if (!Number.isFinite(value)) return DEFAULT_FILTERS.limit;
+  if (!Number.isFinite(value)) return BALANCED_PRESET.limit;
   return Math.max(1, Math.min(1000, Math.trunc(value)));
 };
 
@@ -71,9 +73,9 @@ const formatPercent = (value: number | null): string => {
 };
 
 const outcomeLabel = (value: number | null): string => {
-  if (value === 1) return "WIN";
-  if (value === 0) return "LOSS";
-  return "—";
+  if (value === 1) return "GANADA";
+  if (value === 0) return "PERDIDA";
+  return "PENDIENTE";
 };
 
 const outcomeClassName = (value: number | null): string => {
@@ -83,11 +85,12 @@ const outcomeClassName = (value: number | null): string => {
 };
 
 export const MarketValueSignalsPage: React.FC = () => {
-  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
-  const [appliedFilters, setAppliedFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<FilterState>(BALANCED_PRESET);
+  const [appliedFilters, setAppliedFilters] = useState<FilterState>(BALANCED_PRESET);
   const [response, setResponse] = useState<MarketValueSignalsResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
 
   const loadSignals = useCallback(async (params: FilterState) => {
     setLoading(true);
@@ -97,7 +100,7 @@ export const MarketValueSignalsPage: React.FC = () => {
       setResponse(data);
     } catch (err) {
       console.error("Error loading market value signals", err);
-      setError("No se pudo cargar market/value-signals.");
+      setError("No se pudo cargar el radar de oportunidades.");
       setResponse(null);
     } finally {
       setLoading(false);
@@ -111,8 +114,8 @@ export const MarketValueSignalsPage: React.FC = () => {
   const applyFilters = () => {
     const normalized: FilterState = {
       ...filters,
-      min_edge: toFinite(filters.min_edge, DEFAULT_FILTERS.min_edge),
-      min_ev: toFinite(filters.min_ev, DEFAULT_FILTERS.min_ev),
+      min_edge: toFinite(filters.min_edge, BALANCED_PRESET.min_edge),
+      min_ev: toFinite(filters.min_ev, BALANCED_PRESET.min_ev),
       limit: clampLimit(filters.limit),
     };
     setFilters(normalized);
@@ -128,40 +131,50 @@ export const MarketValueSignalsPage: React.FC = () => {
 
   return (
     <div className="px-6 py-6 space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Market Value Signals</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Snapshot:{" "}
-            <span className="text-foreground font-medium">
-              {response?.snapshot_date_used ?? "—"}
-            </span>{" "}
-            <span className="mx-2 text-muted-foreground">•</span>
-            Rows: <span className="text-foreground font-medium">{response?.count ?? 0}</span>
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="px-3 py-2 rounded-lg border border-ring/30 bg-ring/10 text-foreground hover:bg-ring/20 text-sm"
-            onClick={() => applyPreset(VALUE_ONLY_PRESET)}
-          >
-            Value only
-          </button>
-          <button
-            type="button"
-            className="px-3 py-2 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 text-sm"
-            onClick={() => applyPreset(SHOW_ALL_PRESET)}
-          >
-            Show all
-          </button>
-        </div>
-      </div>
+      <header className="space-y-2">
+        <h1 className="text-2xl font-bold text-foreground">Radar de oportunidades</h1>
+        <p className="text-sm text-muted-foreground">
+          Esta vista te muestra picks potenciales. Cuando encuentres suficientes, pasa a Simulacion para medir tasa de exito.
+        </p>
+      </header>
 
       <section className="bg-muted border border-border rounded-2xl p-4 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+          <div>
+            <p className="text-sm text-muted-foreground">
+              Snapshot: <span className="text-foreground font-medium">{response?.snapshot_date_used ?? "—"}</span>
+              <span className="mx-2">•</span>
+              Oportunidades: <span className="text-foreground font-medium">{response?.count ?? 0}</span>
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="px-3 py-2 rounded-lg border border-border bg-secondary text-foreground hover:bg-secondary/80 text-sm"
+              onClick={() => applyPreset(CONSERVATIVE_PRESET)}
+            >
+              Modo conservador
+            </button>
+            <button
+              type="button"
+              className="px-3 py-2 rounded-lg border border-ring/30 bg-ring/10 text-foreground hover:bg-ring/20 text-sm"
+              onClick={() => applyPreset(BALANCED_PRESET)}
+            >
+              Modo balanceado
+            </button>
+            <button
+              type="button"
+              className="px-3 py-2 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 text-sm"
+              onClick={() => applyPreset(EXPLORE_PRESET)}
+            >
+              Explorar todo
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Market</span>
+            <span className="text-muted-foreground">Mercado</span>
             <select
               className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
               value={filters.market_id}
@@ -178,33 +191,7 @@ export const MarketValueSignalsPage: React.FC = () => {
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Min edge</span>
-            <input
-              type="number"
-              step="0.01"
-              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
-              value={filters.min_edge}
-              onChange={(e) => {
-                setFilters((prev) => ({ ...prev, min_edge: Number(e.target.value) }));
-              }}
-            />
-          </label>
-
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Min EV</span>
-            <input
-              type="number"
-              step="0.01"
-              className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
-              value={filters.min_ev}
-              onChange={(e) => {
-                setFilters((prev) => ({ ...prev, min_ev: Number(e.target.value) }));
-              }}
-            />
-          </label>
-
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">Limit</span>
+            <span className="text-muted-foreground">Cantidad maxima</span>
             <input
               type="number"
               min={1}
@@ -218,46 +205,92 @@ export const MarketValueSignalsPage: React.FC = () => {
             />
           </label>
 
-          <label className="flex items-center gap-2 text-sm text-muted-foreground mt-6">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-border bg-background"
-              checked={filters.only_complete_baseline}
-              onChange={(e) => {
-                setFilters((prev) => ({
-                  ...prev,
-                  only_complete_baseline: e.target.checked,
-                }));
-              }}
-            />
-            only_complete_baseline
-          </label>
-
-          <label className="flex items-center gap-2 text-sm text-muted-foreground mt-6">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-border bg-background"
-              checked={filters.include_incomplete}
-              onChange={(e) => {
-                setFilters((prev) => ({
-                  ...prev,
-                  include_incomplete: e.target.checked,
-                }));
-              }}
-            />
-            include_incomplete
-          </label>
+          <div className="flex items-end gap-2">
+            <button
+              type="button"
+              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-sm"
+              onClick={applyFilters}
+            >
+              Aplicar filtros
+            </button>
+            <Link
+              to="/papertrade"
+              className="px-4 py-2 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 text-sm"
+            >
+              Ir a Simulacion
+            </Link>
+          </div>
         </div>
 
         <div className="flex items-center justify-end">
           <button
             type="button"
-            className="px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-sm"
-            onClick={applyFilters}
+            className="text-sm text-primary hover:text-primary/80"
+            onClick={() => setShowAdvanced((prev) => !prev)}
           >
-            Apply filters
+            {showAdvanced ? "Ocultar filtros avanzados" : "Mostrar filtros avanzados"}
           </button>
         </div>
+
+        {showAdvanced && (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 pt-2 border-t border-border">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Min edge</span>
+              <input
+                type="number"
+                step="0.01"
+                className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
+                value={filters.min_edge}
+                onChange={(e) => {
+                  setFilters((prev) => ({ ...prev, min_edge: Number(e.target.value) }));
+                }}
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">Min EV</span>
+              <input
+                type="number"
+                step="0.01"
+                className="bg-background border border-border rounded-lg px-3 py-2 text-foreground"
+                value={filters.min_ev}
+                onChange={(e) => {
+                  setFilters((prev) => ({ ...prev, min_ev: Number(e.target.value) }));
+                }}
+              />
+            </label>
+
+            <label className="flex items-center gap-2 text-sm text-muted-foreground mt-6">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-border bg-background"
+                checked={filters.only_complete_baseline}
+                onChange={(e) => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    only_complete_baseline: e.target.checked,
+                  }));
+                }}
+              />
+              only_complete_baseline
+            </label>
+
+            <label className="flex items-center gap-2 text-sm text-muted-foreground mt-6">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-border bg-background"
+                checked={filters.include_incomplete}
+                onChange={(e) => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    include_incomplete: e.target.checked,
+                  }));
+                }}
+              />
+              include_incomplete
+            </label>
+          </div>
+        )}
       </section>
 
       {error && (
@@ -266,75 +299,77 @@ export const MarketValueSignalsPage: React.FC = () => {
         </div>
       )}
 
-      <section className="bg-muted border border-border rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1100px] text-sm">
-            <thead>
-              <tr className="bg-secondary text-left text-muted-foreground">
-                <th className="px-3 py-3">Kickoff</th>
-                <th className="px-3 py-3">Match</th>
-                <th className="px-3 py-3">Market</th>
-                <th className="px-3 py-3 text-right">Odd Exec</th>
-                <th className="px-3 py-3 text-right">Fair Odds</th>
-                <th className="px-3 py-3 text-right">Edge</th>
-                <th className="px-3 py-3 text-right">EV</th>
-                <th className="px-3 py-3">Status</th>
-                <th className="px-3 py-3">Outcome</th>
-                <th className="px-3 py-3">Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && (
-                <tr>
-                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
-                    Loading value signals...
-                  </td>
-                </tr>
-              )}
+      <section className="space-y-3">
+        {loading && (
+          <div className="bg-muted border border-border rounded-2xl p-8 text-center text-muted-foreground">
+            Cargando oportunidades...
+          </div>
+        )}
 
-              {!loading && !error && items.length === 0 && (
-                <tr>
-                  <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
-                    <div className="space-y-2">
-                      <p>No rows matched filters.</p>
-                      <button
-                        type="button"
-                        className="px-3 py-2 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 text-sm"
-                        onClick={() => applyPreset(SHOW_ALL_PRESET)}
-                      >
-                        Show all preset
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              )}
+        {!loading && !error && items.length === 0 && (
+          <div className="bg-muted border border-border rounded-2xl p-8 text-center text-muted-foreground space-y-2">
+            <p>No hay oportunidades con los filtros actuales.</p>
+            <button
+              type="button"
+              className="px-3 py-2 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 text-sm"
+              onClick={() => applyPreset(EXPLORE_PRESET)}
+            >
+              Mostrar mas resultados
+            </button>
+          </div>
+        )}
 
-              {!loading &&
-                !error &&
-                items.map((item) => (
-                  <tr key={`${item.fixture_id}-${item.market_id}-${item.selection}-${item.bookmaker_exec_id}`} className="border-t border-border">
-                    <td className="px-3 py-3 text-muted-foreground">{formatDateTime(item.kickoff_utc)}</td>
-                    <td className="px-3 py-3 text-foreground">
-                      {(item.home_team ?? "—") + " vs " + (item.away_team ?? "—")}
-                    </td>
-                    <td className="px-3 py-3 text-foreground">
-                      <div className="font-medium">{item.market_name}</div>
-                      <div className="text-muted-foreground text-xs">{item.selection}</div>
-                    </td>
-                    <td className="px-3 py-3 text-right text-foreground">{formatOdd(item.odd_exec)}</td>
-                    <td className="px-3 py-3 text-right text-foreground">{formatOdd(item.fair_odds)}</td>
-                    <td className="px-3 py-3 text-right text-foreground">{formatPercent(item.edge)}</td>
-                    <td className="px-3 py-3 text-right text-foreground">{formatPercent(item.ev_market)}</td>
-                    <td className="px-3 py-3 text-muted-foreground">{item.status ?? "—"}</td>
-                    <td className={`px-3 py-3 font-medium ${outcomeClassName(item.outcome)}`}>
-                      {outcomeLabel(item.outcome)}
-                    </td>
-                    <td className="px-3 py-3 text-xs text-accent-amber">{item.note ?? "—"}</td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
+        {!loading &&
+          !error &&
+          items.map((item) => (
+            <article
+              key={`${item.fixture_id}-${item.market_id}-${item.selection}-${item.bookmaker_exec_id}`}
+              className="bg-muted border border-border rounded-2xl p-4"
+            >
+              <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2">
+                <div>
+                  <h3 className="text-foreground font-semibold">
+                    {(item.home_team ?? "Equipo local") + " vs " + (item.away_team ?? "Equipo visitante")}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">Inicio: {formatDateTime(item.kickoff_utc)}</p>
+                </div>
+                <div className={`text-sm font-semibold ${outcomeClassName(item.outcome)}`}>
+                  {outcomeLabel(item.outcome)}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mt-3 text-sm">
+                <div className="bg-secondary rounded-lg p-2 border border-border">
+                  <div className="text-xs text-muted-foreground">Mercado</div>
+                  <div className="text-foreground font-medium">{item.market_name}</div>
+                </div>
+                <div className="bg-secondary rounded-lg p-2 border border-border">
+                  <div className="text-xs text-muted-foreground">Seleccion</div>
+                  <div className="text-foreground font-medium">{item.selection}</div>
+                </div>
+                <div className="bg-secondary rounded-lg p-2 border border-border">
+                  <div className="text-xs text-muted-foreground">Cuota</div>
+                  <div className="text-foreground font-medium">{formatOdd(item.odd_exec)}</div>
+                </div>
+                <div className="bg-secondary rounded-lg p-2 border border-border">
+                  <div className="text-xs text-muted-foreground">Edge</div>
+                  <div className="text-foreground font-medium">{formatPercent(item.edge)}</div>
+                </div>
+                <div className="bg-secondary rounded-lg p-2 border border-border">
+                  <div className="text-xs text-muted-foreground">EV</div>
+                  <div className="text-foreground font-medium">{formatPercent(item.ev_market)}</div>
+                </div>
+                <div className="bg-secondary rounded-lg p-2 border border-border">
+                  <div className="text-xs text-muted-foreground">Estado</div>
+                  <div className="text-foreground font-medium">{item.status ?? "—"}</div>
+                </div>
+              </div>
+
+              <p className="text-xs text-muted-foreground mt-3">
+                Explicacion: <span className="text-foreground">{humanizeSignalNote(item.note)}</span>
+              </p>
+            </article>
+          ))}
       </section>
     </div>
   );

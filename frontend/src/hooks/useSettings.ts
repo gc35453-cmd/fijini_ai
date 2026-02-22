@@ -13,6 +13,7 @@ export interface SettingsState {
   homePage: HomePage;
   timezone: Timezone;
   confirmBeforeRegisterBet: boolean;
+  showAdvancedTools: boolean;
   activeTab: SettingsTabId;
 }
 
@@ -22,9 +23,19 @@ export const DEFAULT_SETTINGS: SettingsState = {
   homePage: "dashboard",
   timezone: "America/Argentina/San_Juan",
   confirmBeforeRegisterBet: true,
+  showAdvancedTools: false,
   activeTab: "general",
 };
 
 export function useSettings() {
-  return useLocalStorageState<SettingsState>(SETTINGS_KEY, DEFAULT_SETTINGS);
+  return useLocalStorageState<SettingsState>(SETTINGS_KEY, DEFAULT_SETTINGS, {
+    deserialize: (value: string) => {
+      try {
+        const parsed = JSON.parse(value) as Partial<SettingsState>;
+        return { ...DEFAULT_SETTINGS, ...parsed };
+      } catch {
+        return DEFAULT_SETTINGS;
+      }
+    },
+  });
 }

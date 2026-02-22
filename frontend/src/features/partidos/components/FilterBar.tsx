@@ -3,23 +3,25 @@ import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import type { MatchStatus } from "../viewModels";
 import { formatDayLabel } from "../viewModels";
 
-type StatusFilter = "ALL" | MatchStatus;
+type StatusFilter = MatchStatus;
 
 interface FilterBarProps {
   day: Date;
+  dayFilterEnabled: boolean;
   onPrevDay: () => void;
   onNextDay: () => void;
   onToday: () => void;
+  onShowAllDays: () => void;
 
   status: StatusFilter;
   onStatusChange: (s: StatusFilter) => void;
 
-  search: string;
-  onSearchChange: (v: string) => void;
-
   league: string;
   leagues: string[];
   onLeagueChange: (v: string) => void;
+
+  search: string;
+  onSearchChange: (v: string) => void;
 }
 
 const chipBase =
@@ -29,16 +31,18 @@ const chipOff = "text-muted-foreground hover:text-foreground";
 
 export const FilterBar: React.FC<FilterBarProps> = ({
   day,
+  dayFilterEnabled,
   onPrevDay,
   onNextDay,
   onToday,
+  onShowAllDays,
   status,
   onStatusChange,
-  search,
-  onSearchChange,
   league,
   leagues,
   onLeagueChange,
+  search,
+  onSearchChange,
 }) => {
   return (
     <div className="px-6 py-4">
@@ -48,8 +52,26 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <div className="flex items-center bg-secondary rounded-full p-1 pr-3 border border-border">
             <button
               type="button"
+              onClick={onShowAllDays}
+              className={[
+                "flex h-10 items-center justify-center px-4 rounded-full text-xs font-bold transition-colors",
+                !dayFilterEnabled
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              ].join(" ")}
+            >
+              Todas fechas
+            </button>
+
+            <button
+              type="button"
               onClick={onToday}
-              className="flex h-10 items-center justify-center px-4 rounded-full bg-primary hover:bg-primary/85 text-primary-foreground text-xs font-bold transition-colors"
+              className={[
+                "ml-1 flex h-10 items-center justify-center px-4 rounded-full text-xs font-bold transition-colors",
+                dayFilterEnabled
+                  ? "bg-primary hover:bg-primary/85 text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              ].join(" ")}
             >
               Hoy
             </button>
@@ -64,7 +86,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             </button>
 
             <span className="text-sm font-medium text-foreground px-3">
-              {formatDayLabel(day)}
+              {dayFilterEnabled ? formatDayLabel(day) : "Todos los días"}
             </span>
 
             <button
@@ -82,20 +104,6 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <div className="flex bg-secondary p-1 rounded-full border border-border overflow-hidden">
             <button
               type="button"
-              className={`${chipBase} ${status === "ALL" ? chipOn : chipOff}`}
-              onClick={() => onStatusChange("ALL")}
-            >
-              Todos
-            </button>
-            <button
-              type="button"
-              className={`${chipBase} ${status === "LIVE" ? "bg-primary text-primary-foreground" : chipOff}`}
-              onClick={() => onStatusChange("LIVE")}
-            >
-              En vivo
-            </button>
-            <button
-              type="button"
               className={`${chipBase} ${status === "SCHED" ? chipOn : chipOff}`}
               onClick={() => onStatusChange("SCHED")}
             >
@@ -108,6 +116,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             >
               Finalizados
             </button>
+            <button
+              type="button"
+              className={`${chipBase} ${status === "LIVE" ? "bg-primary text-primary-foreground" : chipOff}`}
+              onClick={() => onStatusChange("LIVE")}
+            >
+              En vivo
+            </button>
           </div>
 
           <div className="hidden lg:block h-8 w-px bg-border" />
@@ -119,7 +134,6 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               value={league}
               onChange={(e) => onLeagueChange(e.target.value)}
             >
-              <option value="ALL">Todas</option>
               {leagues.map((l) => (
                 <option key={l} value={l}>
                   {l}

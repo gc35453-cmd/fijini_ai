@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApi } from "../../hooks/useApi";
 import type { PartidoResponse } from "../../types";
@@ -8,59 +8,100 @@ import { MatchRow } from "./components/MatchRow";
 import { DetailPanel } from "./components/DetailPanel";
 import { sameDay, toMatchVM, type MatchVM, type MatchStatus } from "./viewModels";
 
-type StatusFilter = "ALL" | MatchStatus;
+type StatusFilter = MatchStatus;
+const DEFAULT_LEAGUE = "Bundesliga";
+
+function apiErrorDetail(error: unknown, fallback: string): string {
+  const e = error as any;
+  return (
+    e?.data?.detail ||
+    e?.response?.data?.detail ||
+    e?.message ||
+    fallback
+  );
+}
 
 export const PartidosListPage: React.FC = () => {
   const api = useApi();
   const navigate = useNavigate();
 
   const [raw, setRaw] = useState<PartidoResponse[]>([]);
+  const [leagues, setLeagues] = useState<string[]>([DEFAULT_LEAGUE]);
+  const [selectedLeague, setSelectedLeague] = useState<string>(DEFAULT_LEAGUE);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
   const [day, setDay] = useState<Date>(() => new Date());
-  const [status, setStatus] = useState<StatusFilter>("ALL");
+  const [dayFilterEnabled, setDayFilterEnabled] = useState<boolean>(false);
+  const [status, setStatus] = useState<StatusFilter>("SCHED");
   const [search, setSearch] = useState<string>("");
-  const [league, setLeague] = useState<string>("ALL");
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get<PartidoResponse[]>("/partidos-admin/partidos");
+      const params: Record<string, string | number> = { limit: 300 };
+      if (selectedLeague.trim()) {
+        params.liga = selectedLeague.trim();
+      }
+      const res = await api.get<PartidoResponse[]>("/partidos", { params });
       setRaw(Array.isArray(res.data) ? res.data : []);
     } catch (e: any) {
-      setError(e?.response?.data?.detail ?? "Error al cargar partidos");
+      setError(apiErrorDetail(e, "Error al cargar partidos"));
       setRaw([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, [api, selectedLeague]);
+
+  const loadLeagues = useCallback(async () => {
+    try {
+      const res = await api.get<string[]>("/partidos/ligas");
+      const incoming = Array.isArray(res.data) ? res.data : [];
+      const unique = Array.from(
+        new Set(
+          incoming
+            .map((x) => String(x ?? "").trim())
+            .filter(Boolean),
+        ),
+      );
+      if (!unique.some((x) => x.toLowerCase().includes("bundesliga"))) {
+        unique.unshift(DEFAULT_LEAGUE);
+      }
+      unique.sort((a, b) => a.localeCompare(b));
+      const defaultLeague =
+        unique.find((x) => x.toLowerCase().includes("bundesliga")) ??
+        unique[0] ??
+        DEFAULT_LEAGUE;
+      const ordered = [defaultLeague, ...unique.filter((x) => x !== defaultLeague)];
+      setLeagues(ordered);
+      setSelectedLeague((prev) => (ordered.includes(prev) ? prev : defaultLeague));
+    } catch {
+      setLeagues([DEFAULT_LEAGUE]);
+      setSelectedLeague((prev) => prev || DEFAULT_LEAGUE);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadLeagues();
+  }, [loadLeagues]);
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [load]);
 
   const now = useMemo(() => new Date(), [raw.length]); // recalcular cuando cambie data
   const matches: MatchVM[] = useMemo(() => raw.map((p) => toMatchVM(p, now)), [raw, now]);
-
-  const leagues = useMemo(() => {
-    const s = new Set<string>();
-    for (const m of matches) if (m.league && m.league !== "—") s.add(m.league);
-    return Array.from(s).sort((a, b) => a.localeCompare(b));
-  }, [matches]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return matches
       .filter((m) => {
         // day filter: if kickoff missing, keep it (admin stored w/out date)
-        if (m.kickoff && !sameDay(m.kickoff, day)) return false;
-        if (status !== "ALL" && m.status !== status) return false;
-        if (league !== "ALL" && m.league !== league) return false;
+        if (dayFilterEnabled && m.kickoff && !sameDay(m.kickoff, day)) return false;
+        if (m.status !== status) return false;
         if (!q) return true;
 
         const hay = [
@@ -84,11 +125,11 @@ export const PartidosListPage: React.FC = () => {
         const tb = b.kickoff ? b.kickoff.getTime() : 0;
         return ta - tb;
       });
-  }, [matches, day, status, league, search]);
+  }, [matches, dayFilterEnabled, day, status, search]);
 
   const selected = useMemo(
-    () => (selectedId ? matches.find((m) => m.id === selectedId) ?? null : null),
-    [matches, selectedId]
+    () => (selectedId ? filtered.find((m) => m.id === selectedId) ?? null : null),
+    [filtered, selectedId]
   );
 
   // Auto-select first item (prefer LIVE), or clear selection when empty.
@@ -105,27 +146,55 @@ export const PartidosListPage: React.FC = () => {
     setSelectedId(firstLive.id);
   }, [filtered, selectedId]);
 
-  const onPrevDay = () => setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
-  const onNextDay = () => setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
-  const onToday = () => setDay(new Date());
+  const onPrevDay = () => {
+    setDayFilterEnabled(true);
+    setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
+  };
+  const onNextDay = () => {
+    setDayFilterEnabled(true);
+    setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
+  };
+  const onToday = () => {
+    setDayFilterEnabled(true);
+    setDay(new Date());
+  };
+  const onShowAllDays = () => setDayFilterEnabled(false);
+
+  const openOportunidades = useCallback(
+    (match: MatchVM) => {
+      const params = new URLSearchParams();
+      params.set("partidoId", String(match.id));
+      params.set("home", match.homeTeam.name);
+      params.set("away", match.awayTeam.name);
+      navigate(`/apuestas?${params.toString()}`);
+    },
+    [navigate],
+  );
 
   return (
     <div className="flex h-full overflow-hidden">
       <div className="flex-1 flex flex-col overflow-hidden">
-        <Header onRefresh={load} isRefreshing={loading} />
+        <Header
+          onRefresh={load}
+          isRefreshing={loading}
+          title={`Partidos ${selectedLeague}`}
+          subtitle="Mostrando solo la liga seleccionada para evitar cargar todas las ligas."
+        />
 
         <FilterBar
           day={day}
+          dayFilterEnabled={dayFilterEnabled}
           onPrevDay={onPrevDay}
           onNextDay={onNextDay}
           onToday={onToday}
+          onShowAllDays={onShowAllDays}
           status={status}
           onStatusChange={setStatus}
+          league={selectedLeague}
+          leagues={leagues}
+          onLeagueChange={setSelectedLeague}
           search={search}
           onSearchChange={setSearch}
-          league={league}
-          leagues={leagues}
-          onLeagueChange={setLeague}
         />
 
         {error && (
@@ -162,7 +231,7 @@ export const PartidosListPage: React.FC = () => {
 
             {!loading && filtered.length === 0 && (
               <div className="bg-muted border border-border rounded-2xl p-6 text-muted-foreground">
-                No hay partidos para los filtros seleccionados.
+                No hay partidos de {selectedLeague} para los filtros seleccionados.
               </div>
             )}
           </div>
@@ -175,6 +244,7 @@ export const PartidosListPage: React.FC = () => {
           match={selected}
           onClose={() => setSelectedId(null)}
           onOpenDetalle={(id) => navigate(`/partidos/${id}`)}
+          onOpenOportunidades={openOportunidades}
         />
       </aside>
 
@@ -186,6 +256,7 @@ export const PartidosListPage: React.FC = () => {
               match={selected}
               onClose={() => setSelectedId(null)}
               onOpenDetalle={(id) => navigate(`/partidos/${id}`)}
+              onOpenOportunidades={openOportunidades}
               isMobile
             />
           </div>

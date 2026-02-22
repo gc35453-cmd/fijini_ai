@@ -4,11 +4,14 @@ import { Bell, LogOut } from "lucide-react";
 import { useAuth } from "../../hooks/useAuth";
 
 const TITLE_MAP: Array<{ prefix: string; title: string; subtitle: string }> = [
-  { prefix: "/", title: "Dashboard", subtitle: "Resumen operativo y señales clave" },
-  { prefix: "/partidos", title: "Matches", subtitle: "Lista de partidos y detalles" },
-  { prefix: "/apuestas", title: "Betting Opportunities", subtitle: "Picks con valor esperado y priorización por riesgo" },
-  { prefix: "/analisis", title: "Analysis History", subtitle: "Historial y trazabilidad de predicciones" },
-  { prefix: "/settings", title: "Settings", subtitle: "Configuración, sistema y ML Admin" },
+  { prefix: "/", title: "Dashboard", subtitle: "Resumen del día, oportunidades destacadas y estado del sistema" },
+  { prefix: "/partidos", title: "Partidos", subtitle: "Partidos del día y acceso rápido a oportunidades" },
+  { prefix: "/apuestas/historial", title: "Mis Apuestas", subtitle: "Estado de apuestas registradas: pendiente, ganada o perdida" },
+  { prefix: "/apuestas", title: "Oportunidades", subtitle: "Picks recomendados para el partido o mercado seleccionado" },
+  { prefix: "/market/value-signals", title: "Radar técnico", subtitle: "Explorador avanzado de señales y filtros del motor" },
+  { prefix: "/papertrade", title: "Simulación técnica", subtitle: "Pruebas avanzadas de paper trading y métricas de calibración" },
+  { prefix: "/analisis", title: "Análisis IA", subtitle: "Diagnóstico avanzado de predicciones y rendimiento" },
+  { prefix: "/settings", title: "Ajustes", subtitle: "Configuracion del sistema y preferencias" },
 ];
 
 function resolveTitle(pathname: string) {

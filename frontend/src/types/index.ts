@@ -138,9 +138,7 @@ export interface ApuestaBase {
   monto: number;
 }
 
-export interface ApuestaCreate extends ApuestaBase {
-  usuario_id: number;
-}
+export interface ApuestaCreate extends ApuestaBase {}
 
 export interface ApuestaResponse extends ApuestaBase {
   id: number;
@@ -150,6 +148,7 @@ export interface ApuestaResponse extends ApuestaBase {
 
 export interface ApuestaRecomendada {
   id: number;
+  partido_id?: number;
   partido: string;
   mercado: string;
   pick: string;

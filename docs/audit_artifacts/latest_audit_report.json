@@ -1,0 +1,752 @@
+{
+  "generated_at_utc": "2026-02-22T01:04:25.706018Z",
+  "window": {
+    "start_date": "2026-02-07",
+    "end_date": "2026-02-18"
+  },
+  "params": {
+    "db": "database/fijini.db",
+    "health_log": "docs/audit_artifacts/health_checks.csv",
+    "min_edge": 0.03,
+    "min_ev": 0.02,
+    "min_odds": 1.1,
+    "max_odds": 8.0
+  },
+  "metrics": {
+    "signals_total": 359,
+    "data_complete_rows": 37,
+    "data_coverage": 0.10306406685236769,
+    "null_rate": 0.16527390900649955,
+    "data_freshness_timestamp": "2026-02-19T19:21:39.246246Z",
+    "freshness_hours": 53.71290475805555,
+    "data_null_breakdown": {
+      "odd_exec_nulls": 0,
+      "edge_nulls": 12,
+      "ev_market_nulls": 12,
+      "outcome_nulls": 320,
+      "p_ref_raw_nulls": 12,
+      "kickoff_utc_nulls": 0
+    },
+    "offline_bets": 3,
+    "offline_net_roi": 0.6066666666666668,
+    "offline_hit_rate": 0.3333333333333333,
+    "offline_sharpe": 0.21800362861516992,
+    "offline_max_drawdown": 0.019264110961279137,
+    "offline_brier": 0.3240423305194863,
+    "offline_ece": 0.5490447786353821,
+    "offline_calibration_samples": 3,
+    "paper_settled_bets": 13,
+    "paper_net_roi": -0.06153846153846153,
+    "paper_hit_rate": 0.46153846153846156,
+    "paper_sharpe": -0.058089695361523926,
+    "paper_max_drawdown": 0.051899999999999974,
+    "paper_avg_clv": null,
+    "paper_beat_close_rate": null,
+    "paper_brier": 0.2834183263247411,
+    "paper_ece": 0.34857680624147724,
+    "paper_calibration_samples": 10,
+    "paper_clv_samples": 0,
+    "shadow_settled_bets": null,
+    "shadow_net_roi": null,
+    "shadow_hit_rate": null,
+    "shadow_avg_clv": null,
+    "shadow_max_drawdown": null,
+    "shadow_brier": null,
+    "shadow_ece": null,
+    "shadow_missing_source": "shadow_bets table not found",
+    "live_settled_bets": 0,
+    "live_net_roi": null,
+    "live_hit_rate": null,
+    "live_sharpe": null,
+    "live_avg_clv": null,
+    "live_max_drawdown": null,
+    "live_brier": null,
+    "live_ece": null,
+    "live_calibration_samples": 0,
+    "availability": null,
+    "operational_error_rate": null,
+    "health_latency_p95_ms": null,
+    "health_checks_total": 0,
+    "health_checks_ok": 0,
+    "health_checks_source": "missing file: docs/audit_artifacts/health_checks.csv",
+    "logs_total": 0,
+    "logs_error_count": 0,
+    "logs_error_rate": null,
+    "logs_source": "logs table"
+  },
+  "phases": [
+    {
+      "fase": "Fase 1 - Calidad de Datos",
+      "decision": "NO-GO",
+      "gates": [
+        {
+          "metric_key": "signals_total",
+          "metric": "Senales disponibles",
+          "value": 359.0,
+          "threshold": 1000.0,
+          "op": ">=",
+          "unit": "count",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "data_coverage",
+          "metric": "Cobertura de datos completos",
+          "value": 0.10306406685236769,
+          "threshold": 0.985,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "null_rate",
+          "metric": "Tasa global de nulos",
+          "value": 0.16527390900649955,
+          "threshold": 0.01,
+          "op": "<=",
+          "unit": "ratio",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "freshness_hours",
+          "metric": "Freshness de senales (horas)",
+          "value": 53.71290475805555,
+          "threshold": 24.0,
+          "op": "<=",
+          "unit": "hours",
+          "status": "FAIL"
+        }
+      ]
+    },
+    {
+      "fase": "Fase 2 - Validacion Offline/Backtest",
+      "decision": "NO-GO",
+      "gates": [
+        {
+          "metric_key": "offline_bets",
+          "metric": "Muestra de apuestas backtest",
+          "value": 3.0,
+          "threshold": 500.0,
+          "op": ">=",
+          "unit": "count",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "offline_net_roi",
+          "metric": "ROI neto offline",
+          "value": 0.6066666666666668,
+          "threshold": 0.03,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "OK"
+        },
+        {
+          "metric_key": "offline_hit_rate",
+          "metric": "Hit rate offline",
+          "value": 0.3333333333333333,
+          "threshold": 0.5,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "offline_sharpe",
+          "metric": "Sharpe offline",
+          "value": 0.21800362861516992,
+          "threshold": 0.8,
+          "op": ">=",
+          "unit": "score",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "offline_max_drawdown",
+          "metric": "Max drawdown offline",
+          "value": 0.019264110961279137,
+          "threshold": 0.15,
+          "op": "<=",
+          "unit": "ratio",
+          "status": "OK"
+        },
+        {
+          "metric_key": "offline_brier",
+          "metric": "Brier score offline",
+          "value": 0.3240423305194863,
+          "threshold": 0.22,
+          "op": "<=",
+          "unit": "score",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "offline_ece",
+          "metric": "ECE offline",
+          "value": 0.5490447786353821,
+          "threshold": 0.04,
+          "op": "<=",
+          "unit": "score",
+          "status": "FAIL"
+        }
+      ]
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "decision": "NO-GO",
+      "gates": [
+        {
+          "metric_key": "paper_settled_bets",
+          "metric": "Apuestas liquidadas paper",
+          "value": 13.0,
+          "threshold": 150.0,
+          "op": ">=",
+          "unit": "count",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "paper_net_roi",
+          "metric": "ROI neto paper",
+          "value": -0.06153846153846153,
+          "threshold": 0.02,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "paper_hit_rate",
+          "metric": "Hit rate paper",
+          "value": 0.46153846153846156,
+          "threshold": 0.5,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "paper_avg_clv",
+          "metric": "CLV medio paper",
+          "value": null,
+          "threshold": 0.003,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "paper_beat_close_rate",
+          "metric": "Beat close rate paper",
+          "value": null,
+          "threshold": 0.53,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "paper_max_drawdown",
+          "metric": "Max drawdown paper",
+          "value": 0.051899999999999974,
+          "threshold": 0.12,
+          "op": "<=",
+          "unit": "ratio",
+          "status": "OK"
+        },
+        {
+          "metric_key": "paper_brier",
+          "metric": "Brier score paper",
+          "value": 0.2834183263247411,
+          "threshold": 0.21,
+          "op": "<=",
+          "unit": "score",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "paper_ece",
+          "metric": "ECE paper",
+          "value": 0.34857680624147724,
+          "threshold": 0.035,
+          "op": "<=",
+          "unit": "score",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "availability",
+          "metric": "Disponibilidad operacional",
+          "value": null,
+          "threshold": 0.99,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "operational_error_rate",
+          "metric": "Tasa de errores operativos",
+          "value": null,
+          "threshold": 0.02,
+          "op": "<=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        }
+      ]
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "decision": "NO-GO",
+      "gates": [
+        {
+          "metric_key": "shadow_settled_bets",
+          "metric": "Apuestas shadow liquidadas",
+          "value": null,
+          "threshold": 120.0,
+          "op": ">=",
+          "unit": "count",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "shadow_net_roi",
+          "metric": "ROI neto shadow",
+          "value": null,
+          "threshold": 0.015,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "shadow_hit_rate",
+          "metric": "Hit rate shadow",
+          "value": null,
+          "threshold": 0.5,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "shadow_avg_clv",
+          "metric": "CLV medio shadow",
+          "value": null,
+          "threshold": 0.005,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "shadow_max_drawdown",
+          "metric": "Max drawdown shadow",
+          "value": null,
+          "threshold": 0.1,
+          "op": "<=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "shadow_brier",
+          "metric": "Brier score shadow",
+          "value": null,
+          "threshold": 0.205,
+          "op": "<=",
+          "unit": "score",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "shadow_ece",
+          "metric": "ECE shadow",
+          "value": null,
+          "threshold": 0.03,
+          "op": "<=",
+          "unit": "score",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "availability",
+          "metric": "Disponibilidad operacional",
+          "value": null,
+          "threshold": 0.995,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "operational_error_rate",
+          "metric": "Tasa de errores operativos",
+          "value": null,
+          "threshold": 0.01,
+          "op": "<=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "health_latency_p95_ms",
+          "metric": "Latencia p95 de healthcheck",
+          "value": null,
+          "threshold": 800.0,
+          "op": "<=",
+          "unit": "ms",
+          "status": "PENDIENTE"
+        }
+      ]
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "decision": "NO-GO",
+      "gates": [
+        {
+          "metric_key": "live_settled_bets",
+          "metric": "Apuestas reales liquidadas",
+          "value": 0.0,
+          "threshold": 100.0,
+          "op": ">=",
+          "unit": "count",
+          "status": "FAIL"
+        },
+        {
+          "metric_key": "live_net_roi",
+          "metric": "ROI neto real",
+          "value": null,
+          "threshold": 0.0,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "live_hit_rate",
+          "metric": "Hit rate real",
+          "value": null,
+          "threshold": 0.5,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "live_avg_clv",
+          "metric": "CLV medio real",
+          "value": null,
+          "threshold": 0.003,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "live_max_drawdown",
+          "metric": "Max drawdown real",
+          "value": null,
+          "threshold": 0.08,
+          "op": "<=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "live_brier",
+          "metric": "Brier score real",
+          "value": null,
+          "threshold": 0.2,
+          "op": "<=",
+          "unit": "score",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "live_ece",
+          "metric": "ECE real",
+          "value": null,
+          "threshold": 0.03,
+          "op": "<=",
+          "unit": "score",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "availability",
+          "metric": "Disponibilidad operacional",
+          "value": null,
+          "threshold": 0.997,
+          "op": ">=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        },
+        {
+          "metric_key": "operational_error_rate",
+          "metric": "Tasa de errores operativos",
+          "value": null,
+          "threshold": 0.005,
+          "op": "<=",
+          "unit": "ratio",
+          "status": "PENDIENTE"
+        }
+      ]
+    }
+  ],
+  "table": [
+    {
+      "fase": "Fase 1 - Calidad de Datos",
+      "metrica": "Senales disponibles",
+      "valor_actual": "359",
+      "umbral": ">= 1000",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 1 - Calidad de Datos",
+      "metrica": "Cobertura de datos completos",
+      "valor_actual": "10.31%",
+      "umbral": ">= 98.50%",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 1 - Calidad de Datos",
+      "metrica": "Tasa global de nulos",
+      "valor_actual": "16.53%",
+      "umbral": "<= 1.00%",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 1 - Calidad de Datos",
+      "metrica": "Freshness de senales (horas)",
+      "valor_actual": "53.71 h",
+      "umbral": "<= 24.00 h",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 2 - Validacion Offline/Backtest",
+      "metrica": "Muestra de apuestas backtest",
+      "valor_actual": "3",
+      "umbral": ">= 500",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 2 - Validacion Offline/Backtest",
+      "metrica": "ROI neto offline",
+      "valor_actual": "60.67%",
+      "umbral": ">= 3.00%",
+      "estado": "OK"
+    },
+    {
+      "fase": "Fase 2 - Validacion Offline/Backtest",
+      "metrica": "Hit rate offline",
+      "valor_actual": "33.33%",
+      "umbral": ">= 50.00%",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 2 - Validacion Offline/Backtest",
+      "metrica": "Sharpe offline",
+      "valor_actual": "0.218004",
+      "umbral": ">= 0.800000",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 2 - Validacion Offline/Backtest",
+      "metrica": "Max drawdown offline",
+      "valor_actual": "1.93%",
+      "umbral": "<= 15.00%",
+      "estado": "OK"
+    },
+    {
+      "fase": "Fase 2 - Validacion Offline/Backtest",
+      "metrica": "Brier score offline",
+      "valor_actual": "0.324042",
+      "umbral": "<= 0.220000",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 2 - Validacion Offline/Backtest",
+      "metrica": "ECE offline",
+      "valor_actual": "0.549045",
+      "umbral": "<= 0.040000",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "Apuestas liquidadas paper",
+      "valor_actual": "13",
+      "umbral": ">= 150",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "ROI neto paper",
+      "valor_actual": "-6.15%",
+      "umbral": ">= 2.00%",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "Hit rate paper",
+      "valor_actual": "46.15%",
+      "umbral": ">= 50.00%",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "CLV medio paper",
+      "valor_actual": "pendiente",
+      "umbral": ">= 0.30%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "Beat close rate paper",
+      "valor_actual": "pendiente",
+      "umbral": ">= 53.00%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "Max drawdown paper",
+      "valor_actual": "5.19%",
+      "umbral": "<= 12.00%",
+      "estado": "OK"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "Brier score paper",
+      "valor_actual": "0.283418",
+      "umbral": "<= 0.210000",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "ECE paper",
+      "valor_actual": "0.348577",
+      "umbral": "<= 0.035000",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "Disponibilidad operacional",
+      "valor_actual": "pendiente",
+      "umbral": ">= 99.00%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 3 - Paper Trading Controlado",
+      "metrica": "Tasa de errores operativos",
+      "valor_actual": "pendiente",
+      "umbral": "<= 2.00%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "Apuestas shadow liquidadas",
+      "valor_actual": "pendiente",
+      "umbral": ">= 120",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "ROI neto shadow",
+      "valor_actual": "pendiente",
+      "umbral": ">= 1.50%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "Hit rate shadow",
+      "valor_actual": "pendiente",
+      "umbral": ">= 50.00%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "CLV medio shadow",
+      "valor_actual": "pendiente",
+      "umbral": ">= 0.50%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "Max drawdown shadow",
+      "valor_actual": "pendiente",
+      "umbral": "<= 10.00%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "Brier score shadow",
+      "valor_actual": "pendiente",
+      "umbral": "<= 0.205000",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "ECE shadow",
+      "valor_actual": "pendiente",
+      "umbral": "<= 0.030000",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "Disponibilidad operacional",
+      "valor_actual": "pendiente",
+      "umbral": ">= 99.50%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "Tasa de errores operativos",
+      "valor_actual": "pendiente",
+      "umbral": "<= 1.00%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 4 - Shadow-Live (sin dinero)",
+      "metrica": "Latencia p95 de healthcheck",
+      "valor_actual": "pendiente",
+      "umbral": "<= 800.0 ms",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "metrica": "Apuestas reales liquidadas",
+      "valor_actual": "0",
+      "umbral": ">= 100",
+      "estado": "FAIL"
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "metrica": "ROI neto real",
+      "valor_actual": "pendiente",
+      "umbral": ">= 0.00%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "metrica": "Hit rate real",
+      "valor_actual": "pendiente",
+      "umbral": ">= 50.00%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "metrica": "CLV medio real",
+      "valor_actual": "pendiente",
+      "umbral": ">= 0.30%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "metrica": "Max drawdown real",
+      "valor_actual": "pendiente",
+      "umbral": "<= 8.00%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "metrica": "Brier score real",
+      "valor_actual": "pendiente",
+      "umbral": "<= 0.200000",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "metrica": "ECE real",
+      "valor_actual": "pendiente",
+      "umbral": "<= 0.030000",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "metrica": "Disponibilidad operacional",
+      "valor_actual": "pendiente",
+      "umbral": ">= 99.70%",
+      "estado": "PENDIENTE"
+    },
+    {
+      "fase": "Fase 5 - Dinero Real Limitado",
+      "metrica": "Tasa de errores operativos",
+      "valor_actual": "pendiente",
+      "umbral": "<= 0.50%",
+      "estado": "PENDIENTE"
+    }
+  ],
+  "recommendation": "NO APTO"
+}

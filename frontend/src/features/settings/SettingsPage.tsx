@@ -287,6 +287,39 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
                 />
               </button>
             </div>
+
+            {/* Toggle: Herramientas avanzadas */}
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  Mostrar herramientas avanzadas
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Habilita Radar técnico, Simulación técnica y Análisis IA en el menú lateral.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdate({
+                    showAdvancedTools: !settings.showAdvancedTools,
+                  })
+                }
+                className={`relative inline-flex h-6 w-11 items-center rounded-full border ${
+                  settings.showAdvancedTools
+                    ? "bg-primary/30 border-primary/60"
+                    : "bg-secondary border-border"
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                    settings.showAdvancedTools
+                      ? "bg-primary translate-x-5 shadow-[0_0_8px_rgba(40,182,132,0.8)]"
+                      : "bg-foreground translate-x-1"
+                  }`}
+                />
+              </button>
+            </div>
           </div>
         </div>
       </div>

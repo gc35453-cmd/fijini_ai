@@ -78,6 +78,7 @@ def clasificar_apuesta_por_riesgo(
 APUESTAS_SIMULADAS: List[Apuesta] = [
     {
         "id": 1,
+        "partido_id": None,
         "partido": "Boca Juniors vs River Plate",
         "mercado": "Más de 2.5 goles",
         "pick": "Over 2.5",
@@ -88,6 +89,7 @@ APUESTAS_SIMULADAS: List[Apuesta] = [
     },
     {
         "id": 2,
+        "partido_id": None,
         "partido": "Real Madrid vs Barcelona",
         "mercado": "Ambos marcan",
         "pick": "BTTS Sí",
@@ -98,6 +100,7 @@ APUESTAS_SIMULADAS: List[Apuesta] = [
     },
     {
         "id": 3,
+        "partido_id": None,
         "partido": "Liverpool vs Arsenal",
         "mercado": "Ganador del partido",
         "pick": "Liverpool",
@@ -301,6 +304,7 @@ def _generar_recomendaciones_desde_analisis(
     cantidad: int,
     min_probabilidad_modelo: float,
     dias_max: int = 7,
+    partido_id: Optional[int] = None,
 ) -> List[Apuesta]:
     """
     Lee los últimos análisis IA y construye recomendaciones 1X2 aplicando reglas
@@ -316,6 +320,8 @@ def _generar_recomendaciones_desde_analisis(
         .filter(models.AnalisisIA.fecha_analisis >= limite_fecha)
         .order_by(desc(models.AnalisisIA.fecha_analisis))
     )
+    if partido_id is not None:
+        query = query.filter(models.AnalisisIA.partido_id == int(partido_id))
 
     analisis_list: List[models.AnalisisIA] = query.limit(200).all()
     if not analisis_list:
@@ -363,6 +369,7 @@ def _generar_recomendaciones_desde_analisis(
         recomendaciones.append(
             {
                 "id": analisis.id,
+                "partido_id": int(analisis.partido_id) if analisis.partido_id is not None else None,
                 "partido": f"{analisis.equipo_local} vs {analisis.equipo_visitante}",
                 "mercado": "1X2",
                 "pick": pick,
@@ -399,6 +406,8 @@ def obtener_recomendaciones_apuestas(
     cantidad: int = 2,
     min_probabilidad: float = 0.5,
     db: Optional[Session] = None,
+    partido_id: Optional[int] = None,
+    allow_simulated: bool = True,
 ) -> List[Apuesta]:
     """
     Punto de entrada principal usado por el router de /apuestas/recomendar.
@@ -420,9 +429,14 @@ def obtener_recomendaciones_apuestas(
             db=db,
             cantidad=cantidad,
             min_probabilidad_modelo=min_probabilidad,
+            partido_id=partido_id,
         )
         if reales:
             return reales
+
+        # En modo contextual por partido, evitamos mezclar simuladas.
+        if partido_id is not None or not allow_simulated:
+            return []
 
         return _obtener_recomendaciones_simuladas(
             cantidad=cantidad,
@@ -436,6 +450,8 @@ def obtener_recomendaciones_categorizadas(
     cantidad: int = 10,
     min_probabilidad: float = 0.4,
     db: Optional[Session] = None,
+    partido_id: Optional[int] = None,
+    allow_simulated: bool = True,
 ) -> Dict[str, List[Apuesta]]:
     """
     Variante de alto nivel que:
@@ -448,6 +464,8 @@ def obtener_recomendaciones_categorizadas(
         cantidad=cantidad,
         min_probabilidad=min_probabilidad,
         db=db,
+        partido_id=partido_id,
+        allow_simulated=allow_simulated,
     )
 
     resultado: Dict[str, List[Apuesta]] = {

@@ -182,6 +182,7 @@ class ApuestaUpdateEstado(BaseModel):
 
 class ApuestaRecomendada(BaseModel):
     id: int
+    partido_id: Optional[int] = None
     partido: str
     mercado: str
     pick: str

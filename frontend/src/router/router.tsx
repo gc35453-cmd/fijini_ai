@@ -83,6 +83,14 @@ const HomeRedirect: React.FC = () => {
   return lazyElement(DashboardPage);
 };
 
+const AdvancedToolsRoute = ({ children }: { children: JSX.Element }) => {
+  const [settings] = useSettings();
+  if (!settings.showAdvancedTools) {
+    return <Navigate to="/settings?tab=general" replace />;
+  }
+  return children;
+};
+
 export const router = createBrowserRouter([
   {
     path: "/login",
@@ -123,14 +131,42 @@ export const router = createBrowserRouter([
       { path: "partidos/:id", element: lazyElement(PartidoDetallePage) },
       
       // Análisis
-      { path: "analisis", element: lazyElement(AnalisisHistorialPage) },
-      { path: "analisis/:id", element: lazyElement(AnalisisDetallePage) },
+      {
+        path: "analisis",
+        element: (
+          <AdvancedToolsRoute>
+            {lazyElement(AnalisisHistorialPage)}
+          </AdvancedToolsRoute>
+        ),
+      },
+      {
+        path: "analisis/:id",
+        element: (
+          <AdvancedToolsRoute>
+            {lazyElement(AnalisisDetallePage)}
+          </AdvancedToolsRoute>
+        ),
+      },
       
       // Apuestas
       { path: "apuestas", element: lazyElement(ApuestasRecomendarPage) },
       { path: "apuestas/historial", element: lazyElement(ApuestasHistorialPage) },
-      { path: "market/value-signals", element: lazyElement(MarketValueSignalsPage) },
-      { path: "papertrade", element: lazyElement(PapertradePage) },
+      {
+        path: "market/value-signals",
+        element: (
+          <AdvancedToolsRoute>
+            {lazyElement(MarketValueSignalsPage)}
+          </AdvancedToolsRoute>
+        ),
+      },
+      {
+        path: "papertrade",
+        element: (
+          <AdvancedToolsRoute>
+            {lazyElement(PapertradePage)}
+          </AdvancedToolsRoute>
+        ),
+      },
       
       // Admin
       { path: "ml", element: <Navigate to="/settings?tab=ml" replace /> },
