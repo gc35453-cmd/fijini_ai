@@ -12,8 +12,28 @@ import type {
   PapertradePickResponse,
   PapertradeSummaryResponse,
 } from "../../api/papertrade";
+import {
+  pipelineCreateRun,
+  pipelineGetObservability,
+  pipelineGetRun,
+  pipelineGetSchedulerStatus,
+  pipelineListRuns,
+} from "../../api/pipeline";
+import type {
+  PipelineObservabilityResponse,
+  PipelineRun,
+  PipelineSchedulerStatus,
+} from "../../api/pipeline";
 import apiClient from "../../lib/apiClient";
 import { humanizeSignalNote } from "../../lib/signalNote";
+import {
+  buildPipelineEnqueueMessage,
+  findActivePipelineRun,
+  pipelineStatusClass,
+  pipelineStatusLabel,
+  resolvePipelineCompletionFeedback,
+  shouldDisablePipelineActions,
+} from "./pipelineControlLogic";
 
 interface CalibrationBucket {
   bucket: string;
@@ -157,6 +177,12 @@ export const PapertradePage: React.FC = () => {
   const [settleCount, setSettleCount] = useState<number | null>(null);
   const [clvUpdated, setClvUpdated] = useState<number | null>(null);
   const [calibration, setCalibration] = useState<CalibrationReport | null>(null);
+  const [pipelineRuns, setPipelineRuns] = useState<PipelineRun[]>([]);
+  const [pipelineObservability, setPipelineObservability] = useState<PipelineObservabilityResponse | null>(null);
+  const [pipelineScheduler, setPipelineScheduler] = useState<PipelineSchedulerStatus | null>(null);
+  const [pipelineActionRunning, setPipelineActionRunning] = useState<boolean>(false);
+  const [pipelineMessage, setPipelineMessage] = useState<string | null>(null);
+  const [pipelineError, setPipelineError] = useState<string | null>(null);
 
   const applyRiskProfile = (profile: RiskProfile) => {
     setRiskProfile(profile);
@@ -165,6 +191,26 @@ export const PapertradePage: React.FC = () => {
       ...RISK_PRESETS[profile].values,
     }));
   };
+
+  const loadPipelineControl = useCallback(async () => {
+    try {
+      const [runsRes, observabilityRes, schedulerRes] = await Promise.all([
+        pipelineListRuns({ limit: 10, offset: 0 }),
+        pipelineGetObservability(180),
+        pipelineGetSchedulerStatus(),
+      ]);
+      setPipelineRuns(Array.isArray(runsRes.items) ? runsRes.items : []);
+      setPipelineObservability(observabilityRes);
+      setPipelineScheduler(schedulerRes);
+      setPipelineError(null);
+    } catch (err) {
+      console.error("Error loading pipeline control", err);
+      setPipelineRuns([]);
+      setPipelineObservability(null);
+      setPipelineScheduler(null);
+      setPipelineError("No se pudo cargar el panel de corrida diaria.");
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -181,6 +227,7 @@ export const PapertradePage: React.FC = () => {
       setSummary(summaryRes);
       setBets(betsRes);
       setCalibration(calibRes);
+      await loadPipelineControl();
     } catch (err) {
       console.error("Error loading papertrade data", err);
       setError("No se pudo cargar la simulacion de apuestas.");
@@ -189,7 +236,7 @@ export const PapertradePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadPipelineControl]);
 
   useEffect(() => {
     void load();
@@ -241,7 +288,67 @@ export const PapertradePage: React.FC = () => {
     }
   };
 
+  const handleStartPipelineRun = async (dryRun: boolean) => {
+    setPipelineActionRunning(true);
+    setPipelineMessage(null);
+    setPipelineError(null);
+    try {
+      const run = await pipelineCreateRun({
+        operating_day_utc: new Date().toISOString().slice(0, 10),
+        dry_run: dryRun,
+        force: false,
+      });
+      setPipelineMessage(buildPipelineEnqueueMessage(run));
+      await loadPipelineControl();
+    } catch (err) {
+      console.error("Error starting pipeline run", err);
+      setPipelineError("No se pudo iniciar la corrida diaria.");
+    } finally {
+      setPipelineActionRunning(false);
+    }
+  };
+
+  useEffect(() => {
+    const active = findActivePipelineRun(pipelineRuns);
+    if (!active) return;
+
+    const timer = window.setInterval(() => {
+      void (async () => {
+        try {
+          const latest = await pipelineGetRun(active.id);
+          setPipelineRuns((prev) => {
+            const hasRun = prev.some((row) => row.id === latest.id);
+            if (!hasRun) return [latest, ...prev];
+            return prev.map((row) => (row.id === latest.id ? latest : row));
+          });
+          const feedback = resolvePipelineCompletionFeedback(latest);
+          if (feedback.message) {
+            setPipelineMessage(feedback.message);
+            setPipelineError(null);
+          }
+          if (feedback.error) {
+            setPipelineError(feedback.error);
+            setPipelineMessage(null);
+          }
+          if (feedback.shouldReload) {
+            await loadPipelineControl();
+          }
+        } catch (err) {
+          console.error("Error polling pipeline run", err);
+        }
+      })();
+    }, 4000);
+
+    return () => window.clearInterval(timer);
+  }, [pipelineRuns, loadPipelineControl]);
+
   const betItems: PapertradeBetRow[] = bets?.items ?? [];
+  const activePipelineRun = useMemo(() => findActivePipelineRun(pipelineRuns), [pipelineRuns]);
+  const pipelineRunInProgress = activePipelineRun != null;
+  const pipelineActionsDisabled = shouldDisablePipelineActions({
+    pipelineActionRunning,
+    pipelineRunInProgress,
+  });
 
   const settledCount = (summary?.wins ?? 0) + (summary?.losses ?? 0);
   const quickHint = useMemo(() => {
@@ -279,6 +386,146 @@ export const PapertradePage: React.FC = () => {
             <p className="text-xs text-muted-foreground mb-1">Paso 3</p>
             <p className="text-foreground font-medium">Mira tasa de exito y retorno en Scoreboard</p>
           </div>
+        </div>
+      </section>
+
+      <section className="bg-muted border border-border rounded-2xl p-4 space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+          <div>
+            <h2 className="text-foreground font-semibold">Control de corrida diaria</h2>
+            <p className="text-xs text-muted-foreground mt-1">
+              Orquesta ingestión, sync de odds, señales, picks y settle desde UI.
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Scheduler:{" "}
+              {pipelineScheduler?.enabled
+                ? `habilitado${pipelineScheduler.next_run_utc ? ` (próxima: ${formatDate(pipelineScheduler.next_run_utc)})` : ""}`
+                : "deshabilitado"}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="px-4 py-2 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 text-sm disabled:opacity-60"
+              onClick={() => void handleStartPipelineRun(false)}
+              disabled={pipelineActionsDisabled}
+            >
+              {pipelineActionRunning ? "Encolando..." : "Ejecutar corrida diaria"}
+            </button>
+            <button
+              type="button"
+              className="px-4 py-2 rounded-lg border border-border bg-background text-foreground hover:bg-secondary text-sm disabled:opacity-60"
+              onClick={() => void handleStartPipelineRun(true)}
+              disabled={pipelineActionsDisabled}
+            >
+              Dry-run
+            </button>
+            <button
+              type="button"
+              className="px-4 py-2 rounded-lg border border-border bg-background text-foreground hover:bg-secondary text-sm"
+              onClick={() => void loadPipelineControl()}
+              disabled={pipelineActionRunning}
+            >
+              Refrescar estado
+            </button>
+          </div>
+        </div>
+
+        {activePipelineRun && (
+          <div className="bg-secondary border border-border rounded-xl p-3 text-sm">
+            Corrida activa #{activePipelineRun.id} ({activePipelineRun.status}) para{" "}
+            <span className="font-medium">{activePipelineRun.operating_day_utc}</span>.
+          </div>
+        )}
+
+        {pipelineMessage && (
+          <div className="bg-ring/10 border border-ring/30 rounded-xl p-3 text-sm text-foreground">
+            {pipelineMessage}
+          </div>
+        )}
+
+        {pipelineError && (
+          <div className="bg-destructive/10 border border-destructive/30 rounded-xl p-3 text-sm text-destructive">
+            {pipelineError}
+          </div>
+        )}
+
+        {pipelineObservability && (
+          <div className="bg-secondary border border-border rounded-xl p-3 space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {(pipelineObservability.alerts.length === 0 ? ["sin_alertas"] : pipelineObservability.alerts).map((alert) => (
+                <span
+                  key={alert}
+                  className={
+                    "px-2 py-1 rounded-full text-xs border " +
+                    (alert === "sin_alertas"
+                      ? "bg-primary/10 border-primary/30 text-primary"
+                      : "bg-destructive/10 border-destructive/30 text-destructive")
+                  }
+                >
+                  {alert}
+                </span>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-muted-foreground">
+              <div>
+                <div>stale_fixtures_results</div>
+                <div className="text-foreground font-medium">
+                  {pipelineObservability.stale_fixtures_results.is_stale ? "sí" : "no"}
+                </div>
+              </div>
+              <div>
+                <div>no_matches_for_operating_day</div>
+                <div className="text-foreground font-medium">
+                  {pipelineObservability.no_matches_for_operating_day ? "sí" : "no"}
+                </div>
+              </div>
+              <div>
+                <div>failed_last_run</div>
+                <div className="text-foreground font-medium">
+                  {pipelineObservability.failed_last_run ? "sí" : "no"}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[840px] text-sm">
+            <thead>
+              <tr className="text-left text-muted-foreground border-b border-border">
+                <th className="py-2 pr-3">Run</th>
+                <th className="py-2 pr-3">Día operativo UTC</th>
+                <th className="py-2 pr-3">Estado</th>
+                <th className="py-2 pr-3">Trigger</th>
+                <th className="py-2 pr-3">Inicio</th>
+                <th className="py-2 pr-3">Fin</th>
+                <th className="py-2 pr-3">Error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pipelineRuns.map((run) => (
+                <tr key={run.id} className="border-b border-border align-top">
+                  <td className="py-2 pr-3 text-foreground font-medium">#{run.id}</td>
+                  <td className="py-2 pr-3 text-foreground">{run.operating_day_utc}</td>
+                  <td className={`py-2 pr-3 font-semibold ${pipelineStatusClass(run.status)}`}>
+                    {pipelineStatusLabel(run.status)}
+                  </td>
+                  <td className="py-2 pr-3 text-muted-foreground">{run.trigger_source}</td>
+                  <td className="py-2 pr-3 text-muted-foreground">{formatDate(run.started_at_utc)}</td>
+                  <td className="py-2 pr-3 text-muted-foreground">{formatDate(run.finished_at_utc)}</td>
+                  <td className="py-2 pr-3 text-destructive text-xs">{run.error_message ?? "—"}</td>
+                </tr>
+              ))}
+              {pipelineRuns.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-4 text-center text-muted-foreground">
+                    Sin corridas registradas todavía.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
 

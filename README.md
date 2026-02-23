@@ -34,6 +34,7 @@ Fijini_ai_web/
 │   │   ├── analisis.py
 │   │   ├── market.py
 │   │   ├── papertrade.py
+│   │   ├── pipeline_control.py
 │   │   ├── ml_admin.py
 │   │   └── system.py
 │   └── services/
@@ -156,6 +157,16 @@ API disponible en `http://localhost:8000`.
 - `GET /papertrade/bets`
 - `GET /papertrade/calibration-report`
 
+### Pipeline operativo (admin)
+
+- `POST /pipeline/runs`
+- `GET /pipeline/runs`
+- `GET /pipeline/runs/{run_id}`
+- `GET /pipeline/observability`
+- `GET /pipeline/scheduler`
+- `POST /pipeline/scheduler/start`
+- `POST /pipeline/scheduler/stop`
+
 ### Admin ML
 
 - `GET /ml/status`
@@ -173,6 +184,18 @@ Suite completa:
 .venv/bin/pytest -q
 ```
 
+Suite unitaria (sin runtime HTTP/ASGI):
+
+```bash
+.venv/bin/pytest -q -m "not http_integration"
+```
+
+Suite de integración HTTP (endpoints FastAPI):
+
+```bash
+.venv/bin/pytest -q -m http_integration
+```
+
 Subsets útiles:
 
 ```bash
@@ -181,7 +204,29 @@ Subsets útiles:
 
 # Seguridad market + sanitización de errores
 .venv/bin/pytest -q tests/test_market_security_unit.py tests/test_error_sanitization_unit.py
+
+# Hardening partidos + control de pipeline
+.venv/bin/pytest -q tests/test_partidos_operational_hardening_integration.py tests/test_pipeline_control_endpoints.py
 ```
+
+Tests automáticos de lógica frontend (filtros/estado/fecha de partidos):
+
+```bash
+npm --prefix frontend run test:logic
+```
+
+E2E frontend del panel de corrida diaria (Playwright):
+
+```bash
+npm --prefix frontend run test:e2e
+```
+
+`test:e2e` ejecuta `scripts/run_frontend_playwright_e2e.sh`, que:
+- usa Playwright en Firefox,
+- prepara `libasound` local para entornos sin `sudo`,
+- y corre los escenarios reales del panel (`pending/running/success/failed`).
+
+Si el entorno bloquea red externa, usar temporalmente la cobertura funcional de `test:logic` (`frontend/tests/pipeline_control_panel_e2e_like.test.ts`).
 
 ## Variables de entorno clave
 
@@ -191,8 +236,19 @@ Ejemplo base (`.env.example`):
 - `DATABASE_URL` / `DATABASE_PATH`
 - `ALLOWED_ORIGINS`
 - `API_FOOTBALL_KEY`
+- `ALLOW_SIMULATED_RECOMMENDATIONS` (default recomendado: `false`)
 - `ML_ENABLED`
 - `SCHEDULER_ENABLED`
+- `PIPELINE_SCHEDULER_ENABLED`
+- `PIPELINE_SCHEDULER_TIME_UTC`
+- `PIPELINE_ALERTS_ENABLED`
+- `PIPELINE_ALERT_STALE_AFTER_MINUTES`
+- `PIPELINE_ALERT_FAILED_RUNS_STREAK`
+- `PIPELINE_ALERT_MIN_MATCHES_FOR_OPERATING_DAY`
+- `PIPELINE_ALERT_DEDUP_WINDOW_MINUTES`
+- `PIPELINE_ALERT_WEBHOOK_URL`
+- `PIPELINE_ALERT_SLACK_WEBHOOK_URL`
+- `PIPELINE_ALERT_SMTP_HOST` / `PIPELINE_ALERT_SMTP_PORT` / `PIPELINE_ALERT_SMTP_FROM` / `PIPELINE_ALERT_SMTP_TO`
 - `ADMIN_EMAILS`
 
 ## Notas
@@ -200,3 +256,4 @@ Ejemplo base (`.env.example`):
 - La documentación API viva está en OpenAPI (`/docs`).
 - Para detalle de inventario OpenAPI: `docs/openapi_inventory.txt`.
 - Nota de performance frontend (bundle): `docs/frontend-bundle-note.md`.
+- Runbook operativo de corrida diaria: `docs/pipeline_daily_runbook.md`.

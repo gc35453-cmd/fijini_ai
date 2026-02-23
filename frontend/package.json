@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "npm run test:logic",
+    "test:logic": "rm -rf .tmp-tests && tsc -p tsconfig.tests.json && NODE_OPTIONS=--experimental-specifier-resolution=node node --test .tmp-tests/tests/**/*.test.js",
+    "test:e2e": "bash ../scripts/run_frontend_playwright_e2e.sh"
   },
   "dependencies": {
     "axios": "^1.6.0",
@@ -19,6 +22,7 @@
     "tailwind-merge": "^2.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.58.2",
     "@types/node": "^24.10.1",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",

@@ -37,10 +37,26 @@ Este documento lista los endpoints consumidos por el frontend y dónde se usan.
 - GET `/apuestas/recomendar/categorizadas` — `frontend/src/api/apuestas.ts`, `frontend/src/features/apuestas/ApuestasRecomendarPage.tsx`, `frontend/src/features/debug/DebugPage.tsx`
 
 ## Partidos
+- GET `/partidos` — `frontend/src/features/partidos/PartidosListPage.tsx`
+- GET `/partidos/ligas` — `frontend/src/features/partidos/PartidosListPage.tsx`
+- GET `/partidos/{partido_id}` — `frontend/src/features/partidos/PartidoDetallePage.tsx`
+- GET `/partidos/{partido_id}/recomendaciones` — `frontend/src/features/partidos/PartidoDetallePage.tsx`
 - GET `/partidos-admin/partidos` — `frontend/src/api/partidos.ts`, `frontend/src/features/debug/DebugPage.tsx`
 - POST `/partidos-admin/partidos` — `frontend/src/api/partidos.ts`
 - GET `/partidos-admin/partidos/{id}` — `frontend/src/api/partidos.ts`, `frontend/src/features/debug/DebugPage.tsx`
 - POST `/partidos/analizar` — `frontend/src/api/partidos.ts`
+
+## Papertrade / Pipeline técnico
+- GET `/papertrade/summary` — `frontend/src/api/papertrade.ts`, `frontend/src/features/papertrade/PapertradePage.tsx`
+- GET `/papertrade/bets` — `frontend/src/api/papertrade.ts`, `frontend/src/features/papertrade/PapertradePage.tsx`
+- POST `/papertrade/pick` — `frontend/src/api/papertrade.ts`, `frontend/src/features/papertrade/PapertradePage.tsx`
+- POST `/papertrade/settle` — `frontend/src/api/papertrade.ts`, `frontend/src/features/papertrade/PapertradePage.tsx`
+- GET `/papertrade/calibration-report` — `frontend/src/features/papertrade/PapertradePage.tsx`
+- POST `/pipeline/runs` — `frontend/src/api/pipeline.ts`, `frontend/src/features/papertrade/PapertradePage.tsx`
+- GET `/pipeline/runs` — `frontend/src/api/pipeline.ts`, `frontend/src/features/papertrade/PapertradePage.tsx`
+- GET `/pipeline/runs/{run_id}` — `frontend/src/api/pipeline.ts`, `frontend/src/features/papertrade/PapertradePage.tsx`
+- GET `/pipeline/observability` — `frontend/src/api/pipeline.ts`, `frontend/src/features/papertrade/PapertradePage.tsx`
+- GET `/pipeline/scheduler` — `frontend/src/api/pipeline.ts`, `frontend/src/features/papertrade/PapertradePage.tsx`
 
 ## Misc
 - GET `/` — `frontend/src/features/debug/DebugPage.tsx`

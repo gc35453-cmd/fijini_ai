@@ -86,6 +86,9 @@ node_modules/
 
 # build outputs
 frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+frontend/.playwright-libs/
 
 # ML artifacts/logs (generated)
 ml_model/artifacts/*

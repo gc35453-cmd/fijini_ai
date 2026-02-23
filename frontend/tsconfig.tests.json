@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rootDir": ".",
+    "outDir": ".tmp-tests",
+    "module": "ESNext",
+    "moduleResolution": "Node",
+    "target": "ES2022",
+    "types": ["node", "vite/client", "react", "react-dom"],
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": [
+    "src/api/pipeline.ts",
+    "src/types/index.ts",
+    "src/features/partidos/viewModels.ts",
+    "src/features/partidos/listLogic.ts",
+    "src/features/papertrade/pipelineControlLogic.ts",
+    "tests/**/*.ts"
+  ]
+}
