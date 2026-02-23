@@ -61,6 +61,11 @@ def is_scheduler_enabled() -> bool:
     return os.getenv("ML_SCHEDULER_ENABLED", "false").strip().lower() == "true"
 
 
+def allow_simulated_recommendations() -> bool:
+    raw = os.getenv("ALLOW_SIMULATED_RECOMMENDATIONS", "false")
+    return str(raw).strip().lower() == "true"
+
+
 def _normalize_list(values: Iterable[object]) -> List[str]:
     cleaned = []
     for item in values:

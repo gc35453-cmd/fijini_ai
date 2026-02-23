@@ -100,3 +100,18 @@ def client(isolated_database):
     from backend.main import app
 
     return TestClient(app)
+
+
+def pytest_collection_modifyitems(config, items):
+    """
+    Mark endpoint/integration tests that exercise the ASGI app runtime.
+
+    Heuristic:
+    - tests using the synchronous FastAPI TestClient fixture (`client`)
+    - tests using async ASGI clients (`api_client`)
+    """
+    del config  # unused in this hook
+    for item in items:
+        fixture_names = set(getattr(item, "fixturenames", ()))
+        if "client" in fixture_names or "api_client" in fixture_names:
+            item.add_marker(pytest.mark.http_integration)

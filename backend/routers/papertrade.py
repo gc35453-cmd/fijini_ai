@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend import database, schemas
-from backend.deps.auth import get_current_user
+from backend.deps.auth import get_current_user, require_admin
 from backend.papertrade_scope import ALLOWED_SYNC_BOOKMAKER_IDS, REF_BOOKMAKER_ID, TARGET_BOOKMAKER_ID, TARGET_MARKET_IDS
 from backend.services import api_football_service
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema, sync_odds_for_fixture_ids
@@ -284,7 +284,7 @@ class SyncOddsRequest(BaseModel):
         return normalized
 
 
-@router.post("/pick")
+@router.post("/pick", dependencies=[Depends(require_admin)])
 def papertrade_pick(payload: PickRequest) -> Dict[str, Any]:
     db_path = _get_database_path()
     try:
@@ -329,7 +329,7 @@ def papertrade_pick(payload: PickRequest) -> Dict[str, Any]:
     }
 
 
-@router.post("/settle")
+@router.post("/settle", dependencies=[Depends(require_admin)])
 def papertrade_settle() -> Dict[str, Any]:
     db_path = _get_database_path()
     try:
@@ -541,7 +541,11 @@ def papertrade_pending(
     }
 
 
-@router.post("/fixtures-results", response_model=FixturesResultsUpsertResponse)
+@router.post(
+    "/fixtures-results",
+    response_model=FixturesResultsUpsertResponse,
+    dependencies=[Depends(require_admin)],
+)
 def papertrade_upsert_fixtures_results(
     payload: FixturesResultsUpsertRequest,
 ) -> FixturesResultsUpsertResponse:
@@ -645,7 +649,7 @@ def papertrade_upsert_fixtures_results(
     return FixturesResultsUpsertResponse(upserted=len(rows))
 
 
-@router.post("/sync-results")
+@router.post("/sync-results", dependencies=[Depends(require_admin)])
 def papertrade_sync_results(
     payload: Optional[SyncResultsRequest] = None,
     dry_run: bool = Query(default=False),
@@ -962,7 +966,7 @@ def papertrade_sync_results(
     }
 
 
-@router.post("/sync-odds")
+@router.post("/sync-odds", dependencies=[Depends(require_admin)])
 def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
     db_path_raw = _get_database_path()
     db_path = normalize_sqlite_path(db_path_raw)

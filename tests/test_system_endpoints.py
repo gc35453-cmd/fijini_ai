@@ -92,10 +92,12 @@ def test_system_info_ok(client):
     assert "analisis_realizados" in stats
     assert "partidos_registrados" in stats
     assert "usuarios" in stats
+    assert "guardrails_recomendaciones" in stats
 
     assert isinstance(stats["analisis_realizados"], int)
     assert isinstance(stats["partidos_registrados"], int)
     assert isinstance(stats["usuarios"], int)
+    assert isinstance(stats["guardrails_recomendaciones"], dict)
 
     ultimo = data.get("ultimo_analisis")
     if ultimo is not None:

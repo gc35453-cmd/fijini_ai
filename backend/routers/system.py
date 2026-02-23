@@ -9,6 +9,7 @@ import logging
 from backend.database import get_db
 from backend import models
 from backend.deps.auth import require_admin
+from backend.services import recommendation_guardrails_metrics
 from backend.utils import ensure_datetime
 
 router = APIRouter(prefix="/system", tags=["System"])
@@ -124,7 +125,8 @@ def system_info(db: Session = Depends(get_db)):
             "estadisticas": {
                 "analisis_realizados": total_analisis,
                 "partidos_registrados": total_partidos,
-                "usuarios": total_usuarios
+                "usuarios": total_usuarios,
+                "guardrails_recomendaciones": recommendation_guardrails_metrics.snapshot(),
             },
             "ultimo_analisis": ultimo_analisis_info,
             "timestamp": datetime.now(timezone.utc).isoformat()
@@ -191,3 +193,13 @@ def list_tables(
             "error": "No se pudieron listar las tablas",
             "detalle": "Error interno del sistema"
         }
+
+
+@router.get("/guardrails/metrics")
+def recommendation_guardrails_metrics_endpoint(
+    _: models.Usuario = Depends(require_admin),
+):
+    return {
+        "counters": recommendation_guardrails_metrics.snapshot(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }

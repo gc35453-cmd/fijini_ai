@@ -7,7 +7,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib import error, parse, request
@@ -53,7 +53,11 @@ class StepResult:
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run daily papertrade pipeline steps in a safe order.")
-    parser.add_argument("--snapshot-date", required=True, help="Snapshot date in YYYY-MM-DD format.")
+    parser.add_argument(
+        "--snapshot-date",
+        required=True,
+        help="Snapshot date in YYYY-MM-DD format (must match UTC today).",
+    )
     parser.add_argument("--base-url", default="http://localhost:8000", help="API base URL.")
     parser.add_argument(
         "--token",
@@ -67,16 +71,26 @@ def _parse_args() -> argparse.Namespace:
     )
     args = parser.parse_args()
 
-    _validate_snapshot_date(args.snapshot_date)
+    args.snapshot_date = _validate_snapshot_date(args.snapshot_date)
     args.base_url = str(args.base_url).rstrip("/")
     return args
 
 
-def _validate_snapshot_date(value: str) -> None:
+def _validate_snapshot_date(value: str, *, now_utc: Optional[datetime] = None) -> str:
+    normalized = str(value or "").strip()
     try:
-        datetime.strptime(str(value), "%Y-%m-%d")
+        parsed = datetime.strptime(normalized, "%Y-%m-%d").date()
     except ValueError as exc:
         raise SystemExit(f"Invalid --snapshot-date: {value!r}. Expected YYYY-MM-DD.") from exc
+
+    current_utc = now_utc if now_utc is not None else datetime.now(timezone.utc)
+    today_utc = current_utc.date().isoformat()
+    parsed_iso = parsed.isoformat()
+    if parsed_iso != today_utc:
+        raise SystemExit(
+            f"Invalid --snapshot-date: {parsed_iso!r}. For operational runs it must match UTC today {today_utc}."
+        )
+    return parsed_iso
 
 
 def _build_headers(token: Optional[str], has_json_body: bool) -> Dict[str, str]:

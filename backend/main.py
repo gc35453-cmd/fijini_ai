@@ -11,8 +11,20 @@ from sqlalchemy import text
 
 from backend import database
 from backend.config import is_scheduler_enabled, parse_allowed_origins, validate_runtime_config
-from backend.routers import analisis, apuestas, market, ml_admin, papertrade, partidos, partidos_admin, system, usuarios
+from backend.routers import (
+    analisis,
+    apuestas,
+    market,
+    ml_admin,
+    papertrade,
+    partidos,
+    partidos_admin,
+    pipeline_control,
+    system,
+    usuarios,
+)
 from backend.services.sqlite_path import normalize_sqlite_path
+from backend.services import pipeline_runs_service
 from scripts.papertrade_bundesliga_value_signals import ensure_fixtures_results_integrity
 
 # /ml router siempre disponible; scheduler opcional por entorno.
@@ -75,8 +87,12 @@ async def lifespan(app: FastAPI):
 
     if ML_ENABLED and start_scheduler and is_scheduler_enabled():
         start_scheduler()
+    pipeline_runs_service.start_pipeline_scheduler()
 
-    yield
+    try:
+        yield
+    finally:
+        pipeline_runs_service.stop_pipeline_scheduler()
 
 
 app = FastAPI(
@@ -105,6 +121,7 @@ app.include_router(partidos_admin.router)
 app.include_router(analisis.router)
 app.include_router(market.router)
 app.include_router(papertrade.router)
+app.include_router(pipeline_control.router)
 
 # Registrar routers secundarios
 app.include_router(system.router)
