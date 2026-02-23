@@ -167,6 +167,8 @@ export const ApuestasRecomendarPage: React.FC = () => {
 
   const filtered: OpportunityVM[] = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const normalizedQuery = q.replace(/\bvs\.?\b/g, " ").replace(/\s+/g, " ").trim();
+    const queryTokens = normalizedQuery.length > 0 ? normalizedQuery.split(" ").filter(Boolean) : [];
     let list = opportunities;
 
     if (validPartidoIdFilter != null) {
@@ -190,12 +192,12 @@ export const ApuestasRecomendarPage: React.FC = () => {
       list = list.filter((x) => x.type === typeFilter);
     }
 
-    if (q) {
+    if (queryTokens.length > 0) {
       list = list.filter((x) => {
         const hay = [x.homeTeam.name, x.awayTeam.name, x.league, x.pick, x.raw.mercado]
           .join(" ")
           .toLowerCase();
-        return hay.includes(q);
+        return queryTokens.every((token) => hay.includes(token));
       });
     }
 

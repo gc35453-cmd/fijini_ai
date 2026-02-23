@@ -1,7 +1,7 @@
 import React from "react";
 import { X, ExternalLink } from "lucide-react";
 import type { MatchVM } from "../viewModels";
-import { formatTime } from "../viewModels";
+import { formatTimeUtc } from "../viewModels";
 
 interface DetailPanelProps {
   match: MatchVM | null;
@@ -13,7 +13,7 @@ interface DetailPanelProps {
 
 function prettyKickoff(match: MatchVM): string {
   if (!match.kickoff) return "—";
-  return `${match.kickoff.toLocaleDateString()} ${formatTime(match.kickoff)}`;
+  return `${match.kickoff.toISOString().slice(0, 10)} ${formatTimeUtc(match.kickoff)} UTC`;
 }
 
 export const DetailPanel: React.FC<DetailPanelProps> = ({

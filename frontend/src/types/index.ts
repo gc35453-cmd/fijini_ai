@@ -18,6 +18,10 @@ export interface PartidoResponse {
   equipo_visitante: string;
   liga?: string;
   fecha?: string;
+  kickoff_utc?: string | null;
+  operating_day_utc?: string | null;
+  provider_status?: string | null;
+  status_category?: string | null;
   match_id?: string;
   stats_local?: Record<string, any>;
   stats_visitante?: Record<string, any>;

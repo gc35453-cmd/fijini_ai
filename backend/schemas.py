@@ -76,6 +76,10 @@ class PartidoResponse(PartidoBase):
     match_id: Optional[str] = None
     stats_local: Optional[Dict[str, Any]] = None
     stats_visitante: Optional[Dict[str, Any]] = None
+    kickoff_utc: Optional[str] = None
+    operating_day_utc: Optional[str] = None
+    provider_status: Optional[str] = None
+    status_category: Optional[str] = None
 
     class Config:
         from_attributes = True

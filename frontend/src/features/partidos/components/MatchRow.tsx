@@ -1,6 +1,6 @@
 import React from "react";
 import { Badge } from "../../../components/ui/Badge";
-import type { MatchVM } from "../viewModels";
+import { formatStatusBadgeText, type MatchVM } from "../viewModels";
 
 interface MatchRowProps {
   match: MatchVM;
@@ -8,14 +8,22 @@ interface MatchRowProps {
   onSelect: () => void;
 }
 
-function statusBadge(status: MatchVM["status"]) {
-  switch (status) {
+function statusBadge(match: MatchVM) {
+  const label = formatStatusBadgeText(match.status, match.providerStatus);
+  switch (match.status) {
     case "LIVE":
-      return <Badge color="green">LIVE</Badge>;
+      return <Badge color="green">{label}</Badge>;
     case "ENDED":
-      return <Badge color="gray">FT</Badge>;
+      return <Badge color="gray">{label}</Badge>;
+    case "POSTPONED":
+    case "SUSPENDED":
+      return <Badge color="yellow">{label}</Badge>;
+    case "CANCELLED":
+      return <Badge color="red">{label}</Badge>;
+    case "UNKNOWN":
+      return <Badge color="yellow">{label}</Badge>;
     default:
-      return <Badge color="blue">SCHED</Badge>;
+      return <Badge color="blue">{label}</Badge>;
   }
 }
 
@@ -32,7 +40,7 @@ export const MatchRow: React.FC<MatchRowProps> = ({ match, isSelected, onSelect 
       <div className="p-4 flex items-center gap-4">
         <div className="w-12 shrink-0 text-center">
           <div className="text-sm font-mono text-foreground">{match.timeDisplay}</div>
-          <div className="mt-2">{statusBadge(match.status)}</div>
+          <div className="mt-2">{statusBadge(match)}</div>
         </div>
 
         <div className="flex-1 min-w-0">

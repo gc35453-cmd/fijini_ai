@@ -4,17 +4,90 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Dict, List, Optional, Tuple
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
 from backend import models
 from backend.schemas import ApuestaCreate
+from backend.services import recommendation_guardrails_metrics
 
 logger = logging.getLogger(__name__)
 
 # Alias de tipo para más claridad
 Apuesta = Dict[str, Any]
+
+# Hardening defaults for global recommendation freshness.
+DEFAULT_MAX_ANALYSIS_AGE_MINUTES: int = 240
+MAX_FUTURE_ANALYSIS_SKEW_MINUTES: int = 10
+
+
+def _to_utc_datetime(value: object) -> Optional[datetime]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+    else:
+        return None
+
+    if dt.tzinfo is None:
+        # Historical data in this project is persisted as naive UTC datetimes.
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _to_cutoff_utc(value: object) -> Optional[datetime]:
+    dt = _to_utc_datetime(value)
+    if dt is None:
+        return None
+    return dt
+
+
+def _analysis_timestamp_guardrail_reason(
+    analysis_ts: Optional[datetime],
+    *,
+    now_utc: datetime,
+    max_age_minutes: int,
+    max_future_skew_minutes: int,
+) -> Optional[str]:
+    if analysis_ts is None:
+        return "service_skip_analysis_timestamp_missing"
+
+    age_seconds = (now_utc - analysis_ts).total_seconds()
+    max_age_seconds = float(max(0, int(max_age_minutes))) * 60.0
+    max_future_skew_seconds = float(max(0, int(max_future_skew_minutes))) * 60.0
+
+    # Reject stale analyses.
+    if age_seconds > max_age_seconds:
+        return "service_skip_analysis_stale"
+
+    # Reject analyses too far in the future (clock skew / bad data).
+    if age_seconds < -max_future_skew_seconds:
+        return "service_skip_analysis_future_skew"
+
+    return None
+
+
+def _recomendacion_dedupe_key(rec: Apuesta) -> object:
+    """Use partido_id when available to avoid string-collision across fixtures."""
+    raw_partido_id = rec.get("partido_id")
+    if raw_partido_id is not None:
+        try:
+            return ("partido_id", int(raw_partido_id))
+        except (TypeError, ValueError):
+            # Fallback to descriptive text if partido_id is malformed.
+            pass
+    return ("partido", str(rec.get("partido") or "").strip().lower())
 
 # ---------------------------------------------------------------------------
 #  📈 UTILIDADES DE VALOR ESPERADO Y CLASIFICACIÓN DE RIESGO
@@ -305,6 +378,11 @@ def _generar_recomendaciones_desde_analisis(
     min_probabilidad_modelo: float,
     dias_max: int = 7,
     partido_id: Optional[int] = None,
+    operating_day: Optional[date] = None,
+    require_real_partido: bool = True,
+    min_kickoff_utc: Optional[datetime] = None,
+    max_analysis_age_minutes: int = DEFAULT_MAX_ANALYSIS_AGE_MINUTES,
+    max_future_analysis_skew_minutes: int = MAX_FUTURE_ANALYSIS_SKEW_MINUTES,
 ) -> List[Apuesta]:
     """
     Lee los últimos análisis IA y construye recomendaciones 1X2 aplicando reglas
@@ -314,6 +392,9 @@ def _generar_recomendaciones_desde_analisis(
 
     ahora = datetime.now(timezone.utc)
     limite_fecha = ahora - timedelta(days=dias_max)
+    kickoff_cutoff = _to_cutoff_utc(min_kickoff_utc)
+    if kickoff_cutoff is None:
+        kickoff_cutoff = ahora
 
     query = (
         db.query(models.AnalisisIA)
@@ -324,22 +405,64 @@ def _generar_recomendaciones_desde_analisis(
         query = query.filter(models.AnalisisIA.partido_id == int(partido_id))
 
     analisis_list: List[models.AnalisisIA] = query.limit(200).all()
+    guardrail_counts: Dict[str, int] = {}
+
+    def _bump_guardrail(key: str, count: int = 1) -> None:
+        if count <= 0:
+            return
+        guardrail_counts[key] = int(guardrail_counts.get(key, 0)) + int(count)
+
     if not analisis_list:
         logger.info(
             "No hay análisis recientes en la base para generar recomendaciones."
         )
+        _bump_guardrail("service_skip_no_recent_analysis")
+        recommendation_guardrails_metrics.increment_many(guardrail_counts)
         return []
 
     recomendaciones: List[Apuesta] = []
 
     for analisis in analisis_list:
+        partido = analisis.partido
+
+        if require_real_partido and (analisis.partido_id is None or partido is None):
+            _bump_guardrail("service_skip_missing_real_partido")
+            continue
+
+        analisis_ts = _to_utc_datetime(analisis.fecha_analisis)
+        ts_guardrail_reason = _analysis_timestamp_guardrail_reason(
+            analysis_ts=analisis_ts,
+            now_utc=ahora,
+            max_age_minutes=max_analysis_age_minutes,
+            max_future_skew_minutes=max_future_analysis_skew_minutes,
+        )
+        if ts_guardrail_reason is not None:
+            _bump_guardrail(ts_guardrail_reason)
+            continue
+
+        partido_kickoff_utc = _to_utc_datetime(partido.fecha) if partido is not None else None
+        if partido_kickoff_utc is None:
+            _bump_guardrail("service_skip_missing_kickoff")
+            continue
+        if partido_kickoff_utc < kickoff_cutoff:
+            _bump_guardrail("service_skip_kickoff_before_cutoff")
+            continue
+
+        if operating_day is not None:
+            partido_operating_day = partido_kickoff_utc.date()
+            if partido_operating_day is None or partido_operating_day != operating_day:
+                _bump_guardrail("service_skip_operating_day_mismatch")
+                continue
+
         resolved = _resolver_pick_y_probabilidad(analisis)
         if not resolved:
+            _bump_guardrail("service_skip_pick_resolution_failed")
             continue
 
         pick, prob_pick = resolved
 
         if prob_pick < min_probabilidad_modelo:
+            _bump_guardrail("service_skip_probability_below_min")
             continue
 
         cuotas = _calcular_cuotas_fair(
@@ -349,6 +472,7 @@ def _generar_recomendaciones_desde_analisis(
         )
         cuota_pick = cuotas.get(pick)
         if cuota_pick is None:
+            _bump_guardrail("service_skip_missing_cuota")
             continue
 
         # EV esperado para stake 1: EV = p * cuota - 1
@@ -361,6 +485,7 @@ def _generar_recomendaciones_desde_analisis(
             cuota_pick=cuota_pick,
             ev=ev,
         ):
+            _bump_guardrail("service_skip_pro_rules_filtered")
             continue
 
         partido = analisis.partido  # puede ser None
@@ -381,12 +506,14 @@ def _generar_recomendaciones_desde_analisis(
         )
 
     if not recomendaciones:
+        _bump_guardrail("service_recommendations_empty_after_filters")
+        recommendation_guardrails_metrics.increment_many(guardrail_counts)
         return []
 
     # --- NUEVO: dejar solo la mejor recomendación por partido ---
-    unicos: Dict[str, Apuesta] = {}
+    unicos: Dict[object, Apuesta] = {}
     for rec in recomendaciones:
-        key = rec["partido"]  # si en el futuro guardás partido_id, podés usar eso
+        key = _recomendacion_dedupe_key(rec)
         actual = unicos.get(key)
         if actual is None or rec["probabilidad"] > actual["probabilidad"]:
             unicos[key] = rec
@@ -400,14 +527,22 @@ def _generar_recomendaciones_desde_analisis(
     )
 
     cantidad_ajustada = _normalizar_cantidad(cantidad, len(recomendaciones))
-    return recomendaciones[:cantidad_ajustada]
+    selected = recomendaciones[:cantidad_ajustada]
+    _bump_guardrail("service_recommendations_emitted", len(selected))
+    recommendation_guardrails_metrics.increment_many(guardrail_counts)
+    return selected
 
 def obtener_recomendaciones_apuestas(
     cantidad: int = 2,
     min_probabilidad: float = 0.5,
     db: Optional[Session] = None,
     partido_id: Optional[int] = None,
-    allow_simulated: bool = True,
+    allow_simulated: bool = False,
+    operating_day: Optional[date] = None,
+    require_real_partido: bool = True,
+    min_kickoff_utc: Optional[datetime] = None,
+    max_analysis_age_minutes: int = DEFAULT_MAX_ANALYSIS_AGE_MINUTES,
+    max_future_analysis_skew_minutes: int = MAX_FUTURE_ANALYSIS_SKEW_MINUTES,
 ) -> List[Apuesta]:
     """
     Punto de entrada principal usado por el router de /apuestas/recomendar.
@@ -430,6 +565,11 @@ def obtener_recomendaciones_apuestas(
             cantidad=cantidad,
             min_probabilidad_modelo=min_probabilidad,
             partido_id=partido_id,
+            operating_day=operating_day,
+            require_real_partido=require_real_partido,
+            min_kickoff_utc=min_kickoff_utc,
+            max_analysis_age_minutes=max_analysis_age_minutes,
+            max_future_analysis_skew_minutes=max_future_analysis_skew_minutes,
         )
         if reales:
             return reales
@@ -451,7 +591,12 @@ def obtener_recomendaciones_categorizadas(
     min_probabilidad: float = 0.4,
     db: Optional[Session] = None,
     partido_id: Optional[int] = None,
-    allow_simulated: bool = True,
+    allow_simulated: bool = False,
+    operating_day: Optional[date] = None,
+    require_real_partido: bool = True,
+    min_kickoff_utc: Optional[datetime] = None,
+    max_analysis_age_minutes: int = DEFAULT_MAX_ANALYSIS_AGE_MINUTES,
+    max_future_analysis_skew_minutes: int = MAX_FUTURE_ANALYSIS_SKEW_MINUTES,
 ) -> Dict[str, List[Apuesta]]:
     """
     Variante de alto nivel que:
@@ -466,6 +611,11 @@ def obtener_recomendaciones_categorizadas(
         db=db,
         partido_id=partido_id,
         allow_simulated=allow_simulated,
+        operating_day=operating_day,
+        require_real_partido=require_real_partido,
+        min_kickoff_utc=min_kickoff_utc,
+        max_analysis_age_minutes=max_analysis_age_minutes,
+        max_future_analysis_skew_minutes=max_future_analysis_skew_minutes,
     )
 
     resultado: Dict[str, List[Apuesta]] = {

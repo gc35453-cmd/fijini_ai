@@ -3,7 +3,7 @@
 import logging
 from math import ceil
 from typing import List, Optional
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -20,13 +20,32 @@ from backend.schemas import (
     EstadoApuesta,
     ApuestasRecomendadasCategorizadas,
 )
-from backend.services import apuestas_service
+from backend.services import apuestas_service, recommendation_guardrails_metrics
 
 router = APIRouter(
     prefix="/apuestas",
     tags=["Apuestas"],
 )
 logger = logging.getLogger(__name__)
+PUBLIC_RECOMMENDATIONS_ALLOW_SIMULATED = False
+
+
+def _resolve_operating_day(operating_date: Optional[date]) -> date:
+    today_utc = datetime.now(timezone.utc).date()
+    if operating_date is None:
+        return today_utc
+    if operating_date != today_utc:
+        recommendation_guardrails_metrics.increment(
+            "router_reject_fecha_operativa_distinta_hoy"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "fecha_operativa debe coincidir con la fecha UTC actual "
+                f"({today_utc.isoformat()})."
+            ),
+        )
+    return today_utc
 
 
 # ---------------------------------------------------------------------------
@@ -132,7 +151,7 @@ async def historial_apuestas_endpoint(
 
 
 # ---------------------------------------------------------------------------
-#  GET /apuestas/recomendar  -> recomendaciones simuladas
+#  GET /apuestas/recomendar  -> recomendaciones reales del día operativo
 # ---------------------------------------------------------------------------
 
 @router.get(
@@ -155,20 +174,51 @@ async def recomendar_apuestas(
         le=1.0,
         description="Probabilidad mínima (0.0 - 1.0) para filtrar apuestas.",
     ),
+    fecha_operativa: Optional[date] = Query(
+        None,
+        description=(
+            "Fecha operativa (UTC) en formato YYYY-MM-DD. "
+            "Por defecto usa la fecha actual en UTC."
+        ),
+    ),
+    estricto_hoy: bool = Query(
+        True,
+        description=(
+            "Debe permanecer en true. Por hardening, no se permite desactivar "
+            "el filtro de mismo día operativo UTC."
+        ),
+    ),
     _current_user: Usuario = Depends(get_current_user),
 ) -> List[ApuestaRecomendada]:
     """
     Endpoint de recomendación de apuestas.
 
     - Delegamos en backend.services.apuestas_service.obtener_recomendaciones_apuestas.
-    - Ahora trabaja con datos simulados hasta que conectemos el motor real.
+    - Por hardening, solo devuelve partidos reales del día operativo UTC.
     """
     try:
+        if not estricto_hoy:
+            recommendation_guardrails_metrics.increment(
+                "router_reject_estricto_hoy_false"
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="estricto_hoy=false no está permitido en /apuestas/recomendar.",
+            )
+
+        operating_day = _resolve_operating_day(fecha_operativa)
+        now_utc = datetime.now(timezone.utc)
         recomendaciones = apuestas_service.obtener_recomendaciones_apuestas(
             cantidad=cantidad,
             min_probabilidad=min_probabilidad,
+            allow_simulated=PUBLIC_RECOMMENDATIONS_ALLOW_SIMULATED,
+            operating_day=operating_day,
+            require_real_partido=True,
+            min_kickoff_utc=now_utc,
         )
         return recomendaciones
+    except HTTPException:
+        raise
     except ValueError as exc:
         # Parámetros inválidos o sin apuestas disponibles
         raise HTTPException(
@@ -211,14 +261,45 @@ async def recomendar_apuestas_categorizadas(
         le=1.0,
         description="Probabilidad mínima (0.0 - 1.0) para filtrar apuestas antes de clasificar.",
     ),
+    fecha_operativa: Optional[date] = Query(
+        None,
+        description=(
+            "Fecha operativa (UTC) en formato YYYY-MM-DD. "
+            "Por defecto usa la fecha actual en UTC."
+        ),
+    ),
+    estricto_hoy: bool = Query(
+        True,
+        description=(
+            "Debe permanecer en true. Por hardening, no se permite desactivar "
+            "el filtro de mismo día operativo UTC."
+        ),
+    ),
     _current_user: Usuario = Depends(get_current_user),
 ) -> ApuestasRecomendadasCategorizadas:
     try:
+        if not estricto_hoy:
+            recommendation_guardrails_metrics.increment(
+                "router_reject_estricto_hoy_false"
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="estricto_hoy=false no está permitido en /apuestas/recomendar/categorizadas.",
+            )
+
+        operating_day = _resolve_operating_day(fecha_operativa)
+        now_utc = datetime.now(timezone.utc)
         data = apuestas_service.obtener_recomendaciones_categorizadas(
             cantidad=cantidad,
             min_probabilidad=min_probabilidad,
+            allow_simulated=PUBLIC_RECOMMENDATIONS_ALLOW_SIMULATED,
+            operating_day=operating_day,
+            require_real_partido=True,
+            min_kickoff_utc=now_utc,
         )
         return data
+    except HTTPException:
+        raise
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

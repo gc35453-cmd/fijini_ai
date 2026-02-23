@@ -1,17 +1,15 @@
 import React from "react";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
-import type { MatchStatus } from "../viewModels";
-import { formatDayLabel } from "../viewModels";
-
-type StatusFilter = MatchStatus;
+import { formatDayLabelFromIsoUtc } from "../viewModels";
+import type { StatusFilter } from "../listLogic";
 
 interface FilterBarProps {
-  day: Date;
-  dayFilterEnabled: boolean;
+  operatingDayUtc: string;
+  todayUtc: string;
+  lockOperatingDayToToday: boolean;
   onPrevDay: () => void;
   onNextDay: () => void;
   onToday: () => void;
-  onShowAllDays: () => void;
 
   status: StatusFilter;
   onStatusChange: (s: StatusFilter) => void;
@@ -30,12 +28,12 @@ const chipOn = "bg-secondary text-foreground border border-border";
 const chipOff = "text-muted-foreground hover:text-foreground";
 
 export const FilterBar: React.FC<FilterBarProps> = ({
-  day,
-  dayFilterEnabled,
+  operatingDayUtc,
+  todayUtc,
+  lockOperatingDayToToday,
   onPrevDay,
   onNextDay,
   onToday,
-  onShowAllDays,
   status,
   onStatusChange,
   league,
@@ -52,28 +50,15 @@ export const FilterBar: React.FC<FilterBarProps> = ({
           <div className="flex items-center bg-secondary rounded-full p-1 pr-3 border border-border">
             <button
               type="button"
-              onClick={onShowAllDays}
-              className={[
-                "flex h-10 items-center justify-center px-4 rounded-full text-xs font-bold transition-colors",
-                !dayFilterEnabled
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              ].join(" ")}
-            >
-              Todas fechas
-            </button>
-
-            <button
-              type="button"
               onClick={onToday}
               className={[
-                "ml-1 flex h-10 items-center justify-center px-4 rounded-full text-xs font-bold transition-colors",
-                dayFilterEnabled
+                "flex h-10 items-center justify-center px-4 rounded-full text-xs font-bold transition-colors",
+                operatingDayUtc === todayUtc
                   ? "bg-primary hover:bg-primary/85 text-primary-foreground"
                   : "text-muted-foreground hover:text-foreground",
               ].join(" ")}
             >
-              Hoy
+              Hoy (UTC)
             </button>
 
             <button
@@ -81,12 +66,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               onClick={onPrevDay}
               className="ml-2 w-9 h-9 rounded-full grid place-items-center bg-accent text-muted-foreground hover:text-foreground transition-colors"
               aria-label="Día anterior"
+              disabled={lockOperatingDayToToday}
             >
               <ChevronLeft size={18} />
             </button>
 
             <span className="text-sm font-medium text-foreground px-3">
-              {dayFilterEnabled ? formatDayLabel(day) : "Todos los días"}
+              {formatDayLabelFromIsoUtc(operatingDayUtc)} UTC
             </span>
 
             <button
@@ -94,6 +80,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               onClick={onNextDay}
               className="w-9 h-9 rounded-full grid place-items-center bg-accent text-muted-foreground hover:text-foreground transition-colors"
               aria-label="Día siguiente"
+              disabled={lockOperatingDayToToday}
             >
               <ChevronRight size={18} />
             </button>
@@ -122,6 +109,13 @@ export const FilterBar: React.FC<FilterBarProps> = ({
               onClick={() => onStatusChange("LIVE")}
             >
               En vivo
+            </button>
+            <button
+              type="button"
+              className={`${chipBase} ${status === "INCIDENT" ? chipOn : chipOff}`}
+              onClick={() => onStatusChange("INCIDENT")}
+            >
+              Incidencias
             </button>
           </div>
 

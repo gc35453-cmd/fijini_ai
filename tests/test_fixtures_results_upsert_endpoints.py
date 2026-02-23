@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import sqlite3
 import sys
 import uuid
@@ -30,9 +31,16 @@ def _new_email(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex}@example.com"
 
 
-def _register_and_login_token() -> str:
+def _register_and_login_token(monkeypatch, *, admin: bool = True) -> str:
     email = _new_email("papertrade_upsert")
     password = "Pass12345!"
+
+    if admin:
+        existing = os.getenv("ADMIN_EMAILS", "")
+        admin_emails = [item.strip() for item in existing.split(",") if item.strip()]
+        if email.lower() not in {item.lower() for item in admin_emails}:
+            admin_emails.append(email)
+        monkeypatch.setenv("ADMIN_EMAILS", ",".join(admin_emails))
 
     db = database.SessionLocal()
     try:
@@ -170,7 +178,7 @@ async def api_client(monkeypatch, isolated_database):
 async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_path, monkeypatch, api_client):
     db_path = tmp_path / "papertrade_upsert_e2e.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -300,7 +308,7 @@ async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_pa
 @pytest.mark.anyio
 async def test_fixtures_results_upsert_rejects_ft_without_goals(monkeypatch, tmp_path, api_client):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "papertrade_upsert_invalid.db"))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     response = await api_client.post(
@@ -315,7 +323,7 @@ async def test_fixtures_results_upsert_rejects_ft_without_goals(monkeypatch, tmp
 async def test_fixtures_results_upsert_non_final_forces_goals_null(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_upsert_non_final_goals_null.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -399,10 +407,42 @@ async def test_fixtures_results_upsert_requires_auth(monkeypatch, tmp_path, api_
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        ("/papertrade/pick", {"market_id": 5, "min_edge": -1, "min_ev": -1, "limit": 1}),
+        ("/papertrade/settle", None),
+        (
+            "/papertrade/fixtures-results",
+            {"items": [{"fixture_id": 7001, "status": "FT", "goals_home": 1, "goals_away": 0}]},
+        ),
+    ],
+)
+async def test_papertrade_mutating_endpoints_require_admin(
+    monkeypatch,
+    tmp_path,
+    api_client,
+    path: str,
+    payload: dict | None,
+):
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "papertrade_upsert_requires_admin.db"))
+    token = _register_and_login_token(monkeypatch, admin=False)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    if payload is None:
+        response = await api_client.post(path, headers=headers)
+    else:
+        response = await api_client.post(path, json=payload, headers=headers)
+
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "Requiere permisos de administrador"
+
+
+@pytest.mark.anyio
 async def test_fixtures_results_upsert_returns_422_when_fixture_is_missing(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_upsert_missing_fixture.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:

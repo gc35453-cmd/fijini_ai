@@ -6,9 +6,8 @@ import { Header } from "./components/Header";
 import { FilterBar } from "./components/FilterBar";
 import { MatchRow } from "./components/MatchRow";
 import { DetailPanel } from "./components/DetailPanel";
-import { sameDay, toMatchVM, type MatchVM, type MatchStatus } from "./viewModels";
-
-type StatusFilter = MatchStatus;
+import { toMatchVM, utcTodayIsoDay, shiftUtcIsoDay, type MatchVM } from "./viewModels";
+import { filterMatches, resolveEffectiveOperatingDay, type StatusFilter } from "./listLogic";
 const DEFAULT_LEAGUE = "Bundesliga";
 
 function apiErrorDetail(error: unknown, fallback: string): string {
@@ -31,12 +30,15 @@ export const PartidosListPage: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [day, setDay] = useState<Date>(() => new Date());
-  const [dayFilterEnabled, setDayFilterEnabled] = useState<boolean>(false);
+  const [operatingDayUtc, setOperatingDayUtc] = useState<string>(() => utcTodayIsoDay());
   const [status, setStatus] = useState<StatusFilter>("SCHED");
   const [search, setSearch] = useState<string>("");
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
+
+  const todayUtc = utcTodayIsoDay();
+  const effectiveOperatingDayUtc = resolveEffectiveOperatingDay(operatingDayUtc, status, todayUtc);
+  const lockOperatingDayToToday = status === "LIVE" || status === "ENDED";
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -46,6 +48,7 @@ export const PartidosListPage: React.FC = () => {
       if (selectedLeague.trim()) {
         params.liga = selectedLeague.trim();
       }
+      params.fecha_operativa = effectiveOperatingDayUtc;
       const res = await api.get<PartidoResponse[]>("/partidos", { params });
       setRaw(Array.isArray(res.data) ? res.data : []);
     } catch (e: any) {
@@ -54,7 +57,7 @@ export const PartidosListPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [api, selectedLeague]);
+  }, [api, selectedLeague, effectiveOperatingDayUtc]);
 
   const loadLeagues = useCallback(async () => {
     try {
@@ -92,40 +95,15 @@ export const PartidosListPage: React.FC = () => {
     void load();
   }, [load]);
 
-  const now = useMemo(() => new Date(), [raw.length]); // recalcular cuando cambie data
-  const matches: MatchVM[] = useMemo(() => raw.map((p) => toMatchVM(p, now)), [raw, now]);
+  const matches: MatchVM[] = useMemo(() => raw.map((p) => toMatchVM(p)), [raw]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return matches
-      .filter((m) => {
-        // day filter: if kickoff missing, keep it (admin stored w/out date)
-        if (dayFilterEnabled && m.kickoff && !sameDay(m.kickoff, day)) return false;
-        if (m.status !== status) return false;
-        if (!q) return true;
-
-        const hay = [
-          m.homeTeam.name,
-          m.awayTeam.name,
-          m.league,
-          String(m.raw.match_id ?? ""),
-          String(m.id),
-        ]
-          .join(" ")
-          .toLowerCase();
-
-        return hay.includes(q);
-      })
-      // live first, then scheduled, then ended, then by kickoff time
-      .sort((a, b) => {
-        const prio = (s: MatchStatus) => (s === "LIVE" ? 0 : s === "SCHED" ? 1 : 2);
-        const dp = prio(a.status) - prio(b.status);
-        if (dp !== 0) return dp;
-        const ta = a.kickoff ? a.kickoff.getTime() : 0;
-        const tb = b.kickoff ? b.kickoff.getTime() : 0;
-        return ta - tb;
-      });
-  }, [matches, dayFilterEnabled, day, status, search]);
+    return filterMatches(matches, {
+      operatingDayUtc: effectiveOperatingDayUtc,
+      statusFilter: status,
+      search,
+    });
+  }, [matches, effectiveOperatingDayUtc, status, search]);
 
   const selected = useMemo(
     () => (selectedId ? filtered.find((m) => m.id === selectedId) ?? null : null),
@@ -147,18 +125,23 @@ export const PartidosListPage: React.FC = () => {
   }, [filtered, selectedId]);
 
   const onPrevDay = () => {
-    setDayFilterEnabled(true);
-    setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
+    if (lockOperatingDayToToday) return;
+    setOperatingDayUtc((d) => shiftUtcIsoDay(d, -1));
   };
   const onNextDay = () => {
-    setDayFilterEnabled(true);
-    setDay((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
+    if (lockOperatingDayToToday) return;
+    setOperatingDayUtc((d) => shiftUtcIsoDay(d, 1));
   };
   const onToday = () => {
-    setDayFilterEnabled(true);
-    setDay(new Date());
+    setOperatingDayUtc(todayUtc);
   };
-  const onShowAllDays = () => setDayFilterEnabled(false);
+
+  const onStatusChange = useCallback((next: StatusFilter) => {
+    setStatus(next);
+    if ((next === "LIVE" || next === "ENDED") && operatingDayUtc !== todayUtc) {
+      setOperatingDayUtc(todayUtc);
+    }
+  }, [operatingDayUtc, todayUtc]);
 
   const openOportunidades = useCallback(
     (match: MatchVM) => {
@@ -178,18 +161,18 @@ export const PartidosListPage: React.FC = () => {
           onRefresh={load}
           isRefreshing={loading}
           title={`Partidos ${selectedLeague}`}
-          subtitle="Mostrando solo la liga seleccionada para evitar cargar todas las ligas."
+          subtitle={`Día operativo UTC: ${effectiveOperatingDayUtc}.`}
         />
 
         <FilterBar
-          day={day}
-          dayFilterEnabled={dayFilterEnabled}
+          operatingDayUtc={effectiveOperatingDayUtc}
+          todayUtc={todayUtc}
+          lockOperatingDayToToday={lockOperatingDayToToday}
           onPrevDay={onPrevDay}
           onNextDay={onNextDay}
           onToday={onToday}
-          onShowAllDays={onShowAllDays}
           status={status}
-          onStatusChange={setStatus}
+          onStatusChange={onStatusChange}
           league={selectedLeague}
           leagues={leagues}
           onLeagueChange={setSelectedLeague}
