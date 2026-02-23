@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -36,9 +37,16 @@ def _new_email(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex}@example.com"
 
 
-def _register_and_login_token() -> str:
+def _register_and_login_token(monkeypatch, *, admin: bool = True) -> str:
     email = _new_email("papertrade_sync")
     password = "Pass12345!"
+
+    if admin:
+        existing = os.getenv("ADMIN_EMAILS", "")
+        admin_emails = [item.strip() for item in existing.split(",") if item.strip()]
+        if email.lower() not in {item.lower() for item in admin_emails}:
+            admin_emails.append(email)
+        monkeypatch.setenv("ADMIN_EMAILS", ",".join(admin_emails))
 
     db = database.SessionLocal()
     try:
@@ -213,7 +221,7 @@ def _dummy_response(payload: dict, headers: dict | None = None):
 async def test_sync_results_then_settle_happy_path(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_sync_happy.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -272,10 +280,22 @@ async def test_sync_results_then_settle_happy_path(monkeypatch, tmp_path, api_cl
 
 
 @pytest.mark.anyio
+async def test_sync_results_requires_admin(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_requires_admin.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    token = _register_and_login_token(monkeypatch, admin=False)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = await api_client.post("/papertrade/sync-results", headers=headers)
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "Requiere permisos de administrador"
+
+
+@pytest.mark.anyio
 async def test_sync_results_reports_missing_fixture_ids(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_sync_missing.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -311,7 +331,7 @@ async def test_sync_results_reports_missing_fixture_ids(monkeypatch, tmp_path, a
 async def test_sync_results_uses_cache_for_same_fixture_ids(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_sync_cache.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -357,7 +377,7 @@ async def test_sync_results_uses_cache_for_same_fixture_ids(monkeypatch, tmp_pat
 async def test_sync_results_formats_ids_with_hyphens_and_sorted_unique(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_sync_ids_hyphen.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -413,7 +433,7 @@ async def test_sync_results_formats_ids_with_hyphens_and_sorted_unique(monkeypat
 async def test_sync_results_reports_api_error_when_fixture_fetch_returns_errors(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_sync_api_errors.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -457,7 +477,7 @@ async def test_sync_results_reports_api_error_when_fixture_fetch_returns_errors(
 async def test_sync_results_batches_more_than_20_fixture_ids(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_sync_batches.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     fixture_ids = list(range(96001, 96026))
@@ -527,7 +547,7 @@ async def test_sync_results_batches_more_than_20_fixture_ids(monkeypatch, tmp_pa
 async def test_sync_results_auto_selects_only_due_fixtures(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_sync_due_only.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     now_utc = datetime.now(timezone.utc)
@@ -591,7 +611,7 @@ async def test_sync_results_auto_selects_only_due_fixtures(monkeypatch, tmp_path
 async def test_papertrade_pending_returns_distinct_fixture_rows_with_market_counts(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_pending_compact.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -672,7 +692,7 @@ async def test_sync_results_dry_run_returns_targeted_fixture_ids_without_api_cal
     db_path = tmp_path / "papertrade_sync_dry_run.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.delenv("API_FOOTBALL_KEY", raising=False)
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     now_utc = datetime.now(timezone.utc)
@@ -728,7 +748,7 @@ async def test_sync_results_non_final_status_forces_goals_null(monkeypatch, tmp_
     db_path = tmp_path / "papertrade_sync_non_final_goals_null.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -783,7 +803,7 @@ async def test_sync_results_final_status_persists_goals(monkeypatch, tmp_path, a
     db_path = tmp_path / "papertrade_sync_final_goals_set.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:

@@ -1,6 +1,9 @@
 import sqlite3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
@@ -8,6 +11,26 @@ if str(BASE_DIR) not in sys.path:
 
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema
 import scripts.compute_bundesliga_prematch_value_signals as compute_signals
+
+
+def test_validate_operational_snapshot_date_accepts_utc_today() -> None:
+    now_utc = datetime(2026, 2, 22, 10, 0, tzinfo=timezone.utc)
+    assert (
+        compute_signals._validate_operational_snapshot_date("2026-02-22", now_utc=now_utc)
+        == "2026-02-22"
+    )
+
+
+def test_validate_operational_snapshot_date_rejects_stale_snapshot() -> None:
+    now_utc = datetime(2026, 2, 22, 10, 0, tzinfo=timezone.utc)
+    with pytest.raises(SystemExit, match=r"must match UTC today 2026-02-22"):
+        compute_signals._validate_operational_snapshot_date("2026-02-21", now_utc=now_utc)
+
+
+def test_validate_operational_snapshot_date_rejects_invalid_format() -> None:
+    now_utc = datetime(2026, 2, 22, 10, 0, tzinfo=timezone.utc)
+    with pytest.raises(SystemExit, match=r"Expected YYYY-MM-DD"):
+        compute_signals._validate_operational_snapshot_date("21-02-2026", now_utc=now_utc)
 
 
 def _create_fixtures_results_schema(conn: sqlite3.Connection) -> None:

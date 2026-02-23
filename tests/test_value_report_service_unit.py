@@ -13,6 +13,7 @@ from backend.ml.b2.constants import FEATURE_NAMES
 from backend.schemas import WarningReason
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema
 import backend.services.value_report_service as value_report_service
+from backend.services import recommendation_guardrails_metrics
 from backend.services.value_report_service import build_value_report
 
 
@@ -242,6 +243,74 @@ def test_skips_market_line_when_no_complete_set_and_emits_typed_warning() -> Non
     assert warning["required_selection_count"] == 2
     assert warning["closing_selection_count"] == 1
     assert warning["non_closing_selection_count"] == 1
+
+
+def test_value_report_drops_stale_snapshot_rows_by_ttl() -> None:
+    recommendation_guardrails_metrics.reset()
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+
+    fixture_id = 1388508
+    bookmaker_id = 11
+
+    # Two selections are stale vs the latest snapshot (more than 120 minutes old).
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=1,
+        line=None,
+        selection_key="home",
+        provider_selection="Home",
+        bookmaker_id=bookmaker_id,
+        odds=2.10,
+        captured_at_utc="2026-02-14T01:00:00Z",
+        is_closing=0,
+    )
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=1,
+        line=None,
+        selection_key="draw",
+        provider_selection="Draw",
+        bookmaker_id=bookmaker_id,
+        odds=3.20,
+        captured_at_utc="2026-02-14T01:00:00Z",
+        is_closing=0,
+    )
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=1,
+        line=None,
+        selection_key="away",
+        provider_selection="Away",
+        bookmaker_id=bookmaker_id,
+        odds=3.40,
+        captured_at_utc="2026-02-14T06:00:00Z",
+        is_closing=0,
+    )
+    conn.commit()
+
+    out = build_value_report(
+        conn,
+        fixture_id=fixture_id,
+        bookmaker_id=bookmaker_id,
+        source="api_football",
+        prefer_is_closing=False,
+        min_prob=0.40,
+        max_snapshot_age_minutes=120,
+    )
+
+    # After freshness filtering, market 1 loses completeness and must be skipped.
+    assert out["items"] == []
+    assert out["count"] == 0
+    assert out["as_of_captured_at_utc"] is None
+    assert len(out["warnings"]) == 1
+    assert out["warnings"][0]["market_id"] == 1
+    assert out["warnings"][0]["reason"] == WarningReason.INCOMPLETE_MARKET_LINE
+    snapshot = recommendation_guardrails_metrics.snapshot()
+    assert snapshot["value_report_skip_stale_snapshot"] >= 2
 
 
 def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypatch) -> None:

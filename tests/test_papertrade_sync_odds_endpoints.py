@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import sqlite3
 import sys
 import uuid
@@ -32,9 +33,16 @@ def _new_email(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex}@example.com"
 
 
-def _register_and_login_token() -> str:
+def _register_and_login_token(monkeypatch, *, admin: bool = True) -> str:
     email = _new_email("papertrade_sync_odds")
     password = "Pass12345!"
+
+    if admin:
+        existing = os.getenv("ADMIN_EMAILS", "")
+        admin_emails = [item.strip() for item in existing.split(",") if item.strip()]
+        if email.lower() not in {item.lower() for item in admin_emails}:
+            admin_emails.append(email)
+        monkeypatch.setenv("ADMIN_EMAILS", ",".join(admin_emails))
 
     db = database.SessionLocal()
     try:
@@ -104,7 +112,7 @@ async def test_sync_odds_happy_path_persists_normalized_rows(monkeypatch, tmp_pa
     db_path = tmp_path / "papertrade_sync_odds_happy.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -200,11 +208,28 @@ async def test_sync_odds_happy_path_persists_normalized_rows(monkeypatch, tmp_pa
 
 
 @pytest.mark.anyio
+async def test_sync_odds_requires_admin(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "papertrade_sync_odds_requires_admin.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+    token = _register_and_login_token(monkeypatch, admin=False)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    response = await api_client.post(
+        "/papertrade/sync-odds",
+        json={"fixture_ids": [12001]},
+        headers=headers,
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "Requiere permisos de administrador"
+
+
+@pytest.mark.anyio
 async def test_sync_odds_db_path_guard_returns_503_without_creating_file(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_sync_odds_missing.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     calls = {"count": 0}
@@ -238,7 +263,7 @@ async def test_sync_odds_partial_error_is_reported_and_successful_fixture_is_per
     db_path = tmp_path / "papertrade_sync_odds_partial.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -330,7 +355,7 @@ async def test_sync_odds_rejects_non_target_bookmaker_without_calling_provider(m
     with sqlite3.connect(db_path) as conn:
         _create_fixture_teams_schema(conn)
 
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
     calls = {"count": 0}
 
@@ -362,7 +387,7 @@ async def test_sync_odds_filters_payload_to_target_bookmaker_and_allowed_markets
     db_path = tmp_path / "papertrade_sync_odds_stage_b_filter.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:
@@ -462,7 +487,7 @@ async def test_sync_odds_all_out_of_scope_payload_succeeds_with_zero_inserts(mon
     db_path = tmp_path / "papertrade_sync_odds_all_out_of_scope.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
-    token = _register_and_login_token()
+    token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
     with sqlite3.connect(db_path) as conn:

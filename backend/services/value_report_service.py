@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import pandas as pd
@@ -11,6 +12,7 @@ from backend.ml.b2.dataset import build_runtime_feature_vector
 from backend.papertrade_scope import TARGET_MARKET_IDS
 from backend.schemas import WarningReason
 from backend.services.papertrade_b2_model_registry import get_market_bundle
+from backend.services import recommendation_guardrails_metrics
 
 REQUIRED_SELECTIONS_BY_MARKET: Dict[int, Tuple[str, ...]] = {
     1: ("home", "draw", "away"),
@@ -33,6 +35,7 @@ MODEL_ADJUSTMENTS: Dict[int, Dict[str, float]] = {
 B2_MODEL_MARKET_IDS: Tuple[int, ...] = (1, 5, 8)
 MARKET_45_BASELINE_BOOKMAKER_ID = 4  # Pinnacle
 MARKET_45_FALLBACK_REASON = "HEURISTIC_ONLY_MARKET_45"
+DEFAULT_MAX_SNAPSHOT_AGE_MINUTES: int = 240
 
 Market45BaselineProvider = Callable[
     [sqlite3.Connection, int, Optional[float], str],
@@ -270,12 +273,88 @@ def _line_sort_key(line: Optional[float]) -> Tuple[int, float]:
     return (1, float(line))
 
 
+def _to_utc_datetime(value: Any) -> Optional[datetime]:
+    if value is None:
+        return None
+
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        raw = str(value).strip()
+        if not raw:
+            return None
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _filter_rows_by_snapshot_freshness(
+    rows: Sequence[Dict[str, Any]],
+    *,
+    max_snapshot_age_minutes: int,
+) -> List[Dict[str, Any]]:
+    if not rows:
+        return []
+
+    max_age_minutes = int(max_snapshot_age_minutes)
+    if max_age_minutes < 0:
+        return []
+
+    latest_snapshot_utc: Optional[datetime] = None
+    parsed_timestamps: List[Optional[datetime]] = []
+    invalid_captured_at = 0
+    for row in rows:
+        captured_at_utc = _to_utc_datetime(row.get("captured_at_utc"))
+        parsed_timestamps.append(captured_at_utc)
+        if captured_at_utc is None:
+            invalid_captured_at += 1
+            continue
+        if latest_snapshot_utc is None or captured_at_utc > latest_snapshot_utc:
+            latest_snapshot_utc = captured_at_utc
+
+    if invalid_captured_at > 0:
+        recommendation_guardrails_metrics.increment(
+            "value_report_skip_invalid_captured_at",
+            invalid_captured_at,
+        )
+
+    if latest_snapshot_utc is None:
+        return []
+
+    freshness_cutoff = latest_snapshot_utc - timedelta(minutes=max_age_minutes)
+    filtered: List[Dict[str, Any]] = []
+    stale_rows = 0
+    for row, captured_at_utc in zip(rows, parsed_timestamps):
+        if captured_at_utc is None:
+            continue
+        if captured_at_utc < freshness_cutoff:
+            stale_rows += 1
+            continue
+        filtered.append(row)
+
+    if stale_rows > 0:
+        recommendation_guardrails_metrics.increment(
+            "value_report_skip_stale_snapshot",
+            stale_rows,
+        )
+
+    return filtered
+
+
 def _load_latest_rows(
     conn: sqlite3.Connection,
     *,
     fixture_id: int,
     bookmaker_id: int,
     source: str,
+    max_snapshot_age_minutes: int,
 ) -> List[Dict[str, Any]]:
     target_market_ids = tuple(int(market_id) for market_id in TARGET_MARKET_IDS)
     if not target_market_ids:
@@ -368,7 +447,10 @@ def _load_latest_rows(
         payload["line"] = _to_line(payload.get("line"))
         payload["is_closing"] = int(payload.get("is_closing") or 0)
         out.append(payload)
-    return out
+    return _filter_rows_by_snapshot_freshness(
+        out,
+        max_snapshot_age_minutes=max_snapshot_age_minutes,
+    )
 
 
 def build_value_report(
@@ -380,12 +462,14 @@ def build_value_report(
     prefer_is_closing: bool,
     min_prob: float,
     market_45_baseline_provider: Optional[Market45BaselineProvider] = None,
+    max_snapshot_age_minutes: int = DEFAULT_MAX_SNAPSHOT_AGE_MINUTES,
 ) -> Dict[str, Any]:
     rows = _load_latest_rows(
         conn,
         fixture_id=int(fixture_id),
         bookmaker_id=int(bookmaker_id),
         source=str(source),
+        max_snapshot_age_minutes=int(max_snapshot_age_minutes),
     )
 
     grouped_rows: Dict[Tuple[int, int, Optional[float], int, str], List[Dict[str, Any]]] = defaultdict(list)

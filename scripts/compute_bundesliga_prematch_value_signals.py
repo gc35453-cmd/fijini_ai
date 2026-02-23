@@ -48,6 +48,10 @@ def utc_now_z() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def utc_today_iso() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
 def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute(
         """
@@ -102,6 +106,27 @@ def _snapshot_prefix(value: str) -> str:
     if not normalized:
         return ""
     return normalized[:10]
+
+
+def _validate_operational_snapshot_date(
+    snapshot_date: str,
+    *,
+    now_utc: Optional[datetime] = None,
+) -> str:
+    snapshot_prefix = _snapshot_prefix(snapshot_date)
+    if not snapshot_prefix:
+        raise SystemExit("Missing snapshot_date. Expected YYYY-MM-DD.")
+    try:
+        datetime.strptime(snapshot_prefix, "%Y-%m-%d")
+    except ValueError as exc:
+        raise SystemExit(f"Invalid snapshot_date: {snapshot_date!r}. Expected YYYY-MM-DD.") from exc
+
+    today_utc = now_utc.date().isoformat() if now_utc is not None else utc_today_iso()
+    if snapshot_prefix != today_utc:
+        raise SystemExit(
+            f"Invalid snapshot_date: {snapshot_prefix!r}. For operational runs it must match UTC today {today_utc}."
+        )
+    return snapshot_prefix
 
 
 def _snapshot_prefix_from_timestamp(value: Any) -> Optional[str]:
@@ -746,7 +771,11 @@ def compute_and_upsert(
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default=os.getenv("DATABASE_PATH", "database/fijini.db"))
-    ap.add_argument("--snapshot-date", default=None)
+    ap.add_argument(
+        "--snapshot-date",
+        default=None,
+        help="Snapshot date in YYYY-MM-DD. If omitted, latest available snapshot is used and must match UTC today.",
+    )
     ap.add_argument(
         "--exec-bookmaker-ids",
         default=os.getenv("EXEC_BOOKMAKER_IDS", ",".join(str(x) for x in DEFAULT_EXEC_BOOKMAKER_IDS)),
@@ -763,6 +792,7 @@ def main() -> int:
         )
         if not snapshot:
             raise SystemExit("No snapshot_date found in odds_snapshots for source=api_football.")
+        snapshot = _validate_operational_snapshot_date(snapshot)
         summary = compute_and_upsert(conn, snapshot_date=snapshot, exec_book_ids=exec_book_ids)
         print("summary " + " ".join(f"{k}={v}" for k, v in summary.items()))
     return 0
