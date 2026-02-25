@@ -96,7 +96,7 @@ export const PartidosListPage: React.FC = () => {
     // Debounce 300ms to underload backend petitions
     const handle = setTimeout(() => {
       void load();
-    }, 300)
+    }, 1000)
 
     return () => clearTimeout(handle);
   }, [load]);
@@ -115,20 +115,6 @@ export const PartidosListPage: React.FC = () => {
     () => (selectedId ? filtered.find((m) => m.id === selectedId) ?? null : null),
     [filtered, selectedId]
   );
-
-  // Auto-select first item (prefer LIVE), or clear selection when empty.
-  useEffect(() => {
-    if (filtered.length === 0) {
-      if (selectedId !== null) setSelectedId(null);
-      return;
-    }
-
-    const stillVisible = selectedId != null && filtered.some((m) => m.id === selectedId);
-    if (stillVisible) return;
-
-    const firstLive = filtered.find((m) => m.status === "LIVE") ?? filtered[0];
-    setSelectedId(firstLive.id);
-  }, [filtered]);
 
   const onPrevDay = () => {
     if (lockOperatingDayToToday) return;
