@@ -52,7 +52,7 @@ function compareMatches(a: MatchVM, b: MatchVM): number {
 export function filterMatches(
   matches: MatchVM[],
   {
-    operatingDayUtc,
+    operatingDayUtc: _operatingDayUtc,
     statusFilter,
     search,
   }: {
@@ -61,8 +61,8 @@ export function filterMatches(
     search: string;
   },
 ): MatchVM[] {
+  void _operatingDayUtc;
   return matches
-    .filter((match) => match.operatingDayUtc === operatingDayUtc)
     .filter((match) => matchStatusAllowed(match.status, statusFilter))
     .filter((match) => matchesSearch(match, search))
     .sort(compareMatches);
