@@ -34,6 +34,7 @@ export const PartidosListPage: React.FC = () => {
   const [status, setStatus] = useState<StatusFilter>("LIVE");
   const [search, setSearch] = useState<string>("");
 
+  // Manage selected match by it's ID
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const todayUtc = utcTodayIsoDay();
@@ -92,7 +93,12 @@ export const PartidosListPage: React.FC = () => {
   }, [loadLeagues]);
 
   useEffect(() => {
-    void load();
+    // Debounce 300ms to underload backend petitions
+    const handle = setTimeout(() => {
+      void load();
+    }, 300)
+
+    return () => clearTimeout(handle);
   }, [load]);
 
   const matches: MatchVM[] = useMemo(() => raw.map((p) => toMatchVM(p)), [raw]);
@@ -122,7 +128,7 @@ export const PartidosListPage: React.FC = () => {
 
     const firstLive = filtered.find((m) => m.status === "LIVE") ?? filtered[0];
     setSelectedId(firstLive.id);
-  }, [filtered, selectedId]);
+  }, [filtered]);
 
   const onPrevDay = () => {
     if (lockOperatingDayToToday) return;
