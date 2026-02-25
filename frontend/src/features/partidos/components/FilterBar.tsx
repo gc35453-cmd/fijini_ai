@@ -24,7 +24,7 @@ interface FilterBarProps {
 
 const chipBase =
   "px-4 py-2 text-xs font-bold rounded-full transition-colors active:scale-95";
-const chipOn = "bg-secondary text-foreground border border-border";
+const chipOn = "bg-primary text-primary-foreground";
 const chipOff = "text-muted-foreground hover:text-foreground";
 
 export const FilterBar: React.FC<FilterBarProps> = ({
@@ -105,7 +105,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             </button>
             <button
               type="button"
-              className={`${chipBase} ${status === "LIVE" ? "bg-primary text-primary-foreground" : chipOff}`}
+              className={`${chipBase} ${status === "LIVE" ? chipOn : chipOff}`}
               onClick={() => onStatusChange("LIVE")}
             >
               En vivo

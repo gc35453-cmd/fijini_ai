@@ -31,14 +31,15 @@ export const PartidosListPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [operatingDayUtc, setOperatingDayUtc] = useState<string>(() => utcTodayIsoDay());
-  const [status, setStatus] = useState<StatusFilter>("SCHED");
+  const [status, setStatus] = useState<StatusFilter>("LIVE");
   const [search, setSearch] = useState<string>("");
 
+  // Manage selected match by it's ID
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const todayUtc = utcTodayIsoDay();
   const effectiveOperatingDayUtc = resolveEffectiveOperatingDay(operatingDayUtc, status, todayUtc);
-  const lockOperatingDayToToday = status === "LIVE" || status === "ENDED";
+  const lockOperatingDayToToday = status === "LIVE";
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -92,7 +93,12 @@ export const PartidosListPage: React.FC = () => {
   }, [loadLeagues]);
 
   useEffect(() => {
-    void load();
+    // Debounce 300ms to underload backend petitions
+    const handle = setTimeout(() => {
+      void load();
+    }, 1000)
+
+    return () => clearTimeout(handle);
   }, [load]);
 
   const matches: MatchVM[] = useMemo(() => raw.map((p) => toMatchVM(p)), [raw]);
@@ -110,20 +116,6 @@ export const PartidosListPage: React.FC = () => {
     [filtered, selectedId]
   );
 
-  // Auto-select first item (prefer LIVE), or clear selection when empty.
-  useEffect(() => {
-    if (filtered.length === 0) {
-      if (selectedId !== null) setSelectedId(null);
-      return;
-    }
-
-    const stillVisible = selectedId != null && filtered.some((m) => m.id === selectedId);
-    if (stillVisible) return;
-
-    const firstLive = filtered.find((m) => m.status === "LIVE") ?? filtered[0];
-    setSelectedId(firstLive.id);
-  }, [filtered, selectedId]);
-
   const onPrevDay = () => {
     if (lockOperatingDayToToday) return;
     setOperatingDayUtc((d) => shiftUtcIsoDay(d, -1));
@@ -138,7 +130,7 @@ export const PartidosListPage: React.FC = () => {
 
   const onStatusChange = useCallback((next: StatusFilter) => {
     setStatus(next);
-    if ((next === "LIVE" || next === "ENDED") && operatingDayUtc !== todayUtc) {
+    if (next === "LIVE" && operatingDayUtc !== todayUtc) {
       setOperatingDayUtc(todayUtc);
     }
   }, [operatingDayUtc, todayUtc]);
