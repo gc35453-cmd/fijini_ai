@@ -31,14 +31,14 @@ export const PartidosListPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [operatingDayUtc, setOperatingDayUtc] = useState<string>(() => utcTodayIsoDay());
-  const [status, setStatus] = useState<StatusFilter>("SCHED");
+  const [status, setStatus] = useState<StatusFilter>("LIVE");
   const [search, setSearch] = useState<string>("");
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const todayUtc = utcTodayIsoDay();
   const effectiveOperatingDayUtc = resolveEffectiveOperatingDay(operatingDayUtc, status, todayUtc);
-  const lockOperatingDayToToday = status === "LIVE" || status === "ENDED";
+  const lockOperatingDayToToday = status === "LIVE";
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -138,7 +138,7 @@ export const PartidosListPage: React.FC = () => {
 
   const onStatusChange = useCallback((next: StatusFilter) => {
     setStatus(next);
-    if ((next === "LIVE" || next === "ENDED") && operatingDayUtc !== todayUtc) {
+    if (next === "LIVE" && operatingDayUtc !== todayUtc) {
       setOperatingDayUtc(todayUtc);
     }
   }, [operatingDayUtc, todayUtc]);
