@@ -118,7 +118,6 @@ export interface SystemHealthResponse {
   version: string;
   database: { status: string; info?: string };
   analysis?: { status: string; info?: string };
-  ai_engine?: { status: string; info?: string };
   timestamp?: string;
 }
 

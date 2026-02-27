@@ -75,11 +75,6 @@ def health_check(db: Session = Depends(get_db)):
             "status": analysis_status,
             "info": analysis_info,
         },
-        # Alias temporal para backward compatibility (eliminar en próximo release)
-        "ai_engine": {
-            "status": analysis_status,
-            "info": analysis_info,
-        },
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 

@@ -3,7 +3,6 @@ import apiClient from "../lib/apiClient";
 import {
   ApuestaCreate,
   ApuestaResponse,
-  ApuestaRecomendada,
   ApuestaHistorialResponse,
   ApuestasRecomendadasCategorizadas,
   EstadoApuesta,
@@ -76,66 +75,6 @@ export const apuestasApi = {
         { params }
       );
 
-    return data;
-  },
-
-  /**
-   * Obtiene detalles de una apuesta concreta.
-   * Mapea a: GET /apuestas/{apuesta_id}
-   */
-  getById: async (
-    id: number | string
-  ): Promise<ApuestaResponse> => {
-    const { data } = await apiClient.get<ApuestaResponse>(
-      `/apuestas/${id}`
-    );
-    return data;
-  },
-
-  /**
- * Actualiza el estado de una apuesta.
- * Mapea a: PATCH /apuestas/{apuesta_id}
- */
-updateEstado: async (
-  id: number | string,
-  payload: { estado: EstadoApuesta }
-): Promise<ApuestaResponse> => {
-  const { data } = await apiClient.patch<ApuestaResponse>(
-    `/apuestas/${id}`,
-    payload
-  );
-  return data;
-},
-// Alias por compatibilidad (si aún existen llamadas a `apuestasApi.update(...)`)
-update: async (
-  id: number | string,
-  payload: { estado: EstadoApuesta }
-): Promise<ApuestaResponse> => {
-  const { data } = await apiClient.patch<ApuestaResponse>(
-    `/apuestas/${id}`,
-    payload
-  );
-  return data;
-},
-  /**
-   * Recomendaciones de apuestas generadas por el motor IA.
-   * Mapea a: GET /apuestas/recomendar
-   */
-  getRecomendadas: async (
-    filters: RecomendacionesFilters = {}
-  ): Promise<ApuestaRecomendada[]> => {
-    const { cantidad, min_probabilidad } = filters;
-
-    const params: Record<string, unknown> = {};
-    if (cantidad != null) params.cantidad = cantidad;
-    if (min_probabilidad != null) {
-      params.min_probabilidad = min_probabilidad;
-    }
-
-    const { data } = await apiClient.get<ApuestaRecomendada[]>(
-      "/apuestas/recomendar",
-      { params }
-    );
     return data;
   },
 

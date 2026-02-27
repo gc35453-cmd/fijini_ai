@@ -323,7 +323,7 @@ interface SystemHealthData {
   status: string;
   version?: string;
   database?: { status: string; info?: string };
-  ai_engine?: { status: string; info?: string };
+  analysis?: { status: string; info?: string };
   timestamp?: string;
 }
 
@@ -423,12 +423,12 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
                 {health.database?.info && <p className="text-[11px] text-muted-foreground">{health.database.info}</p>}
               </div>
               <div className="bg-secondary rounded-lg p-3 border border-border">
-                <p className="text-[11px] text-muted-foreground uppercase font-semibold">AI Engine</p>
-                <p className={`text-sm font-semibold ${statusColor(health.ai_engine?.status)} flex items-center gap-1`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${statusDot(health.ai_engine?.status)}`} />
-                  {health.ai_engine?.status ?? "—"}
+                <p className="text-[11px] text-muted-foreground uppercase font-semibold">Análisis</p>
+                <p className={`text-sm font-semibold ${statusColor(health.analysis?.status)} flex items-center gap-1`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${statusDot(health.analysis?.status)}`} />
+                  {health.analysis?.status ?? "—"}
                 </p>
-                {health.ai_engine?.info && <p className="text-[11px] text-muted-foreground">{health.ai_engine.info}</p>}
+                {health.analysis?.info && <p className="text-[11px] text-muted-foreground">{health.analysis.info}</p>}
               </div>
             </div>
           )}

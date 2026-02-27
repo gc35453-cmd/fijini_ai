@@ -36,7 +36,7 @@ class FakeSession:
         self.rollback_called = True
 
 
-def test_guardar_analisis_en_db_si_falla_commit_no_rompe_y_hace_rollback():
+def test_guardar_analisis_en_db_si_falla_commit_hace_rollback_y_propaga():
     db = FakeSession(fail_commit=True)
 
     resultado = {
@@ -48,16 +48,14 @@ def test_guardar_analisis_en_db_si_falla_commit_no_rompe_y_hace_rollback():
         "timestamp": datetime(2025, 1, 1, 12, 0, 0),
     }
 
-    analisis = guardar_analisis_en_db(
-        db=db,
-        equipo_local="River",
-        equipo_visitante="Boca",
-        resultado=resultado,
-        partido=None,
-    )
-
-    # No debe reventar y debe devolver el objeto (no persistido)
-    assert isinstance(analisis, models.AnalisisIA)
+    with pytest.raises(RuntimeError):
+        guardar_analisis_en_db(
+            db=db,
+            equipo_local="River",
+            equipo_visitante="Boca",
+            resultado=resultado,
+            partido=None,
+        )
 
     # Debe haber intentado persistir y luego limpiar la sesión
     assert db.add_called is True

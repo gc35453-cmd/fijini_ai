@@ -61,10 +61,7 @@ def test_system_health_ok(client):
     assert analysis_info.get("status") in ("operational", "error")
     assert "info" in analysis_info
 
-    # Backward compat alias (temporary — remove when ai_engine is fully deprecated)
-    ai_info = data.get("ai_engine")
-    assert isinstance(ai_info, dict)
-    assert ai_info == analysis_info
+    assert "ai_engine" not in data, "ai_engine alias should be removed"
 
     assert "timestamp" in data
     assert isinstance(data["timestamp"], str)

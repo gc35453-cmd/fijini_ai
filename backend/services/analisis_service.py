@@ -63,12 +63,6 @@ def guardar_analisis_en_db(
         db.refresh(analisis)
         return analisis
     except Exception as exc:  # noqa: BLE001
-        # Importante: dejar la sesión limpia para que el request no quede "poisoned"
         db.rollback()
-
-        # Devolver el objeto en memoria (no persistido) para no romper el flujo de análisis.
-        # Nota: analisis.id será None si no se persistió.
-        # También dejamos trazabilidad mínima en logs.
         logging.getLogger(__name__).exception("Fallo al persistir AnalisisIA: %s", exc)
-
-        return analisis
+        raise

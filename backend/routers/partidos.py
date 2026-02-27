@@ -230,18 +230,26 @@ def _ensure_recent_analysis_for_partido(
         "timestamp": now_utc.isoformat(),
     }
 
-    saved = guardar_analisis_en_db(
-        db,
-        equipo_local=partido.equipo_local,
-        equipo_visitante=partido.equipo_visitante,
-        resultado=resultado,
-        partido=partido,
-    )
-    return {
-        "generated": True,
-        "analisis_id": getattr(saved, "id", None),
-        "age_minutes": 0,
-    }
+    try:
+        saved = guardar_analisis_en_db(
+            db,
+            equipo_local=partido.equipo_local,
+            equipo_visitante=partido.equipo_visitante,
+            resultado=resultado,
+            partido=partido,
+        )
+        return {
+            "generated": True,
+            "analisis_id": saved.id,
+            "age_minutes": 0,
+        }
+    except Exception:
+        logger.exception("Failed to persist analysis for partido_id=%s", partido.id)
+        return {
+            "generated": False,
+            "analisis_id": None,
+            "age_minutes": 0,
+        }
 
 
 @router.get("", response_model=List[PartidoResponse])
