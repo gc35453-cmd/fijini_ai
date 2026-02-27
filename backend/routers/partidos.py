@@ -10,7 +10,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from backend.ai_engine import analizar_partido_real
+import sqlite3
+
+from backend import database as _database
 from backend.database import get_db
 from backend.deps.auth import get_current_user
 from backend.models import AnalisisIA, Partido
@@ -28,9 +30,9 @@ from backend.services import (
     recommendation_guardrails_metrics,
 )
 from backend.services.analisis_service import guardar_analisis_en_db
-from backend.services.feature_builder import features_from_stats
+from backend.services.value_report_service import predict_b2_market_probs
 from backend.services import match_status_service
-from backend.utils import safe_float
+from backend.utils import safe_float, _to_utc_datetime, resolve_operating_day, is_missing_fixtures_results_error
 
 router = APIRouter(
     prefix="/partidos",
@@ -40,36 +42,8 @@ router = APIRouter(
 logger = logging.getLogger(__name__)
 
 
-def _to_utc_datetime(value: object) -> datetime | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        dt = value
-    elif isinstance(value, str):
-        raw = value.strip()
-        if not raw:
-            return None
-        if raw.endswith("Z"):
-            raw = raw[:-1] + "+00:00"
-        try:
-            dt = datetime.fromisoformat(raw)
-        except ValueError:
-            return None
-    else:
-        return None
-
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
-
-
 def _format_utc_z(value: datetime) -> str:
     return value.replace(microsecond=0).isoformat().replace("+00:00", "Z")
-
-
-def _is_missing_fixtures_results_error(exc: Exception) -> bool:
-    message = str(exc).lower()
-    return "no such table" in message and "fixtures_results" in message
 
 
 def _fetch_fixture_meta_by_match_id(
@@ -107,7 +81,7 @@ def _fetch_fixture_meta_by_match_id(
     try:
         rows = db.execute(stmt, params).mappings().all()
     except SQLAlchemyError as exc:
-        if _is_missing_fixtures_results_error(exc):
+        if is_missing_fixtures_results_error(exc):
             return {}
         raise
 
@@ -176,22 +150,27 @@ def _to_operating_day_utc(value: object) -> date | None:
     return dt.date() if dt is not None else None
 
 
-def _resolve_operating_day(operating_date: date | None, *, now_utc: datetime) -> date:
-    today_utc = now_utc.date()
-    if operating_date is None:
-        return today_utc
-    if operating_date != today_utc:
-        recommendation_guardrails_metrics.increment(
-            "router_reject_fecha_operativa_distinta_hoy"
-        )
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "fecha_operativa debe coincidir con la fecha UTC actual "
-                f"({today_utc.isoformat()})."
-            ),
-        )
-    return today_utc
+def _run_b2_prediction(fixture_id: int, market_id: int = 1):
+    """Run B2 model prediction for a fixture. Separated for testability."""
+    with sqlite3.connect(_database.DATABASE_PATH) as conn:
+        return predict_b2_market_probs(conn, fixture_id=fixture_id, market_id=market_id)
+
+
+_B2_MARKET_IDS = (1, 5, 8)
+
+
+def _run_b2_all_markets(fixture_id: int) -> dict:
+    """Run B2 for markets 1 (1X2), 5 (O/U 2.5), 8 (BTTS).
+
+    Returns ``{1: {"home": ..., "draw": ..., "away": ...}, 5: {...}, 8: {...}}``.
+    Markets that fail are silently omitted.
+    """
+    results: dict = {}
+    for mid in _B2_MARKET_IDS:
+        probs, err = _run_b2_prediction(fixture_id, market_id=mid)
+        if probs and not err:
+            results[mid] = probs
+    return results
 
 
 def _ensure_recent_analysis_for_partido(
@@ -216,20 +195,41 @@ def _ensure_recent_analysis_for_partido(
                 "age_minutes": int(age.total_seconds() // 60),
             }
 
+    if not partido.match_id:
+        logger.warning("partido_id=%s has no match_id; cannot run B2 inference", partido.id)
+        return {"generated": False, "analisis_id": None, "reason": "no_fixture_mapping"}
+
+    fixture_id = int(partido.match_id)
+    all_markets = _run_b2_all_markets(fixture_id)
+
+    probs = all_markets.get(1)
+    if not probs:
+        logger.warning(
+            "B2 market-1 prediction failed for partido_id=%s fixture_id=%s",
+            partido.id, fixture_id,
+        )
+        return {"generated": False, "analisis_id": None, "reason": "b2_market1_failed"}
+
     stats_local = _stats_default()
     stats_visitante = _stats_default()
     stats_local.update(partido.stats_local_dict)
     stats_visitante.update(partido.stats_visitante_dict)
 
-    features = features_from_stats(stats_local, stats_visitante)
-    contexto = {
-        "equipo_local": partido.equipo_local,
-        "equipo_visitante": partido.equipo_visitante,
+    resultado = {
+        "prediccion": {
+            "win_prob_local": probs.get("home", 0.0),
+            "draw_prob": probs.get("draw", 0.0),
+            "win_prob_visitante": probs.get("away", 0.0),
+        },
+        "confianza": max(probs.values()),
         "stats_local": stats_local,
         "stats_visitante": stats_visitante,
-        "timestamp": now_utc,
+        "kelly": {
+            "b2_markets": {str(k): v for k, v in all_markets.items()},
+        },
+        "timestamp": now_utc.isoformat(),
     }
-    resultado = analizar_partido_real(features, contexto=contexto)
+
     saved = guardar_analisis_en_db(
         db,
         equipo_local=partido.equipo_local,
@@ -287,7 +287,8 @@ def listar_partidos_endpoint(
         .filter(Partido.fecha < range_end)
     )
     if liga is not None and liga.strip():
-        query = query.filter(Partido.liga.ilike(f"%{liga.strip()}%"))
+        safe_liga = liga.strip().replace("%", r"\%").replace("_", r"\_")
+        query = query.filter(Partido.liga.ilike(f"%{safe_liga}%", escape="\\"))
 
     partidos = (
         query
@@ -383,7 +384,7 @@ def recomendar_partido_endpoint(
         )
 
     now_utc = datetime.now(timezone.utc)
-    operating_day = _resolve_operating_day(fecha_operativa, now_utc=now_utc)
+    operating_day = resolve_operating_day(fecha_operativa, now_utc=now_utc)
     partido_operating_day = _to_operating_day_utc(partido.fecha)
     if partido_operating_day is None or partido_operating_day != operating_day:
         recommendation_guardrails_metrics.increment(
@@ -477,8 +478,8 @@ def obtener_partido_endpoint(partido_id: int, db: Session = Depends(get_db)):
 @router.post("/analizar", response_model=PartidoAnalisisResponse)
 def analizar_partido_endpoint(data: PartidoAnalisisRequest, db: Session = Depends(get_db)) -> PartidoAnalisisResponse:
     """
-    Analiza un partido entre dos equipos usando el modelo de IA real (XGBoost).
-    Si el modelo no está disponible, usa el simulador como fallback.
+    Analiza un partido entre dos equipos usando el modelo B2 (XGBoost calibrado).
+    Requiere que el partido exista en la DB con un match_id válido.
     Guarda automáticamente el resultado en la base de datos.
     """
     try:
@@ -489,27 +490,47 @@ def analizar_partido_endpoint(data: PartidoAnalisisRequest, db: Session = Depend
             .first()
         )
 
+        if not partido or not partido.match_id:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "No se encontró un partido con fixture mapping para "
+                    f"{data.equipo_local} vs {data.equipo_visitante}. "
+                    "El partido debe existir en la DB con match_id asignado."
+                ),
+            )
+
+        fixture_id = int(partido.match_id)
+        all_markets = _run_b2_all_markets(fixture_id)
+
+        probs = all_markets.get(1)
+        if not probs:
+            raise HTTPException(
+                status_code=500,
+                detail="Error en predicción B2: market 1 (1X2) sin probabilidades",
+            )
+
         stats_local = _stats_default()
         stats_visitante = _stats_default()
+        stats_local.update(partido.stats_local_dict)
+        stats_visitante.update(partido.stats_visitante_dict)
 
-        if partido:
-            stats_local.update(partido.stats_local_dict)
-            stats_visitante.update(partido.stats_visitante_dict)
-        elif data.stats_local or data.stats_visitante:
-            stats_local.update(data.stats_local or {})
-            stats_visitante.update(data.stats_visitante or {})
-
-        features = features_from_stats(stats_local, stats_visitante)
-
-        contexto = {
-            "equipo_local": data.equipo_local,
-            "equipo_visitante": data.equipo_visitante,
+        now_utc = datetime.now(timezone.utc)
+        kelly_payload = {
+            "b2_markets": {str(k): v for k, v in all_markets.items()},
+        }
+        resultado = {
+            "prediccion": {
+                "win_prob_local": probs.get("home", 0.0),
+                "draw_prob": probs.get("draw", 0.0),
+                "win_prob_visitante": probs.get("away", 0.0),
+            },
+            "confianza": max(probs.values()),
             "stats_local": stats_local,
             "stats_visitante": stats_visitante,
-            "timestamp": datetime.now(timezone.utc),
+            "kelly": kelly_payload,
+            "timestamp": now_utc.isoformat(),
         }
-
-        resultado = analizar_partido_real(features, contexto=contexto)
 
         guardar_analisis_en_db(
             db,
@@ -519,54 +540,37 @@ def analizar_partido_endpoint(data: PartidoAnalisisRequest, db: Session = Depend
             partido=partido,
         )
 
-        timestamp = resultado.get("timestamp")
-        if isinstance(timestamp, str):
-            timestamp_dt = datetime.fromisoformat(timestamp)
-        elif isinstance(timestamp, datetime):
-            timestamp_dt = timestamp
-        else:
-            timestamp_dt = datetime.now(timezone.utc)
-
-        prediccion = resultado.get("prediccion", {})
-
-        stats_local_out = {
-            "goles_promedio": safe_float(stats_local.get("goles_promedio", 0.0)),
-            "goles_contra_promedio": safe_float(stats_local.get("goles_contra_promedio", 0.0)),
-            "posesion": safe_float(stats_local.get("posesion", 50.0)),
-            "win_rate": safe_float(stats_local.get("win_rate", 0.0)),
-            "tiros_promedio": safe_float(stats_local.get("tiros_promedio", 0.0)),
-            "form_factor": safe_float(stats_local.get("form_factor", 0.0)),
-        }
-
-        stats_visitante_out = {
-            "goles_promedio": safe_float(stats_visitante.get("goles_promedio", 0.0)),
-            "goles_contra_promedio": safe_float(stats_visitante.get("goles_contra_promedio", 0.0)),
-            "posesion": safe_float(stats_visitante.get("posesion", 50.0)),
-            "win_rate": safe_float(stats_visitante.get("win_rate", 0.0)),
-            "tiros_promedio": safe_float(stats_visitante.get("tiros_promedio", 0.0)),
-            "form_factor": safe_float(stats_visitante.get("form_factor", 0.0)),
-        }
-
         return PartidoAnalisisResponse(
             equipo_local=data.equipo_local,
             equipo_visitante=data.equipo_visitante,
             prediccion=PartidoPrediccion(
-                win_prob_local=safe_float(prediccion.get("win_prob_local", 0.0)),
-                draw_prob=safe_float(prediccion.get("draw_prob", 0.0)),
-                win_prob_visitante=safe_float(prediccion.get("win_prob_visitante", 0.0)),
+                win_prob_local=safe_float(probs.get("home", 0.0)),
+                draw_prob=safe_float(probs.get("draw", 0.0)),
+                win_prob_visitante=safe_float(probs.get("away", 0.0)),
             ),
-            confianza=safe_float(resultado.get("confianza", 0.0)),
-            stats_local=stats_local_out,
-            stats_visitante=stats_visitante_out,
-            kelly=resultado.get("kelly", {}),
-            timestamp=timestamp_dt,
+            confianza=safe_float(max(probs.values())),
+            stats_local={
+                "goles_promedio": safe_float(stats_local.get("goles_promedio", 0.0)),
+                "goles_contra_promedio": safe_float(stats_local.get("goles_contra_promedio", 0.0)),
+                "posesion": safe_float(stats_local.get("posesion", 50.0)),
+                "win_rate": safe_float(stats_local.get("win_rate", 0.0)),
+                "tiros_promedio": safe_float(stats_local.get("tiros_promedio", 0.0)),
+                "form_factor": safe_float(stats_local.get("form_factor", 0.0)),
+            },
+            stats_visitante={
+                "goles_promedio": safe_float(stats_visitante.get("goles_promedio", 0.0)),
+                "goles_contra_promedio": safe_float(stats_visitante.get("goles_contra_promedio", 0.0)),
+                "posesion": safe_float(stats_visitante.get("posesion", 50.0)),
+                "win_rate": safe_float(stats_visitante.get("win_rate", 0.0)),
+                "tiros_promedio": safe_float(stats_visitante.get("tiros_promedio", 0.0)),
+                "form_factor": safe_float(stats_visitante.get("form_factor", 0.0)),
+            },
+            kelly={},
+            timestamp=now_utc,
         )
 
-    except FileNotFoundError:
-        raise HTTPException(
-            status_code=500,
-            detail="El modelo IA no se encontró. Ejecutá 'python scripts/train_model.py' antes de analizar."
-        )
+    except HTTPException:
+        raise
     except ValueError as exc:
         logger.warning("Error de validación en analizar_partido_endpoint: %s", exc)
         raise HTTPException(status_code=400, detail="Error en datos del partido.")

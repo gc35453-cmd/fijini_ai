@@ -102,3 +102,4 @@ ml_model/artifacts/b2/**
 OUTPUTS*.txt
 Outputs*.txt
 claude-plan.txt
+esqueleto.txt

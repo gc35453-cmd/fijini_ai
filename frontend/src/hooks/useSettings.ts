@@ -2,7 +2,7 @@ import { useLocalStorageState } from "./useLocalStorage";
 
 export const SETTINGS_KEY = "fijini.settings.v1";
 
-export type SettingsTabId = "general" | "system" | "ml";
+export type SettingsTabId = "general" | "system";
 export type OddsFormat = "decimal" | "fractional" | "american";
 export type HomePage = "dashboard" | "partidos" | "apuestas";
 export type Timezone = "America/Argentina/San_Juan" | "UTC" | "America/New_York";

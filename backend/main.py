@@ -1,13 +1,11 @@
 # backend/main.py
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 import logging
 import os
 import sqlite3
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
 
 from backend import database
 from backend.config import is_scheduler_enabled, parse_allowed_origins, validate_runtime_config
@@ -15,7 +13,6 @@ from backend.routers import (
     analisis,
     apuestas,
     market,
-    ml_admin,
     papertrade,
     partidos,
     partidos_admin,
@@ -25,10 +22,9 @@ from backend.routers import (
 )
 from backend.services.sqlite_path import normalize_sqlite_path
 from backend.services import pipeline_runs_service
+from backend.utils import is_missing_fixtures_results_error
 from scripts.papertrade_bundesliga_value_signals import ensure_fixtures_results_integrity
 
-# /ml router siempre disponible; scheduler opcional por entorno.
-ML_ENABLED = os.getenv("ML_ENABLED", "false").lower() == "true"
 
 try:
     from backend.services.scheduler_service import start_scheduler
@@ -41,11 +37,6 @@ logging.basicConfig(
     handlers=[logging.StreamHandler()],
 )
 logger = logging.getLogger(__name__)
-
-
-def _is_missing_fixtures_results_error(exc: sqlite3.OperationalError) -> bool:
-    message = str(exc).lower()
-    return "no such table" in message and "fixtures_results" in message
 
 
 @asynccontextmanager
@@ -76,7 +67,7 @@ async def lifespan(app: FastAPI):
                 ensure_fixtures_results_integrity(conn)
                 conn.commit()
     except sqlite3.OperationalError as exc:
-        if _is_missing_fixtures_results_error(exc):
+        if is_missing_fixtures_results_error(exc):
             logger.warning(
                 "Skipping fixtures_results integrity install because fixtures_results table is missing: path=%s error=%s",
                 papertrade_db_path,
@@ -85,7 +76,7 @@ async def lifespan(app: FastAPI):
         else:
             raise
 
-    if ML_ENABLED and start_scheduler and is_scheduler_enabled():
+    if start_scheduler and is_scheduler_enabled():
         start_scheduler()
     pipeline_runs_service.start_pipeline_scheduler()
 
@@ -125,7 +116,6 @@ app.include_router(pipeline_control.router)
 
 # Registrar routers secundarios
 app.include_router(system.router)
-app.include_router(ml_admin.router)
 
 
 @app.get("/")
@@ -136,24 +126,6 @@ def root():
         "version": "2.0.0",
     }
 
-
-@app.get("/health", tags=["System"])
-def health_check():
-    status = "ok"
-    db_status = "ok"
-    try:
-        with database.SessionLocal() as session:
-            session.execute(text("SELECT 1"))
-    except Exception as exc:  # noqa: BLE001
-        logging.getLogger(__name__).error("Health check DB error: %s", exc)
-        status = "degraded"
-        db_status = "error"
-
-    return {
-        "status": status,
-        "database": db_status,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
 
 
 if __name__ == "__main__":

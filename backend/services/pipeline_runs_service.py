@@ -458,6 +458,7 @@ def _process_claimed_run(run: Dict[str, Any]) -> None:
         steps.append(_execute_step("sync_results_dry_run", _step_sync_results_dry_run))
         steps.append(_execute_step("sync_results_commit", lambda: _step_sync_results_commit(dry_run)))
         steps.append(_execute_step("settle_paper_bets", lambda: _step_settle_paper_bets(dry_run)))
+        steps.append(_execute_step("cleanup_old_data", lambda: ("success", cleanup_old_data())))
     except Exception as exc:
         summary["finished_at_utc"] = _utc_now_z()
         summary["success"] = False
@@ -691,6 +692,41 @@ def _parse_scheduler_time_utc(value: str) -> dt_time:
     if hour < 0 or hour > 23 or minute < 0 or minute > 59:
         raise ValueError("PIPELINE_SCHEDULER_TIME_UTC must use HH:MM in UTC (24h format).")
     return dt_time(hour=hour, minute=minute)
+
+
+_DEFAULT_RETENTION_DAYS = 90
+
+
+def cleanup_old_data(retention_days: int | None = None) -> Dict[str, int]:
+    """Delete old pipeline_runs, pipeline_alert_events, and expired api_cache entries.
+
+    Only removes pipeline_runs with status 'success' or 'failed' (never pending/running).
+    Returns a dict with the number of rows deleted per table.
+    """
+    days = retention_days or int(os.getenv("PIPELINE_RETENTION_DAYS", str(_DEFAULT_RETENTION_DAYS)))
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    now_utc = datetime.now(timezone.utc).isoformat()
+    deleted: Dict[str, int] = {}
+
+    db_path = normalize_sqlite_path(database.DATABASE_PATH)
+    with sqlite3.connect(db_path) as conn:
+        for table, col, cutoff_val in [
+            ("pipeline_runs", "created_at_utc", cutoff),
+            ("pipeline_alert_events", "sent_at_utc", cutoff),
+            ("api_cache", "expires_at_utc", now_utc),
+        ]:
+            try:
+                where = f"{col} < ?"
+                if table == "pipeline_runs":
+                    where += " AND status IN ('success', 'failed')"
+                cur = conn.execute(f'DELETE FROM "{table}" WHERE {where}', (cutoff_val,))  # noqa: S608
+                deleted[table] = cur.rowcount
+            except sqlite3.OperationalError:
+                # Table may not exist yet (created lazily)
+                deleted[table] = 0
+
+    logger.info("cleanup_old_data retention_days=%d deleted=%s", days, deleted)
+    return deleted
 
 
 def is_pipeline_scheduler_enabled() -> bool:

@@ -1,1 +1,4503 @@
-{"openapi":"3.1.0","info":{"title":"Fijini.ai API","description":"Backend principal de Fijini.ai - motor de predicción y gestión de apuestas","version":"2.0.0"},"paths":{"/usuarios/registro":{"post":{"tags":["Usuarios"],"summary":"Registrar Usuario","operationId":"registrar_usuario_usuarios_registro_post","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/UsuarioCreate"}}},"required":true},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/UsuarioResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/usuarios/login":{"post":{"tags":["Usuarios"],"summary":"Login","description":"Autentica al usuario usando OAuth2PasswordRequestForm.","operationId":"login_usuarios_login_post","requestBody":{"content":{"application/x-www-form-urlencoded":{"schema":{"$ref":"#/components/schemas/Body_login_usuarios_login_post"}}},"required":true},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TokenResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/usuarios/me":{"get":{"tags":["Usuarios","Usuarios"],"summary":"Leer Usuario Actual","description":"Devuelve la información del usuario actualmente autenticado.\nRequiere un token JWT válido obtenido desde `/usuarios/login`.","operationId":"leer_usuario_actual_usuarios_me_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/UsuarioOut"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/partidos/analizar":{"post":{"tags":["Partidos"],"summary":"Analizar Partido Endpoint","description":"Analiza un partido entre dos equipos usando el modelo de IA real (XGBoost).\nSi el modelo no está disponible, usa el simulador como fallback.\nGuarda automáticamente el resultado en la base de datos.","operationId":"analizar_partido_endpoint_partidos_analizar_post","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PartidoAnalisisRequest"}}},"required":true},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/PartidoAnalisisResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/apuestas":{"post":{"tags":["Apuestas"],"summary":"Crear una apuesta","description":"Crea una nueva apuesta asociada a un usuario y a un partido.","operationId":"crear_apuesta_endpoint_apuestas_post","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApuestaCreate"}}},"required":true},"responses":{"201":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApuestaResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/apuestas/historial":{"get":{"tags":["Apuestas"],"summary":"Historial de apuestas","description":"Devuelve el historial de apuestas con paginación y filtros opcionales.","operationId":"historial_apuestas_endpoint_apuestas_historial_get","parameters":[{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1,"description":"Número de página (>= 1)","default":1,"title":"Page"},"description":"Número de página (>= 1)"},{"name":"page_size","in":"query","required":false,"schema":{"type":"integer","maximum":100,"minimum":1,"description":"Cantidad de apuestas por página","default":20,"title":"Page Size"},"description":"Cantidad de apuestas por página"},{"name":"usuario_id","in":"query","required":false,"schema":{"anyOf":[{"type":"integer"},{"type":"null"}],"description":"Filtrar por ID de usuario (opcional).","title":"Usuario Id"},"description":"Filtrar por ID de usuario (opcional)."},{"name":"estado","in":"query","required":false,"schema":{"anyOf":[{"$ref":"#/components/schemas/EstadoApuesta"},{"type":"null"}],"description":"Filtrar por estado (pendiente, ganada, perdida, anulada).","title":"Estado"},"description":"Filtrar por estado (pendiente, ganada, perdida, anulada)."},{"name":"fecha_desde","in":"query","required":false,"schema":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}],"description":"Fecha mínima de la apuesta (YYYY-MM-DD). Requiere que el modelo Apuesta tenga un campo de fecha.","title":"Fecha Desde"},"description":"Fecha mínima de la apuesta (YYYY-MM-DD). Requiere que el modelo Apuesta tenga un campo de fecha."},{"name":"fecha_hasta","in":"query","required":false,"schema":{"anyOf":[{"type":"string","format":"date"},{"type":"null"}],"description":"Fecha máxima de la apuesta (YYYY-MM-DD).","title":"Fecha Hasta"},"description":"Fecha máxima de la apuesta (YYYY-MM-DD)."},{"name":"partido_id","in":"query","required":false,"schema":{"anyOf":[{"type":"integer"},{"type":"null"}],"description":"Filtrar por ID de partido.","title":"Partido Id"},"description":"Filtrar por ID de partido."}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApuestaHistorialResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/apuestas/recomendar":{"get":{"tags":["Apuestas"],"summary":"Recomendación de apuestas","description":"Devuelve una lista de apuestas recomendadas generadas por el motor de Fijini.ai.","operationId":"recomendar_apuestas_apuestas_recomendar_get","parameters":[{"name":"cantidad","in":"query","required":false,"schema":{"type":"integer","maximum":20,"minimum":1,"description":"Cantidad de apuestas a recomendar.","default":2,"title":"Cantidad"},"description":"Cantidad de apuestas a recomendar."},{"name":"min_probabilidad","in":"query","required":false,"schema":{"type":"number","maximum":1.0,"minimum":0.0,"description":"Probabilidad mínima (0.0 - 1.0) para filtrar apuestas.","default":0.5,"title":"Min Probabilidad"},"description":"Probabilidad mínima (0.0 - 1.0) para filtrar apuestas."}],"responses":{"200":{"description":"Lista de apuestas recomendadas.","content":{"application/json":{"schema":{"type":"array","items":{"$ref":"#/components/schemas/ApuestaRecomendada"},"title":"Response Recomendar Apuestas Apuestas Recomendar Get"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/apuestas/recomendar/categorizadas":{"get":{"tags":["Apuestas"],"summary":"Recomendación de apuestas categorizadas","description":"Devuelve apuestas recomendadas clasificadas en Pro, Valor y Soñadoras según el perfil de riesgo y el valor esperado.","operationId":"recomendar_apuestas_categorizadas_apuestas_recomendar_categorizadas_get","parameters":[{"name":"cantidad","in":"query","required":false,"schema":{"type":"integer","maximum":50,"minimum":1,"description":"Cantidad máxima total de apuestas a considerar.","default":10,"title":"Cantidad"},"description":"Cantidad máxima total de apuestas a considerar."},{"name":"min_probabilidad","in":"query","required":false,"schema":{"type":"number","maximum":1.0,"minimum":0.0,"description":"Probabilidad mínima (0.0 - 1.0) para filtrar apuestas antes de clasificar.","default":0.4,"title":"Min Probabilidad"},"description":"Probabilidad mínima (0.0 - 1.0) para filtrar apuestas antes de clasificar."}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApuestasRecomendadasCategorizadas"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/apuestas/{apuesta_id}":{"get":{"tags":["Apuestas"],"summary":"Obtener detalle de una apuesta","description":"Devuelve la información completa de una apuesta por su ID.","operationId":"obtener_apuesta_endpoint_apuestas__apuesta_id__get","parameters":[{"name":"apuesta_id","in":"path","required":true,"schema":{"type":"integer","title":"Apuesta Id"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApuestaResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]},"patch":{"tags":["Apuestas"],"summary":"Actualizar estado de una apuesta","description":"Actualiza únicamente el estado de una apuesta (pendiente, ganada, perdida, anulada).","operationId":"actualizar_estado_apuesta_endpoint_apuestas__apuesta_id__patch","parameters":[{"name":"apuesta_id","in":"path","required":true,"schema":{"type":"integer","title":"Apuesta Id"}}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApuestaUpdateEstado"}}}},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApuestaResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/partidos-admin/partidos":{"get":{"tags":["Partidos (admin)"],"summary":"Listar Partidos","description":"Devuelve la lista de partidos almacenados en la base de datos.\nLos campos stats_local y stats_visitante se devuelven como diccionarios.","operationId":"listar_partidos_partidos_admin_partidos_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/PartidoResponse"},"type":"array","title":"Response Listar Partidos Partidos Admin Partidos Get"}}}}},"security":[{"OAuth2PasswordBearer":[]}]},"post":{"tags":["Partidos (admin)"],"summary":"Crear Partido","operationId":"crear_partido_partidos_admin_partidos_post","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PartidoCreate"}}},"required":true},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/PartidoResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/partidos-admin/partidos/{id}":{"get":{"tags":["Partidos (admin)"],"summary":"Obtener Partido","description":"Devuelve un partido por ID o 404 si no existe.","operationId":"obtener_partido_partidos_admin_partidos__id__get","parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"integer","title":"Id"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/PartidoResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/analisis/exportar":{"get":{"tags":["Analisis"],"summary":"Exportar Analisis","description":"Exporta el historial de análisis en formato CSV o JSON.\nManeja valores None de forma segura para evitar errores.","operationId":"exportar_analisis_analisis_exportar_get","parameters":[{"name":"formato","in":"query","required":false,"schema":{"type":"string","pattern":"^(csv|json)$","default":"csv","title":"Formato"}},{"name":"equipo","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Equipo"}},{"name":"fecha_desde","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Fecha Desde"}},{"name":"fecha_hasta","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Fecha Hasta"}}],"responses":{"200":{"description":"Exportación CSV o JSON","content":{"application/json":{"schema":{}},"text/csv":{}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/analisis/historial":{"get":{"tags":["Analisis"],"summary":"Obtener Historial","description":"Obtiene el historial de análisis con filtros y paginación.\nCorrige posibles valores None para evitar errores de validación.","operationId":"obtener_historial_analisis_historial_get","parameters":[{"name":"equipo","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Equipo"}},{"name":"fecha_desde","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Fecha Desde"}},{"name":"fecha_hasta","in":"query","required":false,"schema":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Fecha Hasta"}},{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1,"default":1,"title":"Page"}},{"name":"page_size","in":"query","required":false,"schema":{"type":"integer","maximum":100,"minimum":1,"default":10,"title":"Page Size"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AnalisisHistorialResponse"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/analisis/stats/resumen":{"get":{"tags":["Analisis"],"summary":"Estadisticas Globales","description":"Obtiene estadísticas resumidas del sistema de análisis.\n\nReturns:\n    Diccionario con métricas clave:\n    - Total de análisis realizados\n    - Confianza promedio\n    - Kelly stake promedio\n    - Distribución de recomendaciones\n    - Top equipos analizados","operationId":"estadisticas_globales_analisis_stats_resumen_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/analisis/bulk":{"delete":{"tags":["Analisis"],"summary":"Eliminar Analisis Masivo","description":"Elimina múltiples análisis de una vez.\n\nArgs:\n    ids: Lista de IDs a eliminar\n    \nReturns:\n    Diccionario con cantidad de registros eliminados\n    \nRaises:\n    HTTPException 400: Si la lista de IDs está vacía","operationId":"eliminar_analisis_masivo_analisis_bulk_delete","requestBody":{"content":{"application/json":{"schema":{"items":{"type":"integer"},"type":"array","title":"Ids"}}},"required":true},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/analisis/{analisis_id}":{"get":{"tags":["Analisis"],"summary":"Obtener Analisis Detalle","description":"Obtiene el detalle completo de un análisis específico.\n\nArgs:\n    analisis_id: ID único del análisis\n    \nReturns:\n    Detalles completos del análisis incluyendo información del partido\n    \nRaises:\n    HTTPException 404: Si el análisis no existe","operationId":"obtener_analisis_detalle_analisis__analisis_id__get","parameters":[{"name":"analisis_id","in":"path","required":true,"schema":{"type":"integer","title":"Analisis Id"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AnalisisDetalle"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]},"delete":{"tags":["Analisis"],"summary":"Eliminar Analisis","description":"Elimina un análisis específico del historial.\n\nArgs:\n    analisis_id: ID del análisis a eliminar\n    \nReturns:\n    204 No Content si se eliminó correctamente\n    \nRaises:\n    HTTPException 404: Si el análisis no existe","operationId":"eliminar_analisis_analisis__analisis_id__delete","parameters":[{"name":"analisis_id","in":"path","required":true,"schema":{"type":"integer","title":"Analisis Id"}}],"responses":{"204":{"description":"Successful Response"},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/system/health":{"get":{"tags":["System"],"summary":"Health Check","description":"Verifica que todos los sistemas estén operativos.\n\nReturns:\n    Diccionario con estado de cada componente:\n    - status: \"ok\" o \"degraded\"\n    - version: Versión del sistema\n    - database: Estado de la BD\n    - ai_engine: Estado del motor IA\n    - timestamp: Marca de tiempo ISO\n    \nExample Response:\n    {\n        \"status\": \"ok\",\n        \"version\": \"1.0.0\",\n        \"database\": \"connected\",\n        \"ai_engine\": \"operational\",\n        \"timestamp\": \"2025-11-02T15:30:00.123456\"\n    }","operationId":"health_check_system_health_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}},"/system/info":{"get":{"tags":["System"],"summary":"System Info","description":"Obtiene información general del sistema.\n\nReturns:\n    Información sobre tablas, registros y configuración","operationId":"system_info_system_info_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}},"/system/db/tables":{"get":{"tags":["System"],"summary":"List Tables","description":"Lista todas las tablas de la base de datos.\n\nReturns:\n    Lista de tablas y sus registros","operationId":"list_tables_system_db_tables_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/ml/status":{"get":{"tags":["ML Admin"],"summary":"Ml Status","operationId":"ml_status_ml_status_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/ml/predict":{"post":{"tags":["ML Admin"],"summary":"Ml Predict","operationId":"ml_predict_ml_predict_post","requestBody":{"content":{"application/json":{"schema":{"type":"object","title":"Features"}}},"required":true},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/ml/generate-dataset":{"post":{"tags":["ML Admin"],"summary":"Generate Dataset","description":"Ejecuta el script que construye el CSV desde la DB.","operationId":"generate_dataset_ml_generate_dataset_post","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/ml/train":{"post":{"tags":["ML Admin"],"summary":"Train Model Endpoint","description":"Ejecuta el entrenamiento del modelo vía subprocess.","operationId":"train_model_endpoint_ml_train_post","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/ml/reload":{"post":{"tags":["ML Admin"],"summary":"Reload Model","description":"Fuerza a recargar el modelo en caliente.\nÚtil luego de /ml/train.","operationId":"reload_model_ml_reload_post","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/ml/metrics":{"get":{"tags":["ML Admin"],"summary":"Get Metrics","description":"Lee métricas simples desde el log de entrenamiento.","operationId":"get_metrics_ml_metrics_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}},"security":[{"OAuth2PasswordBearer":[]}]}},"/":{"get":{"summary":"Root","operationId":"root__get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}},"/health":{"get":{"tags":["System"],"summary":"Health Check","operationId":"health_check_health_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}}},"components":{"schemas":{"AnalisisDetalle":{"properties":{"id":{"type":"integer","title":"Id"},"partido_id":{"anyOf":[{"type":"integer"},{"type":"null"}],"title":"Partido Id"},"equipo_local":{"type":"string","title":"Equipo Local"},"equipo_visitante":{"type":"string","title":"Equipo Visitante"},"fecha_analisis":{"type":"string","format":"date-time","title":"Fecha Analisis"},"probabilidad_local":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Probabilidad Local"},"probabilidad_empate":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Probabilidad Empate"},"probabilidad_visitante":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Probabilidad Visitante"},"confianza":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Confianza"},"kelly_stake":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Kelly Stake"},"recomendacion":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Recomendacion"},"partido_detalles":{"anyOf":[{"$ref":"#/components/schemas/PartidoDetalle"},{"type":"null"}]}},"type":"object","required":["id","equipo_local","equipo_visitante","fecha_analisis"],"title":"AnalisisDetalle"},"AnalisisHistorialResponse":{"properties":{"total":{"type":"integer","title":"Total"},"page":{"type":"integer","title":"Page"},"page_size":{"type":"integer","title":"Page Size"},"total_pages":{"type":"integer","title":"Total Pages"},"has_next":{"type":"boolean","title":"Has Next"},"has_prev":{"type":"boolean","title":"Has Prev"},"analisis":{"items":{"$ref":"#/components/schemas/AnalisisItem"},"type":"array","title":"Analisis"}},"type":"object","required":["total","page","page_size","total_pages","has_next","has_prev","analisis"],"title":"AnalisisHistorialResponse"},"AnalisisItem":{"properties":{"id":{"type":"integer","title":"Id"},"fecha":{"type":"string","format":"date-time","title":"Fecha"},"local":{"type":"string","title":"Local"},"visitante":{"type":"string","title":"Visitante"},"probabilidades":{"type":"object","title":"Probabilidades"},"confianza":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Confianza"},"kelly_stake":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Kelly Stake"},"recomendacion":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Recomendacion"}},"type":"object","required":["id","fecha","local","visitante","probabilidades"],"title":"AnalisisItem"},"ApuestaCreate":{"properties":{"partido_id":{"type":"integer","title":"Partido Id"},"tipo":{"type":"string","title":"Tipo"},"monto":{"type":"number","title":"Monto"},"usuario_id":{"type":"integer","title":"Usuario Id"}},"type":"object","required":["partido_id","tipo","monto","usuario_id"],"title":"ApuestaCreate","description":"Esquema de entrada para crear una apuesta.\n\nPor ahora incluimos usuario_id en el body.\nMás adelante lo podés sacar del token con get_current_user."},"ApuestaHistorialResponse":{"properties":{"total":{"type":"integer","title":"Total"},"page":{"type":"integer","title":"Page"},"page_size":{"type":"integer","title":"Page Size"},"total_pages":{"type":"integer","title":"Total Pages"},"has_next":{"type":"boolean","title":"Has Next"},"has_prev":{"type":"boolean","title":"Has Prev"},"apuestas":{"items":{"$ref":"#/components/schemas/ApuestaResponse"},"type":"array","title":"Apuestas"}},"type":"object","required":["total","page","page_size","total_pages","has_next","has_prev","apuestas"],"title":"ApuestaHistorialResponse"},"ApuestaRecomendada":{"properties":{"id":{"type":"integer","title":"Id"},"partido":{"type":"string","title":"Partido"},"mercado":{"type":"string","title":"Mercado"},"pick":{"type":"string","title":"Pick"},"probabilidad":{"type":"number","title":"Probabilidad"},"cuota":{"type":"number","title":"Cuota"},"liga":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Liga"},"origen":{"type":"string","title":"Origen","default":"simulado"},"categoria":{"anyOf":[{"$ref":"#/components/schemas/CategoriaApuesta"},{"type":"null"}]},"riesgo":{"anyOf":[{"$ref":"#/components/schemas/NivelRiesgo"},{"type":"null"}]},"ev":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Ev"},"stake_sugerido":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Stake Sugerido"}},"type":"object","required":["id","partido","mercado","pick","probabilidad","cuota"],"title":"ApuestaRecomendada"},"ApuestaResponse":{"properties":{"partido_id":{"type":"integer","title":"Partido Id"},"tipo":{"type":"string","title":"Tipo"},"monto":{"type":"number","title":"Monto"},"id":{"type":"integer","title":"Id"},"usuario_id":{"type":"integer","title":"Usuario Id"},"estado":{"allOf":[{"$ref":"#/components/schemas/EstadoApuesta"}],"default":"pendiente"}},"type":"object","required":["partido_id","tipo","monto","id","usuario_id"],"title":"ApuestaResponse"},"ApuestaUpdateEstado":{"properties":{"estado":{"allOf":[{"$ref":"#/components/schemas/EstadoApuesta"}],"description":"Nuevo estado de la apuesta (pendiente, ganada, perdida, anulada)"}},"type":"object","required":["estado"],"title":"ApuestaUpdateEstado"},"ApuestasRecomendadasCategorizadas":{"properties":{"pro":{"items":{"$ref":"#/components/schemas/ApuestaRecomendada"},"type":"array","title":"Pro"},"valor":{"items":{"$ref":"#/components/schemas/ApuestaRecomendada"},"type":"array","title":"Valor"},"sonadoras":{"items":{"$ref":"#/components/schemas/ApuestaRecomendada"},"type":"array","title":"Sonadoras"}},"type":"object","title":"ApuestasRecomendadasCategorizadas","description":"Respuesta agrupada por categoría de riesgo:\n- pro: apuestas núcleo de estrategia\n- valor: apuestas de valor con riesgo medio\n- sonadoras: cuotas altas / bug respaldadas por el modelo"},"Body_login_usuarios_login_post":{"properties":{"grant_type":{"anyOf":[{"type":"string","pattern":"password"},{"type":"null"}],"title":"Grant Type"},"username":{"type":"string","title":"Username"},"password":{"type":"string","title":"Password"},"scope":{"type":"string","title":"Scope","default":""},"client_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Client Id"},"client_secret":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Client Secret"}},"type":"object","required":["username","password"],"title":"Body_login_usuarios_login_post"},"CategoriaApuesta":{"type":"string","enum":["pro","valor","sonadora"],"title":"CategoriaApuesta"},"EstadoApuesta":{"type":"string","enum":["pendiente","ganada","perdida","anulada"],"title":"EstadoApuesta"},"HTTPValidationError":{"properties":{"detail":{"items":{"$ref":"#/components/schemas/ValidationError"},"type":"array","title":"Detail"}},"type":"object","title":"HTTPValidationError"},"KellyInfo":{"properties":{"apuesta_sugerida":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Apuesta Sugerida"},"amount":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Amount"},"ev":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Ev"},"recomendacion":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Recomendacion"}},"type":"object","title":"KellyInfo"},"NivelRiesgo":{"type":"string","enum":["bajo","medio","alto"],"title":"NivelRiesgo"},"PartidoAnalisisRequest":{"properties":{"equipo_local":{"type":"string","title":"Equipo Local","example":"River Plate"},"equipo_visitante":{"type":"string","title":"Equipo Visitante","example":"Boca Juniors"},"liga":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Liga","example":"Liga Profesional"},"fecha":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}],"title":"Fecha"},"usar_api":{"anyOf":[{"type":"boolean"},{"type":"null"}],"title":"Usar Api","default":false},"api_tipo":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Api Tipo","default":"football_data"},"iteraciones":{"anyOf":[{"type":"integer"},{"type":"null"}],"title":"Iteraciones","default":5000},"bankroll":{"anyOf":[{"type":"number"},{"type":"null"}],"title":"Bankroll","default":1000.0},"stats_local":{"anyOf":[{"type":"object"},{"type":"null"}],"title":"Stats Local"},"stats_visitante":{"anyOf":[{"type":"object"},{"type":"null"}],"title":"Stats Visitante"}},"type":"object","required":["equipo_local","equipo_visitante"],"title":"PartidoAnalisisRequest"},"PartidoAnalisisResponse":{"properties":{"equipo_local":{"type":"string","title":"Equipo Local"},"equipo_visitante":{"type":"string","title":"Equipo Visitante"},"prediccion":{"$ref":"#/components/schemas/PartidoPrediccion"},"confianza":{"type":"number","title":"Confianza"},"stats_local":{"anyOf":[{"type":"object"},{"type":"null"}],"title":"Stats Local"},"stats_visitante":{"anyOf":[{"type":"object"},{"type":"null"}],"title":"Stats Visitante"},"kelly":{"$ref":"#/components/schemas/KellyInfo"},"timestamp":{"type":"string","format":"date-time","title":"Timestamp"}},"type":"object","required":["equipo_local","equipo_visitante","prediccion","confianza","kelly","timestamp"],"title":"PartidoAnalisisResponse"},"PartidoCreate":{"properties":{"equipo_local":{"type":"string","title":"Equipo Local","example":"River Plate"},"equipo_visitante":{"type":"string","title":"Equipo Visitante","example":"Boca Juniors"},"liga":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Liga","example":"Liga Profesional"},"fecha":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}],"title":"Fecha"},"match_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Match Id"},"stats_local":{"anyOf":[{"type":"object"},{"type":"null"}],"title":"Stats Local"},"stats_visitante":{"anyOf":[{"type":"object"},{"type":"null"}],"title":"Stats Visitante"}},"type":"object","required":["equipo_local","equipo_visitante"],"title":"PartidoCreate"},"PartidoDetalle":{"properties":{"liga":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Liga"},"fecha_partido":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}],"title":"Fecha Partido"},"estadisticas":{"anyOf":[{"type":"object"},{"type":"null"}],"title":"Estadisticas"}},"type":"object","title":"PartidoDetalle"},"PartidoPrediccion":{"properties":{"win_prob_local":{"type":"number","title":"Win Prob Local"},"draw_prob":{"type":"number","title":"Draw Prob"},"win_prob_visitante":{"type":"number","title":"Win Prob Visitante"}},"type":"object","required":["win_prob_local","draw_prob","win_prob_visitante"],"title":"PartidoPrediccion"},"PartidoResponse":{"properties":{"equipo_local":{"type":"string","title":"Equipo Local","example":"River Plate"},"equipo_visitante":{"type":"string","title":"Equipo Visitante","example":"Boca Juniors"},"liga":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Liga","example":"Liga Profesional"},"fecha":{"anyOf":[{"type":"string","format":"date-time"},{"type":"null"}],"title":"Fecha"},"id":{"type":"integer","title":"Id"},"match_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Match Id"},"stats_local":{"anyOf":[{"type":"object"},{"type":"null"}],"title":"Stats Local"},"stats_visitante":{"anyOf":[{"type":"object"},{"type":"null"}],"title":"Stats Visitante"}},"type":"object","required":["equipo_local","equipo_visitante","id"],"title":"PartidoResponse"},"TokenResponse":{"properties":{"access_token":{"type":"string","title":"Access Token"},"token_type":{"type":"string","title":"Token Type","default":"bearer"}},"type":"object","required":["access_token"],"title":"TokenResponse"},"UsuarioCreate":{"properties":{"email":{"type":"string","title":"Email"},"password":{"type":"string","title":"Password"}},"type":"object","required":["email","password"],"title":"UsuarioCreate"},"UsuarioOut":{"properties":{"email":{"type":"string","title":"Email"},"id":{"type":"integer","title":"Id"},"is_active":{"type":"boolean","title":"Is Active","default":true}},"type":"object","required":["email","id"],"title":"UsuarioOut","description":"Esquema de salida para mostrar los datos públicos del usuario\n(por ejemplo en /usuarios/me)."},"UsuarioResponse":{"properties":{"email":{"type":"string","title":"Email"},"id":{"type":"integer","title":"Id"},"is_active":{"type":"boolean","title":"Is Active"}},"type":"object","required":["email","id","is_active"],"title":"UsuarioResponse"},"ValidationError":{"properties":{"loc":{"items":{"anyOf":[{"type":"string"},{"type":"integer"}]},"type":"array","title":"Location"},"msg":{"type":"string","title":"Message"},"type":{"type":"string","title":"Error Type"}},"type":"object","required":["loc","msg","type"],"title":"ValidationError"}},"securitySchemes":{"OAuth2PasswordBearer":{"type":"oauth2","flows":{"password":{"scopes":{},"tokenUrl":"/usuarios/login"}}}}}}
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Fijini.ai API",
+    "description": "Backend principal de Fijini.ai - motor de predicción y gestión de apuestas",
+    "version": "2.0.0"
+  },
+  "paths": {
+    "/usuarios/registro": {
+      "post": {
+        "tags": [
+          "Usuarios"
+        ],
+        "summary": "Registrar Usuario",
+        "operationId": "registrar_usuario_usuarios_registro_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsuarioCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/usuarios/login": {
+      "post": {
+        "tags": [
+          "Usuarios"
+        ],
+        "summary": "Login",
+        "description": "Autentica al usuario usando OAuth2PasswordRequestForm.",
+        "operationId": "login_usuarios_login_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_login_usuarios_login_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/usuarios/me": {
+      "get": {
+        "tags": [
+          "Usuarios",
+          "Usuarios"
+        ],
+        "summary": "Leer Usuario Actual",
+        "description": "Devuelve la información del usuario actualmente autenticado.\nRequiere un token JWT válido obtenido desde `/usuarios/login`.",
+        "operationId": "leer_usuario_actual_usuarios_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioOut"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/partidos": {
+      "get": {
+        "tags": [
+          "Partidos"
+        ],
+        "summary": "Listar Partidos Endpoint",
+        "operationId": "listar_partidos_endpoint_partidos_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "liga",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filtro opcional por liga (coincidencia parcial, case-insensitive).",
+              "title": "Liga"
+            },
+            "description": "Filtro opcional por liga (coincidencia parcial, case-insensitive)."
+          },
+          {
+            "name": "fecha_operativa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fecha operativa UTC (YYYY-MM-DD). Por defecto usa hoy UTC y devuelve solo ese día.",
+              "title": "Fecha Operativa"
+            },
+            "description": "Fecha operativa UTC (YYYY-MM-DD). Por defecto usa hoy UTC y devuelve solo ese día."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PartidoResponse"
+                  },
+                  "title": "Response Listar Partidos Endpoint Partidos Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/partidos/ligas": {
+      "get": {
+        "tags": [
+          "Partidos"
+        ],
+        "summary": "Listar Ligas Disponibles Endpoint",
+        "operationId": "listar_ligas_disponibles_endpoint_partidos_ligas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response Listar Ligas Disponibles Endpoint Partidos Ligas Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/partidos/{partido_id}/recomendaciones": {
+      "get": {
+        "tags": [
+          "Partidos"
+        ],
+        "summary": "Recomendar Partido Endpoint",
+        "operationId": "recomendar_partido_endpoint_partidos__partido_id__recomendaciones_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "partido_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Partido Id"
+            }
+          },
+          {
+            "name": "cantidad",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Cantidad"
+            }
+          },
+          {
+            "name": "min_probabilidad",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "default": 0.4,
+              "title": "Min Probabilidad"
+            }
+          },
+          {
+            "name": "auto_preparar",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Si true, completa stats faltantes y genera/reutiliza analisis reciente antes de calcular recomendaciones.",
+              "default": true,
+              "title": "Auto Preparar"
+            },
+            "description": "Si true, completa stats faltantes y genera/reutiliza analisis reciente antes de calcular recomendaciones."
+          },
+          {
+            "name": "lookback_partidos",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 3,
+              "default": 8,
+              "title": "Lookback Partidos"
+            }
+          },
+          {
+            "name": "max_edad_analisis_min",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1440,
+              "minimum": 5,
+              "default": 240,
+              "title": "Max Edad Analisis Min"
+            }
+          },
+          {
+            "name": "fecha_operativa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fecha operativa (UTC) en formato YYYY-MM-DD. Por defecto usa la fecha actual UTC.",
+              "title": "Fecha Operativa"
+            },
+            "description": "Fecha operativa (UTC) en formato YYYY-MM-DD. Por defecto usa la fecha actual UTC."
+          },
+          {
+            "name": "estricto_hoy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Debe permanecer en true. Por hardening, no se permite desactivar la restricción de mismo día operativo UTC.",
+              "default": true,
+              "title": "Estricto Hoy"
+            },
+            "description": "Debe permanecer en true. Por hardening, no se permite desactivar la restricción de mismo día operativo UTC."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApuestasRecomendadasCategorizadas"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/partidos/{partido_id}": {
+      "get": {
+        "tags": [
+          "Partidos"
+        ],
+        "summary": "Obtener Partido Endpoint",
+        "operationId": "obtener_partido_endpoint_partidos__partido_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "partido_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Partido Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartidoResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/partidos/analizar": {
+      "post": {
+        "tags": [
+          "Partidos"
+        ],
+        "summary": "Analizar Partido Endpoint",
+        "description": "Analiza un partido entre dos equipos usando el modelo B2 (XGBoost calibrado).\nRequiere que el partido exista en la DB con un match_id válido.\nGuarda automáticamente el resultado en la base de datos.",
+        "operationId": "analizar_partido_endpoint_partidos_analizar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartidoAnalisisRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartidoAnalisisResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/apuestas": {
+      "post": {
+        "tags": [
+          "Apuestas"
+        ],
+        "summary": "Crear una apuesta",
+        "description": "Crea una nueva apuesta asociada a un usuario y a un partido.",
+        "operationId": "crear_apuesta_endpoint_apuestas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApuestaCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApuestaResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/apuestas/historial": {
+      "get": {
+        "tags": [
+          "Apuestas"
+        ],
+        "summary": "Historial de apuestas",
+        "description": "Devuelve el historial de apuestas con paginación y filtros opcionales.",
+        "operationId": "historial_apuestas_endpoint_apuestas_historial_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Número de página (>= 1)",
+              "default": 1,
+              "title": "Page"
+            },
+            "description": "Número de página (>= 1)"
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Cantidad de apuestas por página",
+              "default": 20,
+              "title": "Page Size"
+            },
+            "description": "Cantidad de apuestas por página"
+          },
+          {
+            "name": "estado",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EstadoApuesta"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filtrar por estado (pendiente, ganada, perdida, anulada).",
+              "title": "Estado"
+            },
+            "description": "Filtrar por estado (pendiente, ganada, perdida, anulada)."
+          },
+          {
+            "name": "fecha_desde",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fecha mínima de la apuesta (YYYY-MM-DD). Requiere que el modelo Apuesta tenga un campo de fecha.",
+              "title": "Fecha Desde"
+            },
+            "description": "Fecha mínima de la apuesta (YYYY-MM-DD). Requiere que el modelo Apuesta tenga un campo de fecha."
+          },
+          {
+            "name": "fecha_hasta",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fecha máxima de la apuesta (YYYY-MM-DD).",
+              "title": "Fecha Hasta"
+            },
+            "description": "Fecha máxima de la apuesta (YYYY-MM-DD)."
+          },
+          {
+            "name": "partido_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filtrar por ID de partido.",
+              "title": "Partido Id"
+            },
+            "description": "Filtrar por ID de partido."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApuestaHistorialResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/apuestas/recomendar": {
+      "get": {
+        "tags": [
+          "Apuestas"
+        ],
+        "summary": "Recomendación de apuestas",
+        "description": "Devuelve una lista de apuestas recomendadas generadas por el motor de Fijini.ai.",
+        "operationId": "recomendar_apuestas_apuestas_recomendar_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cantidad",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 20,
+              "minimum": 1,
+              "description": "Cantidad de apuestas a recomendar.",
+              "default": 2,
+              "title": "Cantidad"
+            },
+            "description": "Cantidad de apuestas a recomendar."
+          },
+          {
+            "name": "min_probabilidad",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "description": "Probabilidad mínima (0.0 - 1.0) para filtrar apuestas.",
+              "default": 0.5,
+              "title": "Min Probabilidad"
+            },
+            "description": "Probabilidad mínima (0.0 - 1.0) para filtrar apuestas."
+          },
+          {
+            "name": "fecha_operativa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fecha operativa (UTC) en formato YYYY-MM-DD. Por defecto usa la fecha actual en UTC.",
+              "title": "Fecha Operativa"
+            },
+            "description": "Fecha operativa (UTC) en formato YYYY-MM-DD. Por defecto usa la fecha actual en UTC."
+          },
+          {
+            "name": "estricto_hoy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Debe permanecer en true. Por hardening, no se permite desactivar el filtro de mismo día operativo UTC.",
+              "default": true,
+              "title": "Estricto Hoy"
+            },
+            "description": "Debe permanecer en true. Por hardening, no se permite desactivar el filtro de mismo día operativo UTC."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lista de apuestas recomendadas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApuestaRecomendada"
+                  },
+                  "title": "Response Recomendar Apuestas Apuestas Recomendar Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/apuestas/recomendar/categorizadas": {
+      "get": {
+        "tags": [
+          "Apuestas"
+        ],
+        "summary": "Recomendación de apuestas categorizadas",
+        "description": "Devuelve apuestas recomendadas clasificadas en Pro, Valor y Soñadoras según el perfil de riesgo y el valor esperado.",
+        "operationId": "recomendar_apuestas_categorizadas_apuestas_recomendar_categorizadas_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cantidad",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "Cantidad máxima total de apuestas a considerar.",
+              "default": 10,
+              "title": "Cantidad"
+            },
+            "description": "Cantidad máxima total de apuestas a considerar."
+          },
+          {
+            "name": "min_probabilidad",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "description": "Probabilidad mínima (0.0 - 1.0) para filtrar apuestas antes de clasificar.",
+              "default": 0.4,
+              "title": "Min Probabilidad"
+            },
+            "description": "Probabilidad mínima (0.0 - 1.0) para filtrar apuestas antes de clasificar."
+          },
+          {
+            "name": "fecha_operativa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fecha operativa (UTC) en formato YYYY-MM-DD. Por defecto usa la fecha actual en UTC.",
+              "title": "Fecha Operativa"
+            },
+            "description": "Fecha operativa (UTC) en formato YYYY-MM-DD. Por defecto usa la fecha actual en UTC."
+          },
+          {
+            "name": "estricto_hoy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Debe permanecer en true. Por hardening, no se permite desactivar el filtro de mismo día operativo UTC.",
+              "default": true,
+              "title": "Estricto Hoy"
+            },
+            "description": "Debe permanecer en true. Por hardening, no se permite desactivar el filtro de mismo día operativo UTC."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApuestasRecomendadasCategorizadas"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/apuestas/{apuesta_id}": {
+      "get": {
+        "tags": [
+          "Apuestas"
+        ],
+        "summary": "Obtener detalle de una apuesta",
+        "description": "Devuelve la información completa de una apuesta por su ID.",
+        "operationId": "obtener_apuesta_endpoint_apuestas__apuesta_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "apuesta_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Apuesta Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApuestaResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Apuestas"
+        ],
+        "summary": "Actualizar estado de una apuesta",
+        "description": "Actualiza únicamente el estado de una apuesta (pendiente, ganada, perdida, anulada).",
+        "operationId": "actualizar_estado_apuesta_endpoint_apuestas__apuesta_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "apuesta_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Apuesta Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApuestaUpdateEstado"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApuestaResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/partidos-admin/partidos": {
+      "get": {
+        "tags": [
+          "Partidos (admin)"
+        ],
+        "summary": "Listar Partidos",
+        "description": "Devuelve la lista de partidos almacenados en la base de datos.\nLos campos stats_local y stats_visitante se devuelven como diccionarios.",
+        "operationId": "listar_partidos_partidos_admin_partidos_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PartidoResponse"
+                  },
+                  "type": "array",
+                  "title": "Response Listar Partidos Partidos Admin Partidos Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Partidos (admin)"
+        ],
+        "summary": "Crear Partido",
+        "operationId": "crear_partido_partidos_admin_partidos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartidoCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartidoResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/partidos-admin/partidos/{id}": {
+      "get": {
+        "tags": [
+          "Partidos (admin)"
+        ],
+        "summary": "Obtener Partido",
+        "description": "Devuelve un partido por ID o 404 si no existe.",
+        "operationId": "obtener_partido_partidos_admin_partidos__id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartidoResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analisis/exportar": {
+      "get": {
+        "tags": [
+          "Analisis"
+        ],
+        "summary": "Exportar Analisis",
+        "description": "Exporta el historial de análisis en formato CSV o JSON.\nManeja valores None de forma segura para evitar errores.",
+        "operationId": "exportar_analisis_analisis_exportar_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "formato",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(csv|json)$",
+              "default": "csv",
+              "title": "Formato"
+            }
+          },
+          {
+            "name": "equipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Equipo"
+            }
+          },
+          {
+            "name": "fecha_desde",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Desde"
+            }
+          },
+          {
+            "name": "fecha_hasta",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Hasta"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exportación CSV o JSON",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/csv": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analisis/historial": {
+      "get": {
+        "tags": [
+          "Analisis"
+        ],
+        "summary": "Obtener Historial",
+        "description": "Obtiene el historial de análisis con filtros y paginación.\nCorrige posibles valores None para evitar errores de validación.",
+        "operationId": "obtener_historial_analisis_historial_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "equipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Equipo"
+            }
+          },
+          {
+            "name": "fecha_desde",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Desde"
+            }
+          },
+          {
+            "name": "fecha_hasta",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fecha Hasta"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 10,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalisisHistorialResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analisis/stats/resumen": {
+      "get": {
+        "tags": [
+          "Analisis"
+        ],
+        "summary": "Estadisticas Globales",
+        "description": "Obtiene estadísticas resumidas del sistema de análisis.\n\nReturns:\n    Diccionario con métricas clave:\n    - Total de análisis realizados\n    - Confianza promedio\n    - Kelly stake promedio\n    - Distribución de recomendaciones\n    - Top equipos analizados",
+        "operationId": "estadisticas_globales_analisis_stats_resumen_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/analisis/bulk": {
+      "delete": {
+        "tags": [
+          "Analisis"
+        ],
+        "summary": "Eliminar Analisis Masivo",
+        "description": "Elimina múltiples análisis de una vez.\n\nArgs:\n    ids: Lista de IDs a eliminar\n    \nReturns:\n    Diccionario con cantidad de registros eliminados\n    \nRaises:\n    HTTPException 400: Si la lista de IDs está vacía",
+        "operationId": "eliminar_analisis_masivo_analisis_bulk_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array",
+                "title": "Ids"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/analisis/{analisis_id}": {
+      "get": {
+        "tags": [
+          "Analisis"
+        ],
+        "summary": "Obtener Analisis Detalle",
+        "description": "Obtiene el detalle completo de un análisis específico.\n\nArgs:\n    analisis_id: ID único del análisis\n    \nReturns:\n    Detalles completos del análisis incluyendo información del partido\n    \nRaises:\n    HTTPException 404: Si el análisis no existe",
+        "operationId": "obtener_analisis_detalle_analisis__analisis_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "analisis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Analisis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalisisDetalle"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Analisis"
+        ],
+        "summary": "Eliminar Analisis",
+        "description": "Elimina un análisis específico del historial.\n\nArgs:\n    analisis_id: ID del análisis a eliminar\n    \nReturns:\n    204 No Content si se eliminó correctamente\n    \nRaises:\n    HTTPException 404: Si el análisis no existe",
+        "operationId": "eliminar_analisis_analisis__analisis_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "analisis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Analisis Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/market/value-signals": {
+      "get": {
+        "tags": [
+          "Market"
+        ],
+        "summary": "List Value Signals",
+        "operationId": "list_value_signals_market_value_signals_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "snapshot_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot Date"
+            }
+          },
+          {
+            "name": "market_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Market Id"
+            }
+          },
+          {
+            "name": "min_edge",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 0.0,
+              "title": "Min Edge"
+            }
+          },
+          {
+            "name": "min_ev",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 0.0,
+              "title": "Min Ev"
+            }
+          },
+          {
+            "name": "only_complete_baseline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Only Complete Baseline"
+            }
+          },
+          {
+            "name": "include_incomplete",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Incomplete"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response List Value Signals Market Value Signals Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/papertrade/pick": {
+      "post": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Pick",
+        "operationId": "papertrade_pick_papertrade_pick_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Papertrade Pick Papertrade Pick Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/papertrade/settle": {
+      "post": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Settle",
+        "operationId": "papertrade_settle_papertrade_settle_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Papertrade Settle Papertrade Settle Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/papertrade/pending": {
+      "get": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Pending",
+        "operationId": "papertrade_pending_papertrade_pending_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "snapshot_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot Date"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Papertrade Pending Papertrade Pending Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/papertrade/fixtures-results": {
+      "post": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Upsert Fixtures Results",
+        "operationId": "papertrade_upsert_fixtures_results_papertrade_fixtures_results_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixturesResultsUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FixturesResultsUpsertResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/papertrade/sync-results": {
+      "post": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Sync Results",
+        "operationId": "papertrade_sync_results_papertrade_sync_results_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Dry Run"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SyncResultsRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Papertrade Sync Results Papertrade Sync Results Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/papertrade/sync-odds": {
+      "post": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Sync Odds",
+        "operationId": "papertrade_sync_odds_papertrade_sync_odds_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncOddsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Papertrade Sync Odds Papertrade Sync Odds Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/papertrade/value-report": {
+      "get": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Value Report",
+        "operationId": "papertrade_value_report_papertrade_value_report_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "fixture_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Fixture Id"
+            }
+          },
+          {
+            "name": "bookmaker_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 11,
+              "title": "Bookmaker Id"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ValueReportSource"
+                }
+              ],
+              "default": "api_football",
+              "title": "Source"
+            }
+          },
+          {
+            "name": "prefer_is_closing",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Prefer Is Closing"
+            }
+          },
+          {
+            "name": "min_prob",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "default": 0.4,
+              "title": "Min Prob"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValueReportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/papertrade/summary": {
+      "get": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Summary",
+        "operationId": "papertrade_summary_papertrade_summary_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "snapshot_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Papertrade Summary Papertrade Summary Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/papertrade/bets": {
+      "get": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Bets",
+        "operationId": "papertrade_bets_papertrade_bets_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "snapshot_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Snapshot Date"
+            }
+          },
+          {
+            "name": "market_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Market Id"
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "win",
+                    "loss"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Papertrade Bets Papertrade Bets Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/papertrade/calibration-report": {
+      "get": {
+        "tags": [
+          "Papertrade"
+        ],
+        "summary": "Papertrade Calibration Report",
+        "description": "Calibration monitoring: reliability diagram data, Brier, log-loss, ECE.\n\nComputes metrics from settled prematch_value_signals rows where\noutcome IS NOT NULL.  Groups predicted probabilities into buckets\nof *bucket_width* and compares predicted vs. observed rates.",
+        "operationId": "papertrade_calibration_report_papertrade_calibration_report_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "market_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Market Id"
+            }
+          },
+          {
+            "name": "bucket_width",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 0.5,
+              "minimum": 0.01,
+              "default": 0.1,
+              "title": "Bucket Width"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Papertrade Calibration Report Papertrade Calibration Report Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pipeline/runs": {
+      "post": {
+        "tags": [
+          "Pipeline Control"
+        ],
+        "summary": "Create Pipeline Run",
+        "operationId": "create_pipeline_run_pipeline_runs_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PipelineRunCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Pipeline Control"
+        ],
+        "summary": "List Pipeline Runs",
+        "operationId": "list_pipeline_runs_pipeline_runs_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRunsListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pipeline/runs/{run_id}": {
+      "get": {
+        "tags": [
+          "Pipeline Control"
+        ],
+        "summary": "Get Pipeline Run",
+        "operationId": "get_pipeline_run_pipeline_runs__run_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineRunResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pipeline/observability": {
+      "get": {
+        "tags": [
+          "Pipeline Control"
+        ],
+        "summary": "Pipeline Observability",
+        "operationId": "pipeline_observability_pipeline_observability_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "stale_after_minutes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10080,
+              "minimum": 1,
+              "default": 180,
+              "title": "Stale After Minutes"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Pipeline Observability Pipeline Observability Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pipeline/scheduler": {
+      "get": {
+        "tags": [
+          "Pipeline Control"
+        ],
+        "summary": "Pipeline Scheduler Status",
+        "operationId": "pipeline_scheduler_status_pipeline_scheduler_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Pipeline Scheduler Status Pipeline Scheduler Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/pipeline/scheduler/start": {
+      "post": {
+        "tags": [
+          "Pipeline Control"
+        ],
+        "summary": "Pipeline Scheduler Start",
+        "operationId": "pipeline_scheduler_start_pipeline_scheduler_start_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Pipeline Scheduler Start Pipeline Scheduler Start Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/pipeline/scheduler/stop": {
+      "post": {
+        "tags": [
+          "Pipeline Control"
+        ],
+        "summary": "Pipeline Scheduler Stop",
+        "operationId": "pipeline_scheduler_stop_pipeline_scheduler_stop_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Pipeline Scheduler Stop Pipeline Scheduler Stop Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/system/health": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Health Check",
+        "description": "Verifica que todos los sistemas estén operativos.\n\nReturns:\n    Diccionario con estado de cada componente:\n    - status: \"ok\" o \"degraded\"\n    - version: Versión del sistema\n    - database: Estado de la BD\n    - analysis: Estado del servicio de análisis (modelo B2)\n    - timestamp: Marca de tiempo ISO\n\nExample Response:\n    {\n        \"status\": \"ok\",\n        \"version\": \"2.0.0\",\n        \"database\": \"connected\",\n        \"analysis\": \"operational\",\n        \"timestamp\": \"2025-11-02T15:30:00.123456\"\n    }",
+        "operationId": "health_check_system_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system/info": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "System Info",
+        "description": "Obtiene información general del sistema.\n\nReturns:\n    Información sobre tablas, registros y configuración",
+        "operationId": "system_info_system_info_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system/db/tables": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "List Tables",
+        "description": "Lista todas las tablas de la base de datos.\n\nReturns:\n    Lista de tablas y sus registros",
+        "operationId": "list_tables_system_db_tables_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/system/guardrails/metrics": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Recommendation Guardrails Metrics Endpoint",
+        "operationId": "recommendation_guardrails_metrics_endpoint_system_guardrails_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/": {
+      "get": {
+        "summary": "Root",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Health Check",
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AnalisisDetalle": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "partido_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partido Id"
+          },
+          "equipo_local": {
+            "type": "string",
+            "title": "Equipo Local"
+          },
+          "equipo_visitante": {
+            "type": "string",
+            "title": "Equipo Visitante"
+          },
+          "fecha_analisis": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fecha Analisis"
+          },
+          "probabilidad_local": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probabilidad Local"
+          },
+          "probabilidad_empate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probabilidad Empate"
+          },
+          "probabilidad_visitante": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probabilidad Visitante"
+          },
+          "confianza": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confianza"
+          },
+          "kelly_stake": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kelly Stake"
+          },
+          "recomendacion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recomendacion"
+          },
+          "partido_detalles": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartidoDetalle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "equipo_local",
+          "equipo_visitante",
+          "fecha_analisis"
+        ],
+        "title": "AnalisisDetalle"
+      },
+      "AnalisisHistorialResponse": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total_pages": {
+            "type": "integer",
+            "title": "Total Pages"
+          },
+          "has_next": {
+            "type": "boolean",
+            "title": "Has Next"
+          },
+          "has_prev": {
+            "type": "boolean",
+            "title": "Has Prev"
+          },
+          "analisis": {
+            "items": {
+              "$ref": "#/components/schemas/AnalisisItem"
+            },
+            "type": "array",
+            "title": "Analisis"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "page",
+          "page_size",
+          "total_pages",
+          "has_next",
+          "has_prev",
+          "analisis"
+        ],
+        "title": "AnalisisHistorialResponse"
+      },
+      "AnalisisItem": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "fecha": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fecha"
+          },
+          "local": {
+            "type": "string",
+            "title": "Local"
+          },
+          "visitante": {
+            "type": "string",
+            "title": "Visitante"
+          },
+          "probabilidades": {
+            "type": "object",
+            "title": "Probabilidades"
+          },
+          "confianza": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confianza"
+          },
+          "kelly_stake": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kelly Stake"
+          },
+          "recomendacion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recomendacion"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "fecha",
+          "local",
+          "visitante",
+          "probabilidades"
+        ],
+        "title": "AnalisisItem"
+      },
+      "ApuestaCreate": {
+        "properties": {
+          "partido_id": {
+            "type": "integer",
+            "title": "Partido Id"
+          },
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "monto": {
+            "type": "number",
+            "title": "Monto"
+          }
+        },
+        "type": "object",
+        "required": [
+          "partido_id",
+          "tipo",
+          "monto"
+        ],
+        "title": "ApuestaCreate",
+        "description": "Esquema de entrada para crear una apuesta.\nusuario_id se obtiene del token autenticado (no del body)."
+      },
+      "ApuestaHistorialResponse": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total_pages": {
+            "type": "integer",
+            "title": "Total Pages"
+          },
+          "has_next": {
+            "type": "boolean",
+            "title": "Has Next"
+          },
+          "has_prev": {
+            "type": "boolean",
+            "title": "Has Prev"
+          },
+          "apuestas": {
+            "items": {
+              "$ref": "#/components/schemas/ApuestaResponse"
+            },
+            "type": "array",
+            "title": "Apuestas"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "page",
+          "page_size",
+          "total_pages",
+          "has_next",
+          "has_prev",
+          "apuestas"
+        ],
+        "title": "ApuestaHistorialResponse"
+      },
+      "ApuestaRecomendada": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "partido_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partido Id"
+          },
+          "partido": {
+            "type": "string",
+            "title": "Partido"
+          },
+          "mercado": {
+            "type": "string",
+            "title": "Mercado"
+          },
+          "pick": {
+            "type": "string",
+            "title": "Pick"
+          },
+          "probabilidad": {
+            "type": "number",
+            "title": "Probabilidad"
+          },
+          "cuota": {
+            "type": "number",
+            "title": "Cuota"
+          },
+          "liga": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liga"
+          },
+          "origen": {
+            "type": "string",
+            "title": "Origen",
+            "default": "simulado"
+          },
+          "categoria": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CategoriaApuesta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "riesgo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NivelRiesgo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ev": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ev"
+          },
+          "stake_sugerido": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stake Sugerido"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "partido",
+          "mercado",
+          "pick",
+          "probabilidad",
+          "cuota"
+        ],
+        "title": "ApuestaRecomendada"
+      },
+      "ApuestaResponse": {
+        "properties": {
+          "partido_id": {
+            "type": "integer",
+            "title": "Partido Id"
+          },
+          "tipo": {
+            "type": "string",
+            "title": "Tipo"
+          },
+          "monto": {
+            "type": "number",
+            "title": "Monto"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "usuario_id": {
+            "type": "integer",
+            "title": "Usuario Id"
+          },
+          "estado": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EstadoApuesta"
+              }
+            ],
+            "default": "pendiente"
+          }
+        },
+        "type": "object",
+        "required": [
+          "partido_id",
+          "tipo",
+          "monto",
+          "id",
+          "usuario_id"
+        ],
+        "title": "ApuestaResponse"
+      },
+      "ApuestaUpdateEstado": {
+        "properties": {
+          "estado": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EstadoApuesta"
+              }
+            ],
+            "description": "Nuevo estado de la apuesta (pendiente, ganada, perdida, anulada)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "estado"
+        ],
+        "title": "ApuestaUpdateEstado"
+      },
+      "ApuestasRecomendadasCategorizadas": {
+        "properties": {
+          "pro": {
+            "items": {
+              "$ref": "#/components/schemas/ApuestaRecomendada"
+            },
+            "type": "array",
+            "title": "Pro"
+          },
+          "valor": {
+            "items": {
+              "$ref": "#/components/schemas/ApuestaRecomendada"
+            },
+            "type": "array",
+            "title": "Valor"
+          },
+          "sonadoras": {
+            "items": {
+              "$ref": "#/components/schemas/ApuestaRecomendada"
+            },
+            "type": "array",
+            "title": "Sonadoras"
+          }
+        },
+        "type": "object",
+        "title": "ApuestasRecomendadasCategorizadas",
+        "description": "Respuesta agrupada por categoría de riesgo:\n- pro: apuestas núcleo de estrategia\n- valor: apuestas de valor con riesgo medio\n- sonadoras: cuotas altas / bug respaldadas por el modelo"
+      },
+      "Body_login_usuarios_login_post": {
+        "properties": {
+          "grant_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "password"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grant Type"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "default": ""
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Secret"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "Body_login_usuarios_login_post"
+      },
+      "CategoriaApuesta": {
+        "type": "string",
+        "enum": [
+          "pro",
+          "valor",
+          "sonadora"
+        ],
+        "title": "CategoriaApuesta"
+      },
+      "EstadoApuesta": {
+        "type": "string",
+        "enum": [
+          "pendiente",
+          "ganada",
+          "perdida",
+          "anulada"
+        ],
+        "title": "EstadoApuesta"
+      },
+      "FixtureResultUpsertItem": {
+        "properties": {
+          "fixture_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Fixture Id"
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Status"
+          },
+          "goals_home": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals Home"
+          },
+          "goals_away": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals Away"
+          },
+          "kickoff_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kickoff Utc"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fixture_id",
+          "status"
+        ],
+        "title": "FixtureResultUpsertItem"
+      },
+      "FixturesResultsUpsertRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FixtureResultUpsertItem"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "FixturesResultsUpsertRequest"
+      },
+      "FixturesResultsUpsertResponse": {
+        "properties": {
+          "upserted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Upserted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "upserted"
+        ],
+        "title": "FixturesResultsUpsertResponse"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "KellyInfo": {
+        "properties": {
+          "apuesta_sugerida": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apuesta Sugerida"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "ev": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ev"
+          },
+          "recomendacion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recomendacion"
+          }
+        },
+        "type": "object",
+        "title": "KellyInfo"
+      },
+      "NivelRiesgo": {
+        "type": "string",
+        "enum": [
+          "bajo",
+          "medio",
+          "alto"
+        ],
+        "title": "NivelRiesgo"
+      },
+      "PartidoAnalisisRequest": {
+        "properties": {
+          "equipo_local": {
+            "type": "string",
+            "title": "Equipo Local",
+            "example": "River Plate"
+          },
+          "equipo_visitante": {
+            "type": "string",
+            "title": "Equipo Visitante",
+            "example": "Boca Juniors"
+          },
+          "liga": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liga",
+            "example": "Liga Profesional"
+          },
+          "fecha": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fecha"
+          },
+          "usar_api": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usar Api",
+            "default": false
+          },
+          "api_tipo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Tipo",
+            "default": "football_data"
+          },
+          "iteraciones": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iteraciones",
+            "default": 5000
+          },
+          "bankroll": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bankroll",
+            "default": 1000.0
+          },
+          "stats_local": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stats Local"
+          },
+          "stats_visitante": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stats Visitante"
+          }
+        },
+        "type": "object",
+        "required": [
+          "equipo_local",
+          "equipo_visitante"
+        ],
+        "title": "PartidoAnalisisRequest"
+      },
+      "PartidoAnalisisResponse": {
+        "properties": {
+          "equipo_local": {
+            "type": "string",
+            "title": "Equipo Local"
+          },
+          "equipo_visitante": {
+            "type": "string",
+            "title": "Equipo Visitante"
+          },
+          "prediccion": {
+            "$ref": "#/components/schemas/PartidoPrediccion"
+          },
+          "confianza": {
+            "type": "number",
+            "title": "Confianza"
+          },
+          "stats_local": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stats Local"
+          },
+          "stats_visitante": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stats Visitante"
+          },
+          "kelly": {
+            "$ref": "#/components/schemas/KellyInfo"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Timestamp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "equipo_local",
+          "equipo_visitante",
+          "prediccion",
+          "confianza",
+          "kelly",
+          "timestamp"
+        ],
+        "title": "PartidoAnalisisResponse"
+      },
+      "PartidoCreate": {
+        "properties": {
+          "equipo_local": {
+            "type": "string",
+            "title": "Equipo Local",
+            "example": "River Plate"
+          },
+          "equipo_visitante": {
+            "type": "string",
+            "title": "Equipo Visitante",
+            "example": "Boca Juniors"
+          },
+          "liga": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liga",
+            "example": "Liga Profesional"
+          },
+          "fecha": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fecha"
+          },
+          "match_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Id"
+          },
+          "stats_local": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stats Local"
+          },
+          "stats_visitante": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stats Visitante"
+          }
+        },
+        "type": "object",
+        "required": [
+          "equipo_local",
+          "equipo_visitante"
+        ],
+        "title": "PartidoCreate"
+      },
+      "PartidoDetalle": {
+        "properties": {
+          "liga": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liga"
+          },
+          "fecha_partido": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fecha Partido"
+          },
+          "estadisticas": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estadisticas"
+          }
+        },
+        "type": "object",
+        "title": "PartidoDetalle"
+      },
+      "PartidoPrediccion": {
+        "properties": {
+          "win_prob_local": {
+            "type": "number",
+            "title": "Win Prob Local"
+          },
+          "draw_prob": {
+            "type": "number",
+            "title": "Draw Prob"
+          },
+          "win_prob_visitante": {
+            "type": "number",
+            "title": "Win Prob Visitante"
+          }
+        },
+        "type": "object",
+        "required": [
+          "win_prob_local",
+          "draw_prob",
+          "win_prob_visitante"
+        ],
+        "title": "PartidoPrediccion"
+      },
+      "PartidoResponse": {
+        "properties": {
+          "equipo_local": {
+            "type": "string",
+            "title": "Equipo Local",
+            "example": "River Plate"
+          },
+          "equipo_visitante": {
+            "type": "string",
+            "title": "Equipo Visitante",
+            "example": "Boca Juniors"
+          },
+          "liga": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liga",
+            "example": "Liga Profesional"
+          },
+          "fecha": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fecha"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "match_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Id"
+          },
+          "stats_local": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stats Local"
+          },
+          "stats_visitante": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stats Visitante"
+          },
+          "kickoff_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kickoff Utc"
+          },
+          "operating_day_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Day Utc"
+          },
+          "provider_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Status"
+          },
+          "status_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Category"
+          }
+        },
+        "type": "object",
+        "required": [
+          "equipo_local",
+          "equipo_visitante",
+          "id"
+        ],
+        "title": "PartidoResponse"
+      },
+      "PickRequest": {
+        "properties": {
+          "snapshot_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Date"
+          },
+          "market_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Id"
+          },
+          "min_edge": {
+            "type": "number",
+            "title": "Min Edge",
+            "default": 0.03
+          },
+          "min_ev": {
+            "type": "number",
+            "title": "Min Ev",
+            "default": 0.02
+          },
+          "only_complete_baseline": {
+            "type": "boolean",
+            "title": "Only Complete Baseline",
+            "default": true
+          },
+          "include_incomplete": {
+            "type": "boolean",
+            "title": "Include Incomplete",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "default": 10
+          },
+          "min_odds": {
+            "type": "number",
+            "minimum": 1.01,
+            "title": "Min Odds",
+            "default": 1.1
+          },
+          "max_odds": {
+            "type": "number",
+            "minimum": 1.01,
+            "title": "Max Odds",
+            "default": 8.0
+          },
+          "max_bets_per_fixture": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Max Bets Per Fixture",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "title": "PickRequest"
+      },
+      "PipelineRunCreateRequest": {
+        "properties": {
+          "operating_day_utc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Day Utc",
+            "description": "Día operativo UTC en formato YYYY-MM-DD. Por defecto usa hoy UTC."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "description": "Si true, evita pasos con side effects.",
+            "default": false
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "description": "Si true, ignora reutilización de runs pending/running para el mismo operating_day_utc + dry_run.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "PipelineRunCreateRequest"
+      },
+      "PipelineRunResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "operating_day_utc": {
+            "type": "string",
+            "title": "Operating Day Utc"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "success",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "trigger_source": {
+            "type": "string",
+            "title": "Trigger Source"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run"
+          },
+          "created_at_utc": {
+            "type": "string",
+            "title": "Created At Utc"
+          },
+          "started_at_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At Utc"
+          },
+          "finished_at_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At Utc"
+          },
+          "updated_at_utc": {
+            "type": "string",
+            "title": "Updated At Utc"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "summary": {
+            "type": "object",
+            "title": "Summary"
+          },
+          "logs": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Logs"
+          },
+          "reused": {
+            "type": "boolean",
+            "title": "Reused",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "operating_day_utc",
+          "status",
+          "trigger_source",
+          "dry_run",
+          "created_at_utc",
+          "updated_at_utc"
+        ],
+        "title": "PipelineRunResponse"
+      },
+      "PipelineRunsListResponse": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PipelineRunResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "items"
+        ],
+        "title": "PipelineRunsListResponse"
+      },
+      "SyncOddsRequest": {
+        "properties": {
+          "fixture_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Fixture Ids"
+          },
+          "bookmaker_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Bookmaker Id",
+            "default": 11
+          },
+          "captured_at_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At Utc"
+          },
+          "is_closing": {
+            "type": "boolean",
+            "title": "Is Closing",
+            "default": false
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "api_football"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fixture_ids"
+        ],
+        "title": "SyncOddsRequest"
+      },
+      "SyncResultsRequest": {
+        "properties": {
+          "fixture_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fixture Ids"
+          }
+        },
+        "type": "object",
+        "title": "SyncResultsRequest"
+      },
+      "TokenResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "bearer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token"
+        ],
+        "title": "TokenResponse"
+      },
+      "UsuarioCreate": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "UsuarioCreate"
+      },
+      "UsuarioOut": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "id"
+        ],
+        "title": "UsuarioOut",
+        "description": "Esquema de salida para mostrar los datos públicos del usuario\n(por ejemplo en /usuarios/me)."
+      },
+      "UsuarioResponse": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "id",
+          "is_active"
+        ],
+        "title": "UsuarioResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "ValueReportItem": {
+        "properties": {
+          "odds_snapshot_id": {
+            "type": "integer",
+            "title": "Odds Snapshot Id"
+          },
+          "fixture_id": {
+            "type": "integer",
+            "title": "Fixture Id"
+          },
+          "market_id": {
+            "type": "integer",
+            "title": "Market Id"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "selection_key": {
+            "type": "string",
+            "title": "Selection Key"
+          },
+          "provider_selection": {
+            "type": "string",
+            "title": "Provider Selection"
+          },
+          "bookmaker_id": {
+            "type": "integer",
+            "title": "Bookmaker Id"
+          },
+          "captured_at_utc": {
+            "type": "string",
+            "title": "Captured At Utc"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "is_closing": {
+            "type": "boolean",
+            "title": "Is Closing"
+          },
+          "odds": {
+            "type": "number",
+            "title": "Odds"
+          },
+          "implied_prob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Implied Prob"
+          },
+          "overround": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overround"
+          },
+          "devig_prob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Devig Prob"
+          },
+          "model_prob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Prob"
+          },
+          "ev": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ev"
+          },
+          "decision": {
+            "type": "boolean",
+            "title": "Decision"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "odds_snapshot_id",
+          "fixture_id",
+          "market_id",
+          "selection_key",
+          "provider_selection",
+          "bookmaker_id",
+          "captured_at_utc",
+          "source",
+          "is_closing",
+          "odds",
+          "decision",
+          "reason"
+        ],
+        "title": "ValueReportItem"
+      },
+      "ValueReportResponse": {
+        "properties": {
+          "fixture_id": {
+            "type": "integer",
+            "title": "Fixture Id"
+          },
+          "bookmaker_id": {
+            "type": "integer",
+            "title": "Bookmaker Id"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ValueReportSource"
+          },
+          "prefer_is_closing": {
+            "type": "boolean",
+            "title": "Prefer Is Closing"
+          },
+          "chosen_is_closing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Is Closing"
+          },
+          "as_of_captured_at_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of Captured At Utc"
+          },
+          "min_prob": {
+            "type": "number",
+            "title": "Min Prob"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/WarningItem"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ValueReportItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fixture_id",
+          "bookmaker_id",
+          "source",
+          "prefer_is_closing",
+          "min_prob",
+          "count"
+        ],
+        "title": "ValueReportResponse"
+      },
+      "ValueReportSource": {
+        "type": "string",
+        "const": "api_football",
+        "title": "ValueReportSource"
+      },
+      "WarningItem": {
+        "properties": {
+          "fixture_id": {
+            "type": "integer",
+            "title": "Fixture Id"
+          },
+          "market_id": {
+            "type": "integer",
+            "title": "Market Id"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/WarningReason"
+          },
+          "required_selection_count": {
+            "type": "integer",
+            "title": "Required Selection Count"
+          },
+          "closing_selection_count": {
+            "type": "integer",
+            "title": "Closing Selection Count"
+          },
+          "non_closing_selection_count": {
+            "type": "integer",
+            "title": "Non Closing Selection Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fixture_id",
+          "market_id",
+          "reason",
+          "required_selection_count",
+          "closing_selection_count",
+          "non_closing_selection_count"
+        ],
+        "title": "WarningItem"
+      },
+      "WarningReason": {
+        "type": "string",
+        "const": "incomplete market-line (no complete selection set)",
+        "title": "WarningReason"
+      }
+    },
+    "securitySchemes": {
+      "OAuth2PasswordBearer": {
+        "type": "oauth2",
+        "flows": {
+          "password": {
+            "scopes": {},
+            "tokenUrl": "/usuarios/login"
+          }
+        }
+      }
+    }
+  }
+}

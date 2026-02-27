@@ -9,7 +9,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.append(str(BASE_DIR))
 
 from backend import main  # noqa: E402
-from backend.routers import partidos  # noqa: E402
+from backend.routers import partidos, system  # noqa: E402
 from backend.schemas import PartidoAnalisisRequest  # noqa: E402
 
 
@@ -26,48 +26,63 @@ class _DummyDb:
         return _DummyQuery()
 
 
-def test_partidos_endpoint_hides_value_error_details(monkeypatch):
-    def _raise_value_error(*args, **kwargs):
-        raise ValueError("sensitive input detail")
-
-    monkeypatch.setattr(partidos, "features_from_stats", _raise_value_error)
-
+def test_partidos_endpoint_rejects_unknown_partido():
+    """When no partido is found by team name, return 422 (not leak internals)."""
     payload = PartidoAnalisisRequest(equipo_local="Team A", equipo_visitante="Team B")
     with pytest.raises(HTTPException) as exc_info:
         partidos.analizar_partido_endpoint(payload, db=_DummyDb())
 
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail == "Error en datos del partido."
+    assert exc_info.value.status_code == 422
+    assert "fixture mapping" in exc_info.value.detail.lower()
 
 
 def test_partidos_endpoint_hides_unexpected_error_details(monkeypatch):
-    def _ok_features(*args, **kwargs):
-        return {}
+    """Internal errors should return generic 500, not leak details."""
+
+    class _FakePartido:
+        id = 1
+        match_id = "12345"
+        equipo_local = "Team A"
+        equipo_visitante = "Team B"
+        stats_local_dict = {}
+        stats_visitante_dict = {}
+
+    class _PartidoQuery:
+        def filter(self, *a, **kw):
+            return self
+
+        def first(self):
+            return _FakePartido()
+
+    class _DbWithPartido:
+        def query(self, *a, **kw):
+            return _PartidoQuery()
 
     def _raise_runtime_error(*args, **kwargs):
         raise RuntimeError("sensitive internal detail")
 
-    monkeypatch.setattr(partidos, "features_from_stats", _ok_features)
-    monkeypatch.setattr(partidos, "analizar_partido_real", _raise_runtime_error)
+    monkeypatch.setattr(partidos, "_run_b2_all_markets", _raise_runtime_error)
 
     payload = PartidoAnalisisRequest(equipo_local="Team A", equipo_visitante="Team B")
     with pytest.raises(HTTPException) as exc_info:
-        partidos.analizar_partido_endpoint(payload, db=_DummyDb())
+        partidos.analizar_partido_endpoint(payload, db=_DbWithPartido())
 
     assert exc_info.value.status_code == 500
     assert exc_info.value.detail == "Error interno en el análisis."
 
 
-def test_main_health_check_hides_database_exception_details(monkeypatch):
-    class _BrokenSessionContext:
-        def __enter__(self):
+def test_system_health_check_hides_database_exception_details():
+    """The canonical /system/health endpoint returns degraded when the DB query fails."""
+
+    class _BrokenSession:
+        def execute(self, *a, **kw):
             raise RuntimeError("sensitive db error")
 
-        def __exit__(self, exc_type, exc, tb):
-            return False
+        def query(self, *a, **kw):
+            raise RuntimeError("sensitive db error")
 
-    monkeypatch.setattr(main.database, "SessionLocal", lambda: _BrokenSessionContext())
-
-    payload = main.health_check()
+    payload = system.health_check(db=_BrokenSession())
     assert payload["status"] == "degraded"
-    assert payload["database"] == "error"
+    assert payload["database"]["status"] == "error"
+    # Ensure the raw exception message is not leaked to the caller.
+    assert "sensitive" not in str(payload)

@@ -1,6 +1,6 @@
 import sqlite3
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import time
 from typing import Any, Optional
@@ -105,7 +105,75 @@ def set_cached_data(key: str, data: Any) -> None:
     except Exception as e:
         log_verbose(f"Error guardando caché para {key}: {e}", "ERROR")
 
-# Helpers DB adicionales (save_bet, get_bet_history - mueve aquí si se usan en múltiples lugares)
+# =============================================================================
+# UTILIDADES COMPARTIDAS (extraídas de routers y services para dedup)
+# =============================================================================
+
+def _to_utc_datetime(value: object) -> Optional[datetime]:
+    """Convert a value to a timezone-aware UTC datetime.
+
+    Historical data in this project is persisted as naive UTC datetimes.
+    If *value* is naive, it is assumed to be UTC.
+    """
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+    else:
+        return None
+
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def resolve_operating_day(
+    operating_date: Optional[date],
+    *,
+    now_utc: Optional[datetime] = None,
+) -> date:
+    """Resolve the operating day, defaulting to current UTC date.
+
+    Raises HTTPException 422 if *operating_date* does not match today (UTC).
+    """
+    from backend.services import recommendation_guardrails_metrics
+
+    if now_utc is None:
+        now_utc = datetime.now(timezone.utc)
+    today_utc = now_utc.date()
+    if operating_date is None:
+        return today_utc
+    if operating_date != today_utc:
+        recommendation_guardrails_metrics.increment(
+            "router_reject_fecha_operativa_distinta_hoy"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "fecha_operativa debe coincidir con la fecha UTC actual "
+                f"({today_utc.isoformat()})."
+            ),
+        )
+    return today_utc
+
+
+def is_missing_fixtures_results_error(exc: Exception) -> bool:
+    """Check if an exception is a 'no such table: fixtures_results' error."""
+    message = str(exc).lower()
+    return "no such table" in message and "fixtures_results" in message
+
+
+# legacy — no active callers
 def save_bet(match_id: str, equipo1: str, equipo2: str, market: str, odds: float, probability: float,
              bet_size: float, result: str, reason: str, precision: float) -> None:
     with sqlite3.connect(DATABASE_PATH) as conn:

@@ -30,13 +30,9 @@ type DebugItem = {
 const createItems = (): Record<string, DebugItem> => {
   const entries: DebugItem[] = [
     { key: "root", label: "Root", request: "GET /", status: "idle" },
-    { key: "health", label: "Health", request: "GET /health", status: "idle" },
-    { key: "systemInfo", label: "System Info", request: "GET /system/info", status: "idle" },
     { key: "systemHealth", label: "System Health", request: "GET /system/health", status: "idle" },
+    { key: "systemInfo", label: "System Info", request: "GET /system/info", status: "idle" },
     { key: "systemTables", label: "System Tables", request: "GET /system/db/tables", status: "idle" },
-    { key: "mlStatus", label: "ML Status", request: "GET /ml/status", status: "idle" },
-    { key: "mlMetrics", label: "ML Metrics", request: "GET /ml/metrics", status: "idle" },
-    { key: "mlPredict", label: "ML Predict", request: "POST /ml/predict", status: "idle" },
     { key: "analisisResumen", label: "Analisis Resumen", request: "GET /analisis/stats/resumen", status: "idle" },
     { key: "analisisHistorial", label: "Analisis Historial", request: "GET /analisis/historial", status: "idle" },
     { key: "analisisDetalle", label: "Analisis Detalle", request: "GET /analisis/{analisis_id}", status: "idle" },
@@ -53,25 +49,6 @@ const createItems = (): Record<string, DebugItem> => {
 
 export const DebugPage: React.FC = () => {
   const [items, setItems] = useState<Record<string, DebugItem>>(createItems);
-  const [mlPredictJson, setMlPredictJson] = useState<string>(
-  JSON.stringify(
-    {
-      goles_local: 1,
-      goles_visitante: 0,
-      tiros_local: 3,
-      tiros_visitante: 2,
-      posesion_local: 55,
-      posesion_visitante: 45,
-      amarillas_local: 1,
-      amarillas_visitante: 2,
-      es_local: 1,
-      liga: 1,
-    },
-    null,
-    2
-  )
-);
-
   const updateItem = (key: string, patch: Partial<DebugItem>) => {
     setItems((prev) => ({
       ...prev,
@@ -92,31 +69,11 @@ export const DebugPage: React.FC = () => {
     }
   };
 
-
-  const runMlPredict = async () => {
-    let payload: unknown;
-    try {
-      payload = JSON.parse(mlPredictJson);
-    } catch {
-      updateItem("mlPredict", {
-        status: "error",
-        error: "JSON inválido. Debe ser un objeto JSON válido para Features.",
-        data: undefined,
-      });
-      return;
-    }
-
-    await run("mlPredict", async () => (await apiClient.post("/ml/predict", payload)).data);
-  };
-
   const fetchAll = async () => {
     await run("root", async () => (await apiClient.get("/")).data);
-    await run("health", async () => (await apiClient.get("/health")).data);
-    await run("systemInfo", async () => (await apiClient.get("/system/info")).data);
     await run("systemHealth", async () => (await apiClient.get("/system/health")).data);
+    await run("systemInfo", async () => (await apiClient.get("/system/info")).data);
     await run("systemTables", async () => (await apiClient.get("/system/db/tables")).data);
-    await run("mlStatus", async () => (await apiClient.get("/ml/status")).data);
-    await run("mlMetrics", async () => (await apiClient.get("/ml/metrics")).data);
     await run("analisisResumen", async () => (await apiClient.get("/analisis/stats/resumen")).data);
 
     const analisisHistorial = await run<AnalisisHistorialResponse>(
@@ -238,33 +195,6 @@ export const DebugPage: React.FC = () => {
                 {item.status}
               </span>
             </div>
-
-            {item.key === "mlPredict" && (
-              <div className="mt-3 space-y-2">
-                <label className="block text-xs font-medium text-muted-foreground">
-                  Body (application/json)
-                </label>
-                <textarea
-                  className="w-full rounded-md border border-border bg-card p-2 font-mono text-xs text-foreground"
-                  rows={6}
-                  value={mlPredictJson}
-                  onChange={(e) => setMlPredictJson(e.target.value)}
-                  placeholder='{"goles_local":1,"goles_visitante":0,"tiros_local":3,"tiros_visitante":2,"posesion_local":55,"posesion_visitante":45,"amarillas_local":1,"amarillas_visitante":2,"es_local":1,"liga":1}'
-                />
-                <div className="flex items-center justify-end">
-                  <button
-                    className="rounded-md bg-secondary px-3 py-2 text-xs font-medium text-foreground border border-border disabled:opacity-60"
-                    onClick={() => void runMlPredict()}
-                    disabled={item.status === "loading"}
-                  >
-                    Predict
-                  </button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Si responde 422, es validación del backend (schema Features).
-                </p>
-              </div>
-            )}
 
             {item.error && (
               <p className="mt-2 text-sm text-destructive">{item.error}</p>

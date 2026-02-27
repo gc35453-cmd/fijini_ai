@@ -11,9 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 # ===============================
 
 class PartidoBase(BaseModel):
-    equipo_local: str = Field(..., example="River Plate")
-    equipo_visitante: str = Field(..., example="Boca Juniors")
-    liga: Optional[str] = Field(None, example="Liga Profesional")
+    equipo_local: str = Field(..., json_schema_extra={"examples": ["River Plate"]})
+    equipo_visitante: str = Field(..., json_schema_extra={"examples": ["Boca Juniors"]})
+    liga: Optional[str] = Field(None, json_schema_extra={"examples": ["Liga Profesional"]})
     fecha: Optional[datetime] = None
 
 # ===============================
@@ -27,10 +27,6 @@ class PartidoCreate(PartidoBase):
 
 
 class PartidoAnalisisRequest(PartidoBase):
-    usar_api: Optional[bool] = Field(default=False)
-    api_tipo: Optional[str] = Field(default="football_data")
-    iteraciones: Optional[int] = Field(default=5000)
-    bankroll: Optional[float] = Field(default=1000.0)
     stats_local: Optional[Dict[str, Any]] = None
     stats_visitante: Optional[Dict[str, Any]] = None
 
@@ -65,8 +61,7 @@ class PartidoAnalisisResponse(BaseModel):
     kelly: KellyInfo
     timestamp: datetime
 
-    class Config:
-        from_attributes = True  # ORM compatible
+    model_config = ConfigDict(from_attributes=True)
 # ===============================
 # RESPUESTA DE PARTIDO (para listados e historial)
 # ===============================
@@ -81,8 +76,7 @@ class PartidoResponse(PartidoBase):
     provider_status: Optional[str] = None
     status_category: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ===============================
@@ -115,8 +109,7 @@ class UsuarioResponse(UsuarioBase):
     id: int
     is_active: bool
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class UsuarioOut(UsuarioBase):
     """
@@ -126,8 +119,7 @@ class UsuarioOut(UsuarioBase):
     id: int
     is_active: bool = True  # opcional, útil si tu modelo lo usa
 
-    class Config:
-        from_attributes = True  # permite convertir objetos ORM
+    model_config = ConfigDict(from_attributes=True)
 
 
 
@@ -175,8 +167,7 @@ class ApuestaResponse(ApuestaBase):
     usuario_id: int
     estado: EstadoApuesta = EstadoApuesta.pendiente
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ApuestaUpdateEstado(BaseModel):
     estado: EstadoApuesta = Field(
@@ -200,8 +191,7 @@ class ApuestaRecomendada(BaseModel):
     ev: Optional[float] = None                    # valor esperado (por unidad apostada)
     stake_sugerido: Optional[float] = None        # % de banca sugerido
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ApuestasRecomendadasCategorizadas(BaseModel):
     """
@@ -243,8 +233,7 @@ class AnalisisDetalle(BaseModel):
     recomendacion: Optional[str] = None
     partido_detalles: Optional[PartidoDetalle] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 # ===============================
 # MODELOS DE SALIDA / HISTORIAL
@@ -260,8 +249,7 @@ class AnalisisItem(BaseModel):
     kelly_stake: Optional[float] = None
     recomendacion: Optional[str] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class ApuestaHistorialResponse(BaseModel):
     total: int
@@ -272,8 +260,7 @@ class ApuestaHistorialResponse(BaseModel):
     has_prev: bool
     apuestas: List[ApuestaResponse]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class AnalisisHistorialResponse(BaseModel):
     total: int
@@ -284,8 +271,7 @@ class AnalisisHistorialResponse(BaseModel):
     has_prev: bool
     analisis: List[AnalisisItem]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AnalisisExportResponse(BaseModel):
@@ -293,8 +279,7 @@ class AnalisisExportResponse(BaseModel):
     filtros: Dict[str, Any]
     analisis: List[AnalisisItem]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class WarningReason(str, Enum):

@@ -169,8 +169,7 @@ export const router = createBrowserRouter([
       },
       
       // Admin
-      { path: "ml", element: <Navigate to="/settings?tab=ml" replace /> },
-      { path: "system", element: lazyElement(SystemInfoPage) },
+{ path: "system", element: lazyElement(SystemInfoPage) },
       { path: "settings", element: lazyElement(SettingsPage) },
     ],
   },

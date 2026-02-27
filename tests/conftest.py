@@ -43,7 +43,6 @@ def pytest_configure():
 
     # Garantizar variables mínimas para que el import no explote
     os.environ.setdefault("SECRET_KEY", "test-secret-key")
-    os.environ.setdefault("ML_ENABLED", "true")
     default_db_path = _default_test_db_path()
     try:
         default_db_path.unlink(missing_ok=True)

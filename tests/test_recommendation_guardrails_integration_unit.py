@@ -13,6 +13,7 @@ from backend.routers import apuestas as apuestas_router
 from backend.routers import partidos as partidos_router
 from backend.routers import system as system_router
 from backend.services import apuestas_service
+from backend.utils import resolve_operating_day
 from backend.services import recommendation_guardrails_metrics
 
 
@@ -40,10 +41,10 @@ def test_router_operating_day_rejections_increment_guardrail_counter() -> None:
 
     yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).date()
     with pytest.raises(HTTPException):
-        apuestas_router._resolve_operating_day(yesterday)
+        resolve_operating_day(yesterday)
 
     with pytest.raises(HTTPException):
-        partidos_router._resolve_operating_day(
+        resolve_operating_day(
             yesterday,
             now_utc=datetime.now(timezone.utc),
         )

@@ -23,7 +23,6 @@ def test_startup_installs_fixtures_results_integrity_triggers(monkeypatch, tmp_p
 
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("DATABASE_URL", db_url)
-    monkeypatch.setenv("ML_ENABLED", "false")
     monkeypatch.setenv("SECRET_KEY", "test-secret-key")
     monkeypatch.setenv("ALLOWED_ORIGINS", '["http://localhost:5173"]')
 

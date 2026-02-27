@@ -13,6 +13,7 @@ from backend.papertrade_scope import TARGET_MARKET_IDS
 from backend.schemas import WarningReason
 from backend.services.papertrade_b2_model_registry import get_market_bundle
 from backend.services import recommendation_guardrails_metrics
+from backend.utils import _to_utc_datetime
 
 REQUIRED_SELECTIONS_BY_MARKET: Dict[int, Tuple[str, ...]] = {
     1: ("home", "draw", "away"),
@@ -185,7 +186,7 @@ def _decode_model_probs(
     return {}
 
 
-def _predict_b2_market_probs(
+def predict_b2_market_probs(
     conn: sqlite3.Connection,
     *,
     fixture_id: int,
@@ -273,26 +274,6 @@ def _line_sort_key(line: Optional[float]) -> Tuple[int, float]:
     return (1, float(line))
 
 
-def _to_utc_datetime(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-
-    if isinstance(value, datetime):
-        dt = value
-    else:
-        raw = str(value).strip()
-        if not raw:
-            return None
-        if raw.endswith("Z"):
-            raw = raw[:-1] + "+00:00"
-        try:
-            dt = datetime.fromisoformat(raw)
-        except ValueError:
-            return None
-
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
 
 
 def _filter_rows_by_snapshot_freshness(
@@ -569,7 +550,7 @@ def build_value_report(
                 model_source = "heuristic_fallback"
                 fallback_reason = str(baseline_error or MARKET_45_FALLBACK_REASON)
         elif market_id in B2_MODEL_MARKET_IDS:
-            predicted_probs, prediction_error = _predict_b2_market_probs(
+            predicted_probs, prediction_error = predict_b2_market_probs(
                 conn,
                 fixture_id=int(key[0]),
                 market_id=market_id,

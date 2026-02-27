@@ -84,7 +84,6 @@ def _merge_stats(
     out["form_factor"] = _safe_float(out.get("form_factor"), 0.5)
     out["amarillas"] = _safe_float(out.get("amarillas"), 0.0)
 
-    # Compatibilidad con feature_builder (acepta "goles" / "tiros")
     out["goles"] = _safe_float(out.get("goles"), out["goles_promedio"])
     out["tiros"] = _safe_float(out.get("tiros"), out["tiros_promedio"])
 

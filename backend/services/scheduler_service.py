@@ -1,88 +1,24 @@
 """
 scheduler_service.py
 ----------------------------------
-Servicio para planificar tareas automáticas de mantenimiento y entrenamiento del modelo ML.
+Servicio para planificar tareas automáticas de mantenimiento.
 
 ✅ Compatibilidad: Python 3.12.8
 ✅ Control total desde .env (variables: SCHEDULER_ENABLED / ML_SCHEDULER_ENABLED)
 ✅ Evita ejecutar scripts automáticamente al iniciar el backend si está desactivado
+
+Nota: _job_retrain y _run_script fueron eliminados (scripts/generate_dataset.py y
+scripts/train_model.py ya no existen). El scheduler se conserva como infraestructura
+para futuras tareas programadas.
 """
-import os
-import sys
-import subprocess
 import logging
-from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from backend.config import is_scheduler_enabled
 
 logger = logging.getLogger(__name__)
 _scheduler = None  # Instancia global del programador
-RETRAIN_INTERVAL_DAYS = 7  # Cada cuántos días reentrenar el modelo
-SCRIPT_TIMEOUT_SECONDS = int(os.getenv("ML_SCRIPT_TIMEOUT_SECONDS", "300"))
-MAX_SUBPROCESS_OUTPUT_CHARS = 2000
 
-
-def _truncate_output(value: object, max_chars: int = MAX_SUBPROCESS_OUTPUT_CHARS) -> str:
-    if value is None:
-        return ""
-    text = str(value)
-    return text[:max_chars]
-
-
-# --------------------------------------------------------------------------
-# Funciones internas
-# --------------------------------------------------------------------------
-def _run_script(script_relpath: str) -> subprocess.CompletedProcess:
-    """
-    Ejecuta un script y valida su resultado.
-    Retorna el CompletedProcess si OK, o lanza RuntimeError si rc != 0.
-    """
-    cmd = [sys.executable, script_relpath]
-    try:
-        result = subprocess.run(
-            cmd,
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=SCRIPT_TIMEOUT_SECONDS,
-        )
-    except subprocess.TimeoutExpired as exc:
-        stdout = _truncate_output(getattr(exc, "stdout", "")).strip()
-        stderr = _truncate_output(getattr(exc, "stderr", "")).strip()
-        details = stderr or stdout or "Sin salida de error/stdout."
-        raise RuntimeError(
-            f"{script_relpath} excedió el timeout ({SCRIPT_TIMEOUT_SECONDS}s): {details}"
-        ) from exc
-
-    if result.returncode != 0:
-        msg = _truncate_output((result.stderr or result.stdout or "")).strip()
-        if not msg:
-            msg = "Sin salida de error/stdout."
-        raise RuntimeError(f"{script_relpath} falló (rc={result.returncode}): {msg}")
-
-    return result
-
-
-def _job_retrain():
-    """
-    Tarea programada para regenerar el dataset y reentrenar el modelo.
-    """
-    logger.info("Ejecutando tarea programada de reentrenamiento...")
-
-    try:
-        # 1) Generar dataset (si falla, abortar)
-        _run_script("scripts/generate_dataset.py")
-        logger.info("✅ Dataset regenerado correctamente.")
-
-        # 2) Entrenar modelo (si falla, reportar error)
-        _run_script("scripts/train_model.py")
-        logger.info("✅ Modelo reentrenado correctamente.")
-
-        logger.info("✅ Reentrenamiento completado correctamente.")
-
-    except Exception as e:
-        logger.error("❌ Error durante el reentrenamiento automático: %s", e)
 
 # --------------------------------------------------------------------------
 # Scheduler principal
@@ -91,10 +27,13 @@ def start_scheduler():
     """
     Inicia el scheduler si está habilitado por configuración.
     Controlado por las variables SCHEDULER_ENABLED / ML_SCHEDULER_ENABLED.
+
+    Actualmente no registra ningún job (los jobs de reentrenamiento fueron
+    eliminados junto con los scripts V1). Se conserva la infraestructura
+    para futuras tareas programadas.
     """
     global _scheduler
 
-    # 🔒 Protección: Solo inicia si está habilitado
     if not is_scheduler_enabled():
         logger.info("Scheduler ML deshabilitado por configuración (.env).")
         return
@@ -104,17 +43,8 @@ def start_scheduler():
         return
 
     _scheduler = BackgroundScheduler()
-
-    # Programar primera ejecución dentro de 10 segundos, luego cada X días
-    _scheduler.add_job(
-        _job_retrain,
-        "interval",
-        days=RETRAIN_INTERVAL_DAYS,
-        next_run_time=datetime.now(timezone.utc) + timedelta(seconds=10),
-    )
-
     _scheduler.start()
-    logger.info("🧠 Scheduler ML iniciado correctamente.")
+    logger.info("Scheduler iniciado (sin jobs registrados).")
 
 
 # --------------------------------------------------------------------------
@@ -129,9 +59,6 @@ def stop_scheduler():
         logger.info("Scheduler ML detenido correctamente.")
 
 
-# --------------------------------------------------------------------------
-# Ejecución directa (modo manual)
-# --------------------------------------------------------------------------
 # --------------------------------------------------------------------------
 # Ejecución directa (modo manual)
 # --------------------------------------------------------------------------

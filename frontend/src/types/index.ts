@@ -100,7 +100,7 @@ export interface AnalisisHistorialResponse {
   analisis: AnalisisItem[];
 }
 
-// System & ML
+// System
 export interface SystemInfoResponse {
   sistema: string;
   version: string;
@@ -108,6 +108,7 @@ export interface SystemInfoResponse {
     analisis_realizados: number;
     partidos_registrados: number;
     usuarios: number;
+    guardrails_recomendaciones: Record<string, unknown>;
   };
   ultimo_analisis: { fecha: string; partido: string } | null;
 }
@@ -115,19 +116,15 @@ export interface SystemInfoResponse {
 export interface SystemHealthResponse {
   status: string;
   version: string;
-  database: string;
+  database: { status: string; info?: string };
+  analysis?: { status: string; info?: string };
+  ai_engine?: { status: string; info?: string };
+  timestamp?: string;
 }
 
 export interface SystemTablesResponse {
   total_tablas: number;
   tablas: { table: string; registros: number | string }[];
-}
-
-export interface MlStatusResponse {
-  ok: boolean;
-  model: string;
-  path: string;
-  error?: string;
 }
 
 // =====================

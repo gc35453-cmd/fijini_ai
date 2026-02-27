@@ -100,8 +100,9 @@ def crear_partido_y_analisis_hoy(db_path: Path) -> int:
     try:
         cur = conn.cursor()
         match_id = f"TEST-MATCH-RECS-HOY-{uuid.uuid4()}"
-        kickoff_utc = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(microsecond=0)
-        analisis_utc = datetime.now(timezone.utc).replace(microsecond=0)
+        now_utc = datetime.now(timezone.utc)
+        kickoff_utc = now_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=2)
+        analisis_utc = now_utc.replace(microsecond=0)
         cur.execute(
             """
             INSERT INTO partidos (match_id, equipo_local, equipo_visitante, fecha, liga, stats_local, stats_visitante)
@@ -226,8 +227,9 @@ def crear_partido_y_analisis_hoy_stale(db_path: Path) -> int:
     try:
         cur = conn.cursor()
         match_id = f"TEST-MATCH-RECS-HOY-STALE-{uuid.uuid4()}"
-        kickoff_utc = (datetime.now(timezone.utc) + timedelta(hours=2)).replace(microsecond=0)
-        analisis_utc = (datetime.now(timezone.utc) - timedelta(hours=10)).replace(microsecond=0)
+        now_utc = datetime.now(timezone.utc)
+        kickoff_utc = now_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=2)
+        analisis_utc = (now_utc - timedelta(hours=10)).replace(microsecond=0)
         cur.execute(
             """
             INSERT INTO partidos (match_id, equipo_local, equipo_visitante, fecha, liga, stats_local, stats_visitante)
@@ -350,8 +352,9 @@ def crear_dos_partidos_mismo_nombre_hoy(db_path: Path) -> tuple[int, int]:
     conn = sqlite3.connect(db_path)
     try:
         cur = conn.cursor()
-        kickoff_base = (datetime.now(timezone.utc) + timedelta(hours=3)).replace(microsecond=0)
-        analisis_ts = datetime.now(timezone.utc).replace(microsecond=0)
+        now_utc = datetime.now(timezone.utc)
+        kickoff_base = now_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=2)
+        analisis_ts = now_utc.replace(microsecond=0)
         equipo_local = "Equipo Colision Local"
         equipo_visitante = "Equipo Colision Visitante"
 

@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import logging
+from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 from datetime import date, datetime, timedelta, timezone
 
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend import models
 from backend.schemas import ApuestaCreate
 from backend.services import recommendation_guardrails_metrics
+from backend.utils import _to_utc_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -21,29 +26,35 @@ Apuesta = Dict[str, Any]
 DEFAULT_MAX_ANALYSIS_AGE_MINUTES: int = 240
 MAX_FUTURE_ANALYSIS_SKEW_MINUTES: int = 10
 
+# ---------------------------------------------------------------------------
+#  Market constants for multi-market recommendations
+# ---------------------------------------------------------------------------
 
-def _to_utc_datetime(value: object) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        dt = value
-    elif isinstance(value, str):
-        raw = value.strip()
-        if not raw:
-            return None
-        if raw.endswith("Z"):
-            raw = raw[:-1] + "+00:00"
-        try:
-            dt = datetime.fromisoformat(raw)
-        except ValueError:
-            return None
-    else:
-        return None
+_SIGNAL_MARKET_IDS = (1, 5, 8)
 
-    if dt.tzinfo is None:
-        # Historical data in this project is persisted as naive UTC datetimes.
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+_MARKET_NAMES: Dict[int, str] = {
+    1: "1X2",
+    5: "Goles O/U 2.5",
+    8: "Ambos Anotan",
+}
+
+_SELECTION_TO_PICK: Dict[int, Dict[str, str]] = {
+    1: {"Home": "Local", "Draw": "Empate", "Away": "Visitante"},
+    8: {"Yes": "Sí", "No": "No"},
+}
+
+# B2 selection → kelly_json key mapping
+_SELECTION_TO_B2_KEY: Dict[int, Dict[str, str]] = {
+    1: {"Home": "home", "Draw": "draw", "Away": "away"},
+    8: {"Yes": "yes", "No": "no"},
+}
+
+_MARKET_THRESHOLDS: Dict[int, Dict[str, float]] = {
+    1: {"min_confianza": 0.70, "min_prob_pick": 0.55, "min_cuota": 1.40, "max_cuota": 6.0, "min_ev": 0.03},
+    5: {"min_confianza": 0.52, "min_prob_pick": 0.48, "min_cuota": 1.10, "max_cuota": 6.0, "min_ev": 0.03},
+    8: {"min_confianza": 0.52, "min_prob_pick": 0.48, "min_cuota": 1.10, "max_cuota": 6.0, "min_ev": 0.03},
+}
+_DEFAULT_THRESHOLDS = _MARKET_THRESHOLDS[1]
 
 
 def _to_cutoff_utc(value: object) -> Optional[datetime]:
@@ -79,15 +90,135 @@ def _analysis_timestamp_guardrail_reason(
 
 
 def _recomendacion_dedupe_key(rec: Apuesta) -> object:
-    """Use partido_id when available to avoid string-collision across fixtures."""
+    """Dedupe by (partido_id, mercado, pick) to allow multi-market recommendations."""
     raw_partido_id = rec.get("partido_id")
+    mercado = rec.get("mercado", "1X2")
+    pick = rec.get("pick", "")
     if raw_partido_id is not None:
         try:
-            return ("partido_id", int(raw_partido_id))
+            return ("partido_id", int(raw_partido_id), mercado, pick)
         except (TypeError, ValueError):
-            # Fallback to descriptive text if partido_id is malformed.
             pass
-    return ("partido", str(rec.get("partido") or "").strip().lower())
+    return ("partido", str(rec.get("partido") or "").strip().lower(), mercado, pick)
+
+
+# ---------------------------------------------------------------------------
+#  Signal helpers: bridge prematch_value_signals → recommendations
+# ---------------------------------------------------------------------------
+
+def _fetch_signals_batch(
+    db: Session,
+    fixture_ids: List[int],
+    snapshot_date: str,
+) -> Dict[int, List[dict]]:
+    """Load real value signals from prematch_value_signals in one batch query.
+
+    Returns {fixture_id: [best_signal_per_selection, ...]}.
+    Handles missing table gracefully (pipeline may not have run yet).
+    """
+    if not fixture_ids:
+        return {}
+
+    placeholders = ", ".join(f":fid{i}" for i in range(len(fixture_ids)))
+    params = {f"fid{i}": fid for i, fid in enumerate(fixture_ids)}
+    params["snap"] = snapshot_date
+
+    sql = text(f"""
+        SELECT fixture_id, market_id, market_name, selection,
+               odd_exec, fair_odds, edge, ev_market, p_ref_novig,
+               computed_at_utc
+        FROM prematch_value_signals
+        WHERE fixture_id IN ({placeholders})
+          AND snapshot_date = :snap
+          AND status IN ('NS', 'TBD', 'TBA')
+          AND market_id IN (1, 5, 8)
+        ORDER BY
+            fixture_id,
+            market_id,
+            selection,
+            (CASE WHEN ev_market IS NULL THEN 1 ELSE 0 END) ASC,
+            ev_market DESC,
+            computed_at_utc DESC,
+            edge DESC
+    """)
+
+    try:
+        rows = db.execute(sql, params).mappings().all()
+    except SQLAlchemyError as exc:
+        if "no such table" in str(exc).lower():
+            logger.info("prematch_value_signals table not found — pipeline may not have run yet.")
+            return {}
+        raise
+
+    # Dedup: keep best row per (fixture_id, market_id, selection)
+    seen: set = set()
+    result: Dict[int, List[dict]] = defaultdict(list)
+    for row in rows:
+        key = (row["fixture_id"], row["market_id"], row["selection"])
+        if key in seen:
+            continue
+        seen.add(key)
+        result[int(row["fixture_id"])].append(dict(row))
+
+    return dict(result)
+
+
+def _get_b2_prob_for_signal(
+    analisis: models.AnalisisIA,
+    market_id: int,
+    selection: str,
+) -> Optional[float]:
+    """Extract B2 model probability for a specific market/selection from kelly_json."""
+    b2_markets = analisis.kelly_dict.get("b2_markets", {})
+    market_data = b2_markets.get(str(market_id))
+    if not market_data or not isinstance(market_data, dict):
+        return None
+
+    # Map selection label → B2 key
+    if market_id == 5:
+        # "Over 2.5" → "over", "Under 2.5" → "under" (line-independent)
+        if selection.startswith("Over"):
+            b2_key = "over"
+        elif selection.startswith("Under"):
+            b2_key = "under"
+        else:
+            return None
+    else:
+        mapping = _SELECTION_TO_B2_KEY.get(market_id, {})
+        b2_key = mapping.get(selection)
+        if b2_key is None:
+            return None
+
+    prob = market_data.get(b2_key)
+    if prob is not None and isinstance(prob, (int, float)) and prob > 0:
+        return float(prob)
+    return None
+
+
+def _get_signal_confianza(
+    analisis: models.AnalisisIA,
+    market_id: int,
+) -> Optional[float]:
+    """Get per-market confidence from kelly_json B2 data.
+
+    For market 1 or missing data, falls back to analisis.confianza.
+    """
+    if market_id == 1:
+        return None  # let _aplicar_reglas_pro_apostador use analisis.confianza
+    b2_markets = analisis.kelly_dict.get("b2_markets", {})
+    market_data = b2_markets.get(str(market_id))
+    if market_data and isinstance(market_data, dict):
+        probs = [v for v in market_data.values() if isinstance(v, (int, float)) and v > 0]
+        if probs:
+            return float(max(probs))
+    return None  # fallback to analisis.confianza
+
+
+def _map_signal_pick(market_id: int, selection: str) -> str:
+    """Map prematch_value_signals selection label to Spanish pick label."""
+    if market_id == 5:
+        return selection  # "Over 2.5", "Under 2.5" — kept as-is
+    return _SELECTION_TO_PICK.get(market_id, {}).get(selection, selection)
 
 # ---------------------------------------------------------------------------
 #  📈 UTILIDADES DE VALOR ESPERADO Y CLASIFICACIÓN DE RIESGO
@@ -144,46 +275,6 @@ def clasificar_apuesta_por_riesgo(
 
     return categoria, riesgo, ev, stake_sugerido
 
-# ---------------------------------------------------------------------------
-#  📌 DATOS SIMULADOS (placeholder)
-# ---------------------------------------------------------------------------
-
-APUESTAS_SIMULADAS: List[Apuesta] = [
-    {
-        "id": 1,
-        "partido_id": None,
-        "partido": "Boca Juniors vs River Plate",
-        "mercado": "Más de 2.5 goles",
-        "pick": "Over 2.5",
-        "probabilidad": 0.72,
-        "cuota": 1.90,
-        "liga": "Liga Profesional Argentina",
-        "origen": "simulado",
-    },
-    {
-        "id": 2,
-        "partido_id": None,
-        "partido": "Real Madrid vs Barcelona",
-        "mercado": "Ambos marcan",
-        "pick": "BTTS Sí",
-        "probabilidad": 0.68,
-        "cuota": 1.85,
-        "liga": "La Liga",
-        "origen": "simulado",
-    },
-    {
-        "id": 3,
-        "partido_id": None,
-        "partido": "Liverpool vs Arsenal",
-        "mercado": "Ganador del partido",
-        "pick": "Liverpool",
-        "probabilidad": 0.61,
-        "cuota": 2.05,
-        "liga": "Premier League",
-        "origen": "simulado",
-    },
-]
-
 
 def obtener_apuesta_por_id(db: Session, apuesta_id: int) -> Optional[models.Apuesta]:
     """
@@ -212,45 +303,6 @@ def _normalizar_cantidad(cantidad: int, max_disponible: int) -> int:
 
     return cantidad
 
-
-def _obtener_recomendaciones_simuladas(
-    cantidad: int = 2,
-    min_probabilidad: float = 0.5,
-) -> List[Apuesta]:
-    """
-    Versión basada SOLO en APUESTAS_SIMULADAS.
-    Se usa como fallback cuando no hay análisis reales suficientes.
-    """
-    if not APUESTAS_SIMULADAS:
-        logger.warning(
-            "APUESTAS_SIMULADAS está vacío. No hay recomendaciones disponibles."
-        )
-        raise ValueError("No hay apuestas simuladas configuradas en el sistema.")
-
-    if not (0.0 <= min_probabilidad <= 1.0):
-        raise ValueError("min_probabilidad debe estar entre 0.0 y 1.0.")
-
-    candidatas = [
-        a
-        for a in APUESTAS_SIMULADAS
-        if a.get("probabilidad") is not None
-        and a["probabilidad"] >= min_probabilidad
-    ]
-
-    if not candidatas:
-        logger.info(
-            "No se encontraron apuestas simuladas con probabilidad >= %.2f",
-            min_probabilidad,
-        )
-        return []
-
-    candidatas.sort(
-        key=lambda a: a.get("probabilidad", 0.0),
-        reverse=True,
-    )
-
-    cantidad_ajustada = _normalizar_cantidad(cantidad, len(candidatas))
-    return candidatas[:cantidad_ajustada]
 
 
 # ---------------------------------------------------------------------------
@@ -313,7 +365,9 @@ def _calcular_cuotas_fair(
     Calcula cuotas "justas" (inverso de la probabilidad) y les aplica
     un pequeño margen de casa para simular cuotas reales.
 
-    Placeholder hasta integrar una API de cuotas real.
+    Usado como fallback cuando prematch_value_signals no tiene datos
+    (pipeline no corrió, match_id no numérico, etc.). Para odds reales,
+    se usa _fetch_signals_batch → prematch_value_signals.odd_exec.
     """
     pL = p_local or 0.0
     pE = p_empate or 0.0
@@ -348,6 +402,7 @@ def _aplicar_reglas_pro_apostador(
     min_prob_pick: float = 0.55,
     min_cuota: float = 1.4,
     max_cuota: float = 6.0,
+    confianza_override: Optional[float] = None,
 ) -> bool:
     """
     Reglas básicas de "pro apostador" para decidir si una oportunidad se muestra:
@@ -356,7 +411,7 @@ def _aplicar_reglas_pro_apostador(
     - EV mínimo.
     - Cuotas dentro de un rango razonable.
     """
-    confianza = analisis.confianza or 0.0
+    confianza = confianza_override if confianza_override is not None else (analisis.confianza or 0.0)
 
     if confianza < min_confianza:
         return False
@@ -385,8 +440,12 @@ def _generar_recomendaciones_desde_analisis(
     max_future_analysis_skew_minutes: int = MAX_FUTURE_ANALYSIS_SKEW_MINUTES,
 ) -> List[Apuesta]:
     """
-    Lee los últimos análisis IA y construye recomendaciones 1X2 aplicando reglas
-    de 'pro apostador'. Si nada pasa el filtro, devuelve lista vacía.
+    Lee los últimos análisis IA y construye recomendaciones multi-mercado
+    aplicando reglas de 'pro apostador'.
+
+    Si prematch_value_signals tiene datos para el fixture, usa odds reales
+    y genera recomendaciones para mercados 1, 5, 8. Si no, cae al
+    fallback de cuotas sintéticas solo 1X2.
     """
     from sqlalchemy import desc
 
@@ -419,6 +478,21 @@ def _generar_recomendaciones_desde_analisis(
         _bump_guardrail("service_skip_no_recent_analysis")
         recommendation_guardrails_metrics.increment_many(guardrail_counts)
         return []
+
+    # --- Batch-load real value signals (avoids N+1) ---
+    fixture_id_map: Dict[int, int] = {}  # {partido_id: fixture_id}
+    for analisis in analisis_list:
+        partido = analisis.partido
+        if partido and partido.match_id:
+            try:
+                fixture_id_map[analisis.partido_id] = int(partido.match_id)
+            except (TypeError, ValueError):
+                pass  # non-numeric match_id → synthetic fallback
+
+    snap_date = (operating_day or ahora.date()).isoformat()
+    signals_by_fixture = _fetch_signals_batch(
+        db, list(set(fixture_id_map.values())), snap_date,
+    )
 
     recomendaciones: List[Apuesta] = []
 
@@ -454,56 +528,112 @@ def _generar_recomendaciones_desde_analisis(
                 _bump_guardrail("service_skip_operating_day_mismatch")
                 continue
 
-        resolved = _resolver_pick_y_probabilidad(analisis)
-        if not resolved:
-            _bump_guardrail("service_skip_pick_resolution_failed")
-            continue
-
-        pick, prob_pick = resolved
-
-        if prob_pick < min_probabilidad_modelo:
-            _bump_guardrail("service_skip_probability_below_min")
-            continue
-
-        cuotas = _calcular_cuotas_fair(
-            analisis.probabilidad_local,
-            analisis.probabilidad_empate,
-            analisis.probabilidad_visitante,
-        )
-        cuota_pick = cuotas.get(pick)
-        if cuota_pick is None:
-            _bump_guardrail("service_skip_missing_cuota")
-            continue
-
-        # EV esperado para stake 1: EV = p * cuota - 1
-        ev = prob_pick * cuota_pick - 1.0
-
-        if not _aplicar_reglas_pro_apostador(
-            analisis=analisis,
-            pick=pick,
-            prob_pick=prob_pick,
-            cuota_pick=cuota_pick,
-            ev=ev,
-        ):
-            _bump_guardrail("service_skip_pro_rules_filtered")
-            continue
-
-        partido = analisis.partido  # puede ser None
         liga = partido.liga if partido else None
+        partido_label = f"{analisis.equipo_local} vs {analisis.equipo_visitante}"
+        pid = int(analisis.partido_id) if analisis.partido_id is not None else None
 
-        recomendaciones.append(
-            {
-                "id": analisis.id,
-                "partido_id": int(analisis.partido_id) if analisis.partido_id is not None else None,
-                "partido": f"{analisis.equipo_local} vs {analisis.equipo_visitante}",
+        # --- Try real signals first ---
+        fixture_id = fixture_id_map.get(analisis.partido_id)
+        signals = signals_by_fixture.get(fixture_id, []) if fixture_id else []
+
+        if signals:
+            for sig in signals:
+                market_id = int(sig["market_id"])
+                selection = str(sig["selection"])
+                odd_exec = sig["odd_exec"]
+                ev_market = sig["ev_market"]
+
+                if odd_exec is None or odd_exec <= 0:
+                    _bump_guardrail("service_skip_signal_invalid_odds")
+                    continue
+
+                # Probability: B2 from kelly_json primary, p_ref_novig fallback
+                b2_prob = _get_b2_prob_for_signal(analisis, market_id, selection)
+                p_ref = sig.get("p_ref_novig")
+                probabilidad = b2_prob or (float(p_ref) if p_ref and p_ref > 0 else None)
+                if probabilidad is None or probabilidad <= 0:
+                    _bump_guardrail("service_skip_signal_no_probability")
+                    continue
+
+                if probabilidad < min_probabilidad_modelo:
+                    _bump_guardrail("service_skip_probability_below_min")
+                    continue
+
+                ev = float(ev_market) if ev_market is not None else (probabilidad * float(odd_exec) - 1.0)
+
+                # Per-market thresholds
+                thresholds = _MARKET_THRESHOLDS.get(market_id, _DEFAULT_THRESHOLDS)
+                confianza_for_market = _get_signal_confianza(analisis, market_id)
+
+                if not _aplicar_reglas_pro_apostador(
+                    analisis=analisis,
+                    pick=_map_signal_pick(market_id, selection),
+                    prob_pick=probabilidad,
+                    cuota_pick=float(odd_exec),
+                    ev=ev,
+                    confianza_override=confianza_for_market,
+                    **thresholds,
+                ):
+                    _bump_guardrail("service_skip_pro_rules_filtered")
+                    continue
+
+                recomendaciones.append({
+                    "id": analisis.id * 1000 + market_id,
+                    "partido_id": pid,
+                    "partido": partido_label,
+                    "mercado": _MARKET_NAMES.get(market_id, f"Market {market_id}"),
+                    "pick": _map_signal_pick(market_id, selection),
+                    "probabilidad": float(round(probabilidad, 4)),
+                    "cuota": float(round(odd_exec, 2)),
+                    "liga": liga,
+                    "origen": "analisis_ml",
+                })
+        else:
+            # --- Fallback: synthetic 1X2 odds ---
+            resolved = _resolver_pick_y_probabilidad(analisis)
+            if not resolved:
+                _bump_guardrail("service_skip_pick_resolution_failed")
+                continue
+
+            pick, prob_pick = resolved
+
+            if prob_pick < min_probabilidad_modelo:
+                _bump_guardrail("service_skip_probability_below_min")
+                continue
+
+            cuotas = _calcular_cuotas_fair(
+                analisis.probabilidad_local,
+                analisis.probabilidad_empate,
+                analisis.probabilidad_visitante,
+            )
+            cuota_pick = cuotas.get(pick)
+            if cuota_pick is None:
+                _bump_guardrail("service_skip_missing_cuota")
+                continue
+
+            ev = prob_pick * cuota_pick - 1.0
+
+            if not _aplicar_reglas_pro_apostador(
+                analisis=analisis,
+                pick=pick,
+                prob_pick=prob_pick,
+                cuota_pick=cuota_pick,
+                ev=ev,
+            ):
+                _bump_guardrail("service_skip_pro_rules_filtered")
+                continue
+
+            recomendaciones.append({
+                "id": analisis.id * 1000 + 1,
+                "partido_id": pid,
+                "partido": partido_label,
                 "mercado": "1X2",
                 "pick": pick,
                 "probabilidad": float(round(prob_pick, 4)),
                 "cuota": float(round(cuota_pick, 2)),
                 "liga": liga,
                 "origen": "analisis_ml",
-            }
-        )
+            })
 
     if not recomendaciones:
         _bump_guardrail("service_recommendations_empty_after_filters")
@@ -547,10 +677,11 @@ def obtener_recomendaciones_apuestas(
     """
     Punto de entrada principal usado por el router de /apuestas/recomendar.
 
-    Lógica:
-    1) Intenta generar recomendaciones desde AnalisisIA (motor ML).
-    2) Si no hay ninguna que pase los filtros, cae al modo simulado
-       usando APUESTAS_SIMULADAS, para no dejar la pantalla vacía.
+    Genera recomendaciones desde AnalisisIA (motor ML).
+    Returns an empty list when no recommendations pass the filters.
+
+    Note: allow_simulated is accepted for backward-compat but ignored
+    (simulated recommendations were removed in PR-7 remediation).
     """
     from backend.database import SessionLocal
 
@@ -560,7 +691,7 @@ def obtener_recomendaciones_apuestas(
         owns_session = True
 
     try:
-        reales = _generar_recomendaciones_desde_analisis(
+        return _generar_recomendaciones_desde_analisis(
             db=db,
             cantidad=cantidad,
             min_probabilidad_modelo=min_probabilidad,
@@ -570,17 +701,6 @@ def obtener_recomendaciones_apuestas(
             min_kickoff_utc=min_kickoff_utc,
             max_analysis_age_minutes=max_analysis_age_minutes,
             max_future_analysis_skew_minutes=max_future_analysis_skew_minutes,
-        )
-        if reales:
-            return reales
-
-        # En modo contextual por partido, evitamos mezclar simuladas.
-        if partido_id is not None or not allow_simulated:
-            return []
-
-        return _obtener_recomendaciones_simuladas(
-            cantidad=cantidad,
-            min_probabilidad=min_probabilidad,
         )
     finally:
         if owns_session and db is not None:
@@ -604,6 +724,8 @@ def obtener_recomendaciones_categorizadas(
     2) Clasifica cada apuesta en Pro / Valor / Soñadora según probabilidad,
        cuota y valor esperado.
     3) Devuelve un diccionario con las listas agrupadas.
+
+    Note: allow_simulated is accepted for backward-compat but ignored.
     """
     recomendaciones = obtener_recomendaciones_apuestas(
         cantidad=cantidad,

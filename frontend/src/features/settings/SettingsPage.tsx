@@ -43,20 +43,6 @@ const SettingsTabs: React.FC<SettingsTabsProps> = ({ activeTab, onChange }) => {
           System
         </button>
 
-        {/* ML Admin */}
-        <button
-          type="button"
-          onClick={() => onChange("ml")}
-          className={
-            "pb-4 border-b-2 text-sm px-2 flex items-center gap-2 transition-colors " +
-            (activeTab === "ml"
-              ? "border-primary text-primary font-bold"
-              : "border-transparent text-muted-foreground hover:text-foreground hover:border-primary/40 font-medium")
-          }
-        >
-          <span className="material-symbols-outlined text-lg">smart_toy</span>
-          ML Admin
-        </button>
       </div>
     </div>
   );
@@ -525,179 +511,6 @@ const SettingsSystemSection: React.FC<SettingsActionProps> = ({
   );
 };
 
-/* -------------------- SECCIÓN: ML ADMIN -------------------- */
-
-interface MlStatusData {
-  ok: boolean;
-  model: string;
-  model_path?: string;
-  features_config_path?: string;
-  error?: string;
-}
-
-interface MlMetricsData {
-  ok: boolean;
-  lines?: string[];
-  message?: string;
-}
-
-const SettingsMlAdminSection: React.FC<SettingsActionProps> = ({
-  onNotImplemented,
-}) => {
-  const [mlStatus, setMlStatus] = useState<MlStatusData | null>(null);
-  const [mlMetrics, setMlMetrics] = useState<MlMetricsData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [reloading, setReloading] = useState(false);
-  const [reloadMsg, setReloadMsg] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [s, m] = await Promise.all([
-        apiClient.get<MlStatusData>("/ml/status"),
-        apiClient.get<MlMetricsData>("/ml/metrics"),
-      ]);
-      setMlStatus(s.data);
-      setMlMetrics(m.data);
-    } catch {
-      // endpoints might require admin
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  const handleReload = async () => {
-    setReloading(true);
-    setReloadMsg(null);
-    try {
-      const res = await apiClient.post<{ ok: boolean; reloaded?: boolean }>("/ml/reload");
-      setReloadMsg(res.data.ok ? "Modelo recargado" : "Error al recargar");
-      await load();
-    } catch {
-      setReloadMsg("Error al recargar modelo");
-    } finally {
-      setReloading(false);
-    }
-  };
-
-  return (
-    <section className="pt-8 pb-10">
-      <h2 className="text-xl font-bold text-foreground mb-6 border-l-4 border-primary pl-3 flex items-center justify-between">
-        <span>Machine Learning Admin</span>
-        <span className="text-xs font-normal text-muted-foreground bg-secondary px-3 py-1 rounded-full">
-          {mlStatus?.model === "loaded" ? "Model Loaded" : "Model Status"}
-        </span>
-      </h2>
-
-      {reloadMsg && (
-        <div className="mb-4 bg-primary/10 border border-primary/30 rounded-xl p-3 text-sm text-primary flex items-center justify-between">
-          <span>{reloadMsg}</span>
-          <button type="button" onClick={() => setReloadMsg(null)} className="text-xs font-bold">Cerrar</button>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Model Overview */}
-        <div className="lg:col-span-2 bg-gradient-to-br from-card to-muted rounded-xl p-6 border border-border shadow-xl relative overflow-hidden">
-          <div className="absolute right-0 top-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
-          <div className="relative z-10">
-            <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary">smart_toy</span>
-              Modelo activo
-            </h3>
-            <p className="text-xs text-muted-foreground mt-1">
-              Motor actual usado para generar recomendaciones en Fijini.ai.
-            </p>
-
-            {loading ? (
-              <p className="mt-4 text-sm text-muted-foreground">Cargando status...</p>
-            ) : !mlStatus ? (
-              <p className="mt-4 text-sm text-muted-foreground">No se pudo obtener el status del modelo (requiere admin).</p>
-            ) : (
-              <div className="mt-4 space-y-3">
-                <div className="flex items-center gap-3">
-                  <span className={`w-2 h-2 rounded-full ${mlStatus.ok ? "bg-primary" : "bg-destructive"}`} />
-                  <span className={`text-sm font-semibold ${mlStatus.ok ? "text-primary" : "text-destructive"}`}>
-                    {mlStatus.model === "loaded" ? "Loaded" : "Not loaded"}
-                  </span>
-                </div>
-
-                <div className="space-y-1 text-xs">
-                  <p className="text-muted-foreground">
-                    Model path: <span className="text-foreground font-semibold">{mlStatus.model_path ?? "—"}</span>
-                  </p>
-                  <p className="text-muted-foreground">
-                    Features config: <span className="text-foreground font-semibold">{mlStatus.features_config_path ?? "—"}</span>
-                  </p>
-                  {mlStatus.error && (
-                    <p className="text-destructive text-xs mt-1">{mlStatus.error}</p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Training log / metrics */}
-            {!loading && mlMetrics && mlMetrics.ok && mlMetrics.lines && mlMetrics.lines.length > 0 && (
-              <div className="mt-4">
-                <p className="text-xs text-muted-foreground uppercase font-semibold mb-2">Training Log (últimas líneas)</p>
-                <div className="bg-secondary rounded-lg p-3 border border-border max-h-40 overflow-y-auto">
-                  <pre className="text-xs text-foreground whitespace-pre-wrap font-mono">
-                    {mlMetrics.lines.slice(-20).join("\n")}
-                  </pre>
-                </div>
-              </div>
-            )}
-
-            {!loading && mlMetrics && !mlMetrics.ok && mlMetrics.message && (
-              <p className="mt-4 text-xs text-muted-foreground">{mlMetrics.message}</p>
-            )}
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="bg-card rounded-xl p-6 border border-border shadow-xl flex flex-col justify-between">
-          <div>
-            <h3 className="text-lg font-bold text-foreground mb-3 flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary">storage</span>
-              Actions
-            </h3>
-          </div>
-          <div className="mt-4 space-y-2">
-            <button
-              type="button"
-              onClick={handleReload}
-              disabled={reloading}
-              className="w-full inline-flex items-center justify-center gap-2 text-sm bg-primary hover:bg-primary/85 text-primary-foreground font-semibold rounded-full py-2 transition-colors disabled:opacity-60"
-            >
-              <span className="material-symbols-outlined text-base">refresh</span>
-              {reloading ? "Recargando..." : "Reload Model"}
-            </button>
-            <button
-              type="button"
-              onClick={onNotImplemented}
-              className="w-full inline-flex items-center justify-center gap-2 text-sm border border-border bg-secondary text-foreground font-semibold rounded-full py-2 transition-colors hover:border-muted-foreground opacity-60"
-              title="Próximamente"
-            >
-              <span className="material-symbols-outlined text-base">auto_fix_high</span>
-              Retrain Model
-            </button>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="w-full inline-flex items-center justify-center gap-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-full py-2 transition-colors"
-            >
-              <span className="material-symbols-outlined text-base">sync</span>
-              Refresh Status
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-};
-
 /* -------------------- PÁGINA PRINCIPAL -------------------- */
 
 export const SettingsPage: React.FC = () => {
@@ -712,7 +525,7 @@ export const SettingsPage: React.FC = () => {
   const tabParam = searchParams.get("tab");
 
   React.useEffect(() => {
-    if (tabParam === "general" || tabParam === "system" || tabParam === "ml") {
+    if (tabParam === "general" || tabParam === "system") {
       if (tabParam !== settings.activeTab) {
         setSettings((prev) => ({ ...prev, activeTab: tabParam }));
       }
@@ -805,9 +618,6 @@ export const SettingsPage: React.FC = () => {
           )}
           {settings.activeTab === "system" && (
             <SettingsSystemSection onNotImplemented={handleNotImplemented} />
-          )}
-          {settings.activeTab === "ml" && (
-            <SettingsMlAdminSection onNotImplemented={handleNotImplemented} />
           )}
         </div>
       </div>

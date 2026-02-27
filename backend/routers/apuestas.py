@@ -21,6 +21,7 @@ from backend.schemas import (
     ApuestasRecomendadasCategorizadas,
 )
 from backend.services import apuestas_service, recommendation_guardrails_metrics
+from backend.utils import resolve_operating_day
 
 router = APIRouter(
     prefix="/apuestas",
@@ -28,24 +29,6 @@ router = APIRouter(
 )
 logger = logging.getLogger(__name__)
 PUBLIC_RECOMMENDATIONS_ALLOW_SIMULATED = False
-
-
-def _resolve_operating_day(operating_date: Optional[date]) -> date:
-    today_utc = datetime.now(timezone.utc).date()
-    if operating_date is None:
-        return today_utc
-    if operating_date != today_utc:
-        recommendation_guardrails_metrics.increment(
-            "router_reject_fecha_operativa_distinta_hoy"
-        )
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=(
-                "fecha_operativa debe coincidir con la fecha UTC actual "
-                f"({today_utc.isoformat()})."
-            ),
-        )
-    return today_utc
 
 
 # ---------------------------------------------------------------------------
@@ -162,6 +145,7 @@ async def historial_apuestas_endpoint(
     response_description="Lista de apuestas recomendadas.",
 )
 async def recomendar_apuestas(
+    db: Session = Depends(get_db),
     cantidad: int = Query(
         2,
         ge=1,
@@ -206,11 +190,12 @@ async def recomendar_apuestas(
                 detail="estricto_hoy=false no está permitido en /apuestas/recomendar.",
             )
 
-        operating_day = _resolve_operating_day(fecha_operativa)
+        operating_day = resolve_operating_day(fecha_operativa)
         now_utc = datetime.now(timezone.utc)
         recomendaciones = apuestas_service.obtener_recomendaciones_apuestas(
             cantidad=cantidad,
             min_probabilidad=min_probabilidad,
+            db=db,
             allow_simulated=PUBLIC_RECOMMENDATIONS_ALLOW_SIMULATED,
             operating_day=operating_day,
             require_real_partido=True,
@@ -249,6 +234,7 @@ async def recomendar_apuestas(
     ),
 )
 async def recomendar_apuestas_categorizadas(
+    db: Session = Depends(get_db),
     cantidad: int = Query(
         10,
         ge=1,
@@ -287,11 +273,12 @@ async def recomendar_apuestas_categorizadas(
                 detail="estricto_hoy=false no está permitido en /apuestas/recomendar/categorizadas.",
             )
 
-        operating_day = _resolve_operating_day(fecha_operativa)
+        operating_day = resolve_operating_day(fecha_operativa)
         now_utc = datetime.now(timezone.utc)
         data = apuestas_service.obtener_recomendaciones_categorizadas(
             cantidad=cantidad,
             min_probabilidad=min_probabilidad,
+            db=db,
             allow_simulated=PUBLIC_RECOMMENDATIONS_ALLOW_SIMULATED,
             operating_day=operating_day,
             require_real_partido=True,

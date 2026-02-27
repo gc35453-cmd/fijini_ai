@@ -1,6 +1,6 @@
 # backend/routers/system.py
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
@@ -29,15 +29,15 @@ def health_check(db: Session = Depends(get_db)):
         - status: "ok" o "degraded"
         - version: Versión del sistema
         - database: Estado de la BD
-        - ai_engine: Estado del motor IA
+        - analysis: Estado del servicio de análisis (modelo B2)
         - timestamp: Marca de tiempo ISO
-        
+
     Example Response:
         {
             "status": "ok",
             "version": "2.0.0",
             "database": "connected",
-            "ai_engine": "operational",
+            "analysis": "operational",
             "timestamp": "2025-11-02T15:30:00.123456"
         }
     """
@@ -54,15 +54,15 @@ def health_check(db: Session = Depends(get_db)):
     # Verificar tabla de análisis existe
     try:
         count = db.query(models.AnalisisIA).count()
-        ai_engine_status = "operational"
-        ai_engine_info = f"{count} análisis en sistema"
+        analysis_status = "operational"
+        analysis_info = f"{count} análisis en sistema"
     except Exception as e:
-        ai_engine_status = "error"
-        ai_engine_info = "Error al consultar análisis"
-        logger.error("AI Engine health check failed: %s", e)
+        analysis_status = "error"
+        analysis_info = "Error al consultar análisis"
+        logger.error("Analysis health check failed: %s", e)
 
     # Determinar estado general
-    overall_status = "ok" if (db_status == "connected" and ai_engine_status == "operational") else "degraded"
+    overall_status = "ok" if (db_status == "connected" and analysis_status == "operational") else "degraded"
 
     return {
         "status": overall_status,
@@ -71,9 +71,14 @@ def health_check(db: Session = Depends(get_db)):
             "status": db_status,
             "info": db_info,
         },
+        "analysis": {
+            "status": analysis_status,
+            "info": analysis_info,
+        },
+        # Alias temporal para backward compatibility (eliminar en próximo release)
         "ai_engine": {
-            "status": ai_engine_status,
-            "info": ai_engine_info,
+            "status": analysis_status,
+            "info": analysis_info,
         },
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
@@ -133,11 +138,11 @@ def system_info(db: Session = Depends(get_db)):
         }
     
     except Exception as e:
-        logger.error(f"Error obteniendo info del sistema: {e}")
-        return {
-            "error": "No se pudo obtener información del sistema",
-            "detalle": "Error interno del sistema"
-        }
+        logger.error("Error obteniendo info del sistema: %s", e)
+        raise HTTPException(
+            status_code=500,
+            detail="No se pudo obtener información del sistema",
+        )
 
 
 # ----------------------------------------------------------

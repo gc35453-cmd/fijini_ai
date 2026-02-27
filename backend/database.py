@@ -61,7 +61,12 @@ def _ensure_columns(cursor: sqlite3.Cursor, table: str, required: Dict[str, str]
 
 
 def init_db() -> None:
-    """Inicializa todas las tablas necesarias en fijini.db"""
+    """Inicializa todas las tablas necesarias en fijini.db
+
+    Note: prematch_value_signals and fixtures_results tables are created
+    by pipeline scripts (e.g. compute_bundesliga_prematch_value_signals.py,
+    papertrade_bundesliga_value_signals.py), not by init_db().
+    """
     from backend import models  # importación diferida (evita bucles)
     from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema
 
@@ -85,6 +90,7 @@ def init_db() -> None:
                    timestamp TEXT
                )"""
         )
+        # legacy — no active callers
         cursor.execute(
             """CREATE TABLE IF NOT EXISTS bets (
                    match_id TEXT,
@@ -101,6 +107,7 @@ def init_db() -> None:
                    roi REAL
                )"""
         )
+        # legacy — no active callers
         cursor.execute(
             """CREATE TABLE IF NOT EXISTS simulations (
                    id INTEGER PRIMARY KEY AUTOINCREMENT,

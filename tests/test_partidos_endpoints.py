@@ -657,144 +657,94 @@ async def test_analizar_partido_requiere_auth(api_client):
     assert resp.status_code == 401, resp.text
 
 
-async def test_analizar_partido_ok_con_stats_en_request(monkeypatch, api_client, auth_headers):
+async def test_analizar_partido_ok_with_b2_model(monkeypatch, api_client, auth_headers):
     """
-    Debe analizar un partido usando stats enviados en el request y
-    devolver 200 con la estructura correcta.
+    When a partido with match_id exists and B2 returns predictions,
+    endpoint should return 200 with correct probabilities.
     """
+    from backend.models import Partido
+    from backend.database import SessionLocal
 
-    def fake_analizar_partido_real(features, contexto=None):
+    db = SessionLocal()
+    partido = Partido(
+        equipo_local="Equipo Local Partidos Test",
+        equipo_visitante="Equipo Visitante Partidos Test",
+        match_id="99999",
+        liga="Bundesliga",
+    )
+    db.add(partido)
+    db.commit()
+    db.close()
+
+    def fake_all_markets(fixture_id):
+        assert fixture_id == 99999
         return {
-            "prediccion": {
-                "win_prob_local": 0.6,
-                "draw_prob": 0.2,
-                "win_prob_visitante": 0.2,
-            },
-            "confianza": 0.85,
-            "kelly": {"1": 0.1, "X": 0.05, "2": 0.02},
+            1: {"home": 0.55, "draw": 0.25, "away": 0.20},
+            5: {"over": 0.52, "under": 0.48},
+            8: {"yes": 0.61, "no": 0.39},
         }
 
     monkeypatch.setattr(
-        "backend.routers.partidos.analizar_partido_real",
-        fake_analizar_partido_real,
+        "backend.routers.partidos._run_b2_all_markets",
+        fake_all_markets,
     )
 
     payload = _payload_base()
-    payload["stats_local"] = {
-        "liga_id": 1,
-        "goles_promedio": 2.0,
-        "goles_contra_promedio": 0.5,
-        "posesion": 60.0,
-        "win_rate": 0.7,
-        "tiros_promedio": 10.0,
-        "form_factor": 0.9,
-    }
-    payload["stats_visitante"] = {
-        "liga_id": 1,
-        "goles_promedio": 1.2,
-        "goles_contra_promedio": 1.1,
-        "posesion": 40.0,
-        "win_rate": 0.4,
-        "tiros_promedio": 7.0,
-        "form_factor": 0.3,
-    }
-
     response = await api_client.post("/partidos/analizar", json=payload, headers=auth_headers)
     assert response.status_code == 200, response.text
 
     data = response.json()
-
-    assert data["equipo_local"] == payload["equipo_local"]
-    assert data["equipo_visitante"] == payload["equipo_visitante"]
-
-    assert data["prediccion"]["win_prob_local"] == pytest.approx(0.6)
-    assert data["prediccion"]["draw_prob"] == pytest.approx(0.2)
-    assert data["prediccion"]["win_prob_visitante"] == pytest.approx(0.2)
-
-    assert data["confianza"] == pytest.approx(0.85)
-
-    assert "kelly" in data
-    assert set(data["kelly"].keys()) == {"apuesta_sugerida", "amount", "ev", "recomendacion"}
-
-    stats_local = data["stats_local"]
-    assert stats_local["goles_promedio"] == pytest.approx(2.0)
-    assert stats_local["goles_contra_promedio"] == pytest.approx(0.5)
-    assert stats_local["posesion"] == pytest.approx(60.0)
-    assert stats_local["win_rate"] == pytest.approx(0.7)
-    assert stats_local["tiros_promedio"] == pytest.approx(10.0)
-    assert stats_local["form_factor"] == pytest.approx(0.9)
-
-    stats_visitante = data["stats_visitante"]
-    assert stats_visitante["goles_promedio"] == pytest.approx(1.2)
-    assert stats_visitante["goles_contra_promedio"] == pytest.approx(1.1)
-    assert stats_visitante["posesion"] == pytest.approx(40.0)
-    assert stats_visitante["win_rate"] == pytest.approx(0.4)
-    assert stats_visitante["tiros_promedio"] == pytest.approx(7.0)
-    assert stats_visitante["form_factor"] == pytest.approx(0.3)
-
+    assert data["prediccion"]["win_prob_local"] == pytest.approx(0.55)
+    assert data["prediccion"]["draw_prob"] == pytest.approx(0.25)
+    assert data["prediccion"]["win_prob_visitante"] == pytest.approx(0.20)
+    assert data["confianza"] == pytest.approx(0.55)
     assert "timestamp" in data
-    assert isinstance(data["timestamp"], str)
 
 
-async def test_analizar_partido_ok_con_stats_por_defecto(monkeypatch, api_client, auth_headers):
+async def test_analizar_partido_no_fixture_mapping(api_client, auth_headers):
     """
-    Si no se envían stats_local ni stats_visitante y no hay partido en BD,
-    debe usar los valores por defecto de _stats_default().
+    When no partido is found with matching team names, return 422.
     """
-
-    def fake_analizar_partido_real(features, contexto=None):
-        return {
-            "prediccion": {
-                "win_prob_local": 0.5,
-                "draw_prob": 0.25,
-                "win_prob_visitante": 0.25,
-            },
-            "confianza": 0.7,
-            "kelly": {},
-        }
-
-    monkeypatch.setattr(
-        "backend.routers.partidos.analizar_partido_real",
-        fake_analizar_partido_real,
+    payload = _payload_base(
+        equipo_local="Unknown Team A",
+        equipo_visitante="Unknown Team B",
     )
-
-    payload = _payload_base()
-
     response = await api_client.post("/partidos/analizar", json=payload, headers=auth_headers)
-    assert response.status_code == 200, response.text
+    assert response.status_code == 422
 
     data = response.json()
-    stats_local = data["stats_local"]
-    stats_visitante = data["stats_visitante"]
-
-    for stats in (stats_local, stats_visitante):
-        assert stats["goles_promedio"] == pytest.approx(1.0)
-        assert stats["goles_contra_promedio"] == pytest.approx(1.0)
-        assert stats["posesion"] == pytest.approx(50.0)
-        assert stats["win_rate"] == pytest.approx(0.5)
-        assert stats["tiros_promedio"] == pytest.approx(8.0)
-        assert stats["form_factor"] == pytest.approx(0.5)
+    assert "fixture mapping" in data["detail"].lower()
 
 
-async def test_analizar_partido_modelo_no_encontrado(monkeypatch, api_client, auth_headers):
+async def test_analizar_partido_b2_prediction_fails(monkeypatch, api_client, auth_headers):
     """
-    Si analizar_partido_real lanza FileNotFoundError, el endpoint debe devolver 500
-    con un mensaje claro indicando que hay que entrenar el modelo.
+    When B2 model fails, return 500 with error detail.
     """
+    from backend.models import Partido
+    from backend.database import SessionLocal
 
-    def fake_analizar_partido_real(features, contexto=None):
-        raise FileNotFoundError("modelo_no_encontrado.joblib")
+    db = SessionLocal()
+    partido = Partido(
+        equipo_local="Equipo Local Partidos Test",
+        equipo_visitante="Equipo Visitante Partidos Test",
+        match_id="99998",
+        liga="Bundesliga",
+    )
+    db.add(partido)
+    db.commit()
+    db.close()
+
+    def fake_all_markets_fail(fixture_id):
+        return {}  # Empty = no market succeeded
 
     monkeypatch.setattr(
-        "backend.routers.partidos.analizar_partido_real",
-        fake_analizar_partido_real,
+        "backend.routers.partidos._run_b2_all_markets",
+        fake_all_markets_fail,
     )
 
     payload = _payload_base()
-
     response = await api_client.post("/partidos/analizar", json=payload, headers=auth_headers)
     assert response.status_code == 500
 
     data = response.json()
-    assert "detail" in data
-    assert "El modelo IA no se encontró" in data["detail"]
+    assert "b2" in data["detail"].lower() or "market" in data["detail"].lower()
