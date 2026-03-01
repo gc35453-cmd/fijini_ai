@@ -9,6 +9,7 @@ from fastapi import HTTPException, status
 
 from backend.services import api_cache_sqlite as api_cache
 from backend.utils import get_cached_data, set_cached_data
+from scripts.papertrade_bundesliga_value_signals import is_final_status
 
 BASE = os.getenv("API_FOOTBALL_BASE", "https://v3.football.api-sports.io")
 RETRIES_API = int(os.getenv("API_FOOTBALL_RETRIES", "3"))
@@ -91,6 +92,14 @@ def _headers_to_dict(headers: Any) -> Dict[str, str]:
 
 
 def _request_json(endpoint: str, params: Dict[str, Any]) -> Tuple[Dict[str, Any], int, Dict[str, str]]:
+    """Synchronous HTTP request with blocking retries (time.sleep).
+
+    WARNING: This function blocks the calling thread during retries
+    (up to ~15 s with default settings).  It is safe to call from background
+    pipeline threads but will freeze the single-worker uvicorn process if
+    invoked from an API handler (e.g. /papertrade/sync-odds,
+    /papertrade/sync-results — both admin-only).
+    """
     try:
         api_key = _get_api_key()
     except ValueError:
@@ -225,10 +234,10 @@ def _fixture_status_short(fixture: Dict[str, Any]) -> str:
     return str(status_short).strip().upper() if status_short is not None else ""
 
 
-def _all_fixtures_ft(fixtures: List[Dict[str, Any]]) -> bool:
+def _all_fixtures_final(fixtures: List[Dict[str, Any]]) -> bool:
     if not fixtures:
         return False
-    return all(_fixture_status_short(item) == "FT" for item in fixtures)
+    return all(is_final_status(_fixture_status_short(item)) for item in fixtures)
 
 
 def _header_int(headers: Dict[str, str], candidates: List[str]) -> Optional[int]:
@@ -394,7 +403,7 @@ def _fetch_fixtures_by_ids_chunk_meta(chunk_ids: List[int]) -> Dict[str, Any]:
     response_fixtures = data.get("response", []) if isinstance(data, dict) else []
     if not isinstance(response_fixtures, list):
         response_fixtures = []
-    ttl = api_cache.TTL_FT_SECONDS if _all_fixtures_ft(response_fixtures) else api_cache.TTL_LIVE_SECONDS
+    ttl = api_cache.TTL_FT_SECONDS if _all_fixtures_final(response_fixtures) else api_cache.TTL_LIVE_SECONDS
     api_cache.set_cached_response(
         provider=api_cache.PROVIDER_API_FOOTBALL,
         path="fixtures",

@@ -360,6 +360,12 @@ def persist_odds_snapshots(
     captured_at_utc: str,
     is_closing: bool,
 ) -> Dict[str, int]:
+    """Persist odds snapshot rows using SAVEPOINTs for internal atomicity.
+
+    IMPORTANT: This function does NOT commit the transaction.
+    Callers MUST call ``conn.commit()`` after this function returns
+    to make the changes durable.
+    """
     ensure_odds_snapshots_schema(conn)
     savepoint_name = "odds_snapshots_persist"
     inserted = 0
@@ -559,6 +565,8 @@ def sync_odds_for_fixture_ids(
     is_closing: bool,
     fixture_teams_by_id: Mapping[int, Tuple[Optional[str], Optional[str]]],
     allowed_bookmaker_ids: Optional[Sequence[int]] = None,
+    # NOTE: This function delegates to persist_odds_snapshots() which does NOT
+    # commit.  Callers MUST call ``conn.commit()`` after this function returns.
     allowed_market_ids: Optional[Sequence[int]] = None,
 ) -> Dict[str, Any]:
     normalized_id_set: set[int] = set()

@@ -12,9 +12,15 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from backend import database
-from backend.papertrade_scope import TARGET_BOOKMAKER_ID, TARGET_MARKET_IDS
+from backend.papertrade_scope import (
+    ALLOWED_SYNC_BOOKMAKER_IDS,
+    REF_BOOKMAKER_ID,
+    TARGET_BOOKMAKER_ID,
+    TARGET_MARKET_IDS,
+)
 from backend.services import (
     api_football_service,
+    fixture_statistics_service,
     match_status_service,
     odds_snapshots_service,
     partidos_sync_service,
@@ -457,6 +463,7 @@ def _process_claimed_run(run: Dict[str, Any]) -> None:
         steps.append(_execute_step("pick_paper_bets", lambda: _step_pick_paper_bets(operating_day_utc, dry_run)))
         steps.append(_execute_step("sync_results_dry_run", _step_sync_results_dry_run))
         steps.append(_execute_step("sync_results_commit", lambda: _step_sync_results_commit(dry_run)))
+        steps.append(_execute_step("ingest_fixture_statistics", lambda: _step_ingest_fixture_statistics(dry_run)))
         steps.append(_execute_step("settle_paper_bets", lambda: _step_settle_paper_bets(dry_run)))
         steps.append(_execute_step("cleanup_old_data", lambda: ("success", cleanup_old_data())))
     except Exception as exc:
@@ -597,29 +604,43 @@ def _step_sync_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[st
         raise RuntimeError("API_FOOTBALL_KEY is required for sync_odds_snapshots step.")
 
     captured_at_utc = _utc_now_z()
-    with _connect_db() as conn:
-        odds_snapshots_service.ensure_odds_snapshots_schema(conn)
-        result = odds_snapshots_service.sync_odds_for_fixture_ids(
-            conn=conn,
-            fixture_ids=fixture_ids,
-            fetch_fixture_odds=lambda fixture_id: api_football_service.fetch_odds_by_fixture_meta(
-                int(fixture_id),
-                bookmaker_id=int(TARGET_BOOKMAKER_ID),
-            ),
-            source=compute_signals.SOURCE_API_FOOTBALL,
-            captured_at_utc=captured_at_utc,
-            is_closing=False,
-            fixture_teams_by_id=fixture_teams,
-            allowed_bookmaker_ids=(int(TARGET_BOOKMAKER_ID),),
-            allowed_market_ids=tuple(int(market_id) for market_id in TARGET_MARKET_IDS),
-        )
-        conn.commit()
+    allowed_market_ids = tuple(int(m) for m in TARGET_MARKET_IDS)
+    combined_result: Dict[str, Any] = {}
+
+    # Sync execution bookmaker (1xBet) and reference bookmaker (Pinnacle).
+    for bk_id in ALLOWED_SYNC_BOOKMAKER_IDS:
+        try:
+            with _connect_db() as conn:
+                odds_snapshots_service.ensure_odds_snapshots_schema(conn)
+                result = odds_snapshots_service.sync_odds_for_fixture_ids(
+                    conn=conn,
+                    fixture_ids=fixture_ids,
+                    fetch_fixture_odds=lambda fixture_id, _bk=bk_id: api_football_service.fetch_odds_by_fixture_meta(
+                        int(fixture_id),
+                        bookmaker_id=int(_bk),
+                    ),
+                    source=compute_signals.SOURCE_API_FOOTBALL,
+                    captured_at_utc=captured_at_utc,
+                    is_closing=False,
+                    fixture_teams_by_id=fixture_teams,
+                    allowed_bookmaker_ids=(int(bk_id),),
+                    allowed_market_ids=allowed_market_ids,
+                )
+                conn.commit()
+            combined_result[f"bookmaker_{bk_id}"] = {"status": "ok", **result}
+        except Exception as exc:  # noqa: BLE001
+            if bk_id == REF_BOOKMAKER_ID:
+                # Pinnacle failure is non-fatal — pipeline continues with self-ref fallback.
+                logger.warning("Pinnacle odds sync failed (non-fatal): %s", exc)
+                combined_result[f"bookmaker_{bk_id}"] = {"status": "warn", "error": str(exc)}
+            else:
+                raise
 
     return "success", {
         "fixture_ids_count": len(fixture_ids),
         "captured_at_utc": captured_at_utc,
         **scope_stats,
-        **result,
+        **combined_result,
     }
 
 
@@ -673,6 +694,60 @@ def _step_sync_results_commit(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     return "success", summary
 
 
+def _step_ingest_fixture_statistics(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
+    """Ingest match statistics for FT fixtures missing from fixture_statistics."""
+    if dry_run:
+        return "skipped", {"reason": "dry_run_skip_fixture_statistics"}
+
+    max_api_calls = int(os.getenv("FIXTURE_STATS_MAX_API_CALLS", "20"))
+    db_path = normalize_sqlite_path(database.DATABASE_PATH)
+
+    with sqlite3.connect(db_path) as conn:
+        fixture_statistics_service.ensure_fixture_statistics_schema(conn)
+        conn.commit()
+
+        # Get FT fixture IDs (last 7 days only — not a full backfill).
+        conn.row_factory = sqlite3.Row
+        ft_rows = conn.execute(
+            "SELECT fixture_id FROM fixtures_results "
+            "WHERE UPPER(COALESCE(status, '')) = 'FT' "
+            "AND kickoff_utc >= date('now', '-7 days')"
+        ).fetchall()
+        ft_ids = [int(r["fixture_id"]) for r in ft_rows]
+
+        missing_ids = fixture_statistics_service.get_fixture_ids_missing_statistics(conn, ft_ids)
+        to_process = missing_ids[:max_api_calls]
+
+        api_calls = 0
+        teams_upserted = 0
+        errors = 0
+        ingested_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        for fixture_id in to_process:
+            try:
+                response = api_football_service.obtener_estadisticas_partido(fixture_id)
+                api_calls += 1
+                if response:
+                    count = fixture_statistics_service.ingest_statistics_for_fixture(
+                        conn, fixture_id=fixture_id, api_response=response,
+                        ingested_at_utc=ingested_at,
+                    )
+                    teams_upserted += count
+                    conn.commit()
+            except Exception as exc:
+                logger.warning("fixture_statistics ingest failed fixture_id=%s: %s", fixture_id, exc)
+                errors += 1
+
+    return "success", {
+        "ft_fixtures": len(ft_ids),
+        "missing": len(missing_ids),
+        "processed": len(to_process),
+        "api_calls": api_calls,
+        "teams_upserted": teams_upserted,
+        "errors": errors,
+    }
+
+
 def _step_settle_paper_bets(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     if dry_run:
         return "skipped", {"reason": "dry_run_skip_settle"}
@@ -683,6 +758,7 @@ def _step_settle_paper_bets(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
 
 
 def _parse_scheduler_time_utc(value: str) -> dt_time:
+    """Parse a single ``HH:MM`` token into a :class:`datetime.time`."""
     raw = str(value or "").strip()
     if not raw:
         raise ValueError("PIPELINE_SCHEDULER_TIME_UTC must not be empty.")
@@ -692,6 +768,36 @@ def _parse_scheduler_time_utc(value: str) -> dt_time:
     if hour < 0 or hour > 23 or minute < 0 or minute > 59:
         raise ValueError("PIPELINE_SCHEDULER_TIME_UTC must use HH:MM in UTC (24h format).")
     return dt_time(hour=hour, minute=minute)
+
+
+def _parse_scheduler_times_utc() -> List[dt_time]:
+    """Return the list of daily scheduled times from env vars.
+
+    Resolution order (first non-empty wins):
+      1. ``PIPELINE_SCHEDULER_TIMES_UTC``  – comma-separated ``HH:MM`` list
+      2. ``PIPELINE_SCHEDULER_TIME_UTC``   – single ``HH:MM`` (backward compat)
+      3. Fallback: ``["03:15"]``
+
+    Duplicate times are silently removed, order is preserved.
+    """
+    raw_multi = os.getenv("PIPELINE_SCHEDULER_TIMES_UTC", "").strip()
+    if raw_multi:
+        tokens = [t.strip() for t in raw_multi.split(",") if t.strip()]
+    else:
+        raw_single = os.getenv("PIPELINE_SCHEDULER_TIME_UTC", "03:15").strip()
+        tokens = [raw_single] if raw_single else ["03:15"]
+
+    seen: set[tuple[int, int]] = set()
+    times: List[dt_time] = []
+    for token in tokens:
+        parsed = _parse_scheduler_time_utc(token)
+        key = (parsed.hour, parsed.minute)
+        if key not in seen:
+            seen.add(key)
+            times.append(parsed)
+    if not times:
+        times.append(_parse_scheduler_time_utc("03:15"))
+    return times
 
 
 _DEFAULT_RETENTION_DAYS = 90
@@ -739,14 +845,25 @@ def scheduler_status() -> Dict[str, Any]:
         scheduler = _SCHEDULER
         running = scheduler is not None and bool(getattr(scheduler, "running", False))
         next_run_utc = None
+        scheduled_times_utc: List[str] = []
         if running:
-            job = scheduler.get_job("daily_pipeline_operating_run")
-            if job is not None and job.next_run_time is not None:
-                next_run_utc = job.next_run_time.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            jobs = scheduler.get_jobs()
+            next_runs: List[datetime] = []
+            for job in jobs:
+                if job.id.startswith("daily_pipeline_"):
+                    if job.next_run_time is not None:
+                        next_runs.append(job.next_run_time.astimezone(timezone.utc))
+            if next_runs:
+                next_runs.sort()
+                next_run_utc = next_runs[0].isoformat().replace("+00:00", "Z")
+                scheduled_times_utc = [
+                    t.strftime("%H:%M") for t in next_runs
+                ]
     return {
         "enabled": is_pipeline_scheduler_enabled(),
         "running": running,
         "next_run_utc": next_run_utc,
+        "scheduled_times_utc": scheduled_times_utc,
     }
 
 
@@ -756,8 +873,7 @@ def start_pipeline_scheduler() -> None:
         logger.info("Pipeline scheduler disabled by PIPELINE_SCHEDULER_ENABLED=false")
         return
 
-    schedule_time_raw = os.getenv("PIPELINE_SCHEDULER_TIME_UTC", "03:15")
-    parsed_time = _parse_scheduler_time_utc(schedule_time_raw)
+    scheduled_times = _parse_scheduler_times_utc()
 
     with _SCHEDULER_LOCK:
         if _SCHEDULER is not None and bool(getattr(_SCHEDULER, "running", False)):
@@ -765,23 +881,22 @@ def start_pipeline_scheduler() -> None:
             return
 
         scheduler = BackgroundScheduler(timezone="UTC")
-        scheduler.add_job(
-            _enqueue_scheduled_run,
-            trigger="cron",
-            hour=parsed_time.hour,
-            minute=parsed_time.minute,
-            id="daily_pipeline_operating_run",
-            replace_existing=True,
-            coalesce=True,
-            max_instances=1,
-        )
+        for idx, parsed_time in enumerate(scheduled_times):
+            job_id = f"daily_pipeline_operating_run_{idx}"
+            scheduler.add_job(
+                _enqueue_scheduled_run,
+                trigger="cron",
+                hour=parsed_time.hour,
+                minute=parsed_time.minute,
+                id=job_id,
+                replace_existing=True,
+                coalesce=True,
+                max_instances=1,
+            )
         scheduler.start()
         _SCHEDULER = scheduler
-    logger.info(
-        "Pipeline scheduler started (UTC %02d:%02d).",
-        parsed_time.hour,
-        parsed_time.minute,
-    )
+    times_str = ", ".join(f"{t.hour:02d}:{t.minute:02d}" for t in scheduled_times)
+    logger.info("Pipeline scheduler started (UTC %s).", times_str)
 
 
 def stop_pipeline_scheduler() -> None:

@@ -337,43 +337,64 @@ def main() -> int:
                     )
                 )
             else:
-                sync_odds_resp = _http_json(
-                    method="POST",
-                    base_url=args.base_url,
-                    path="/papertrade/sync-odds",
-                    token=args.token,
-                    json_body={"fixture_ids": fixture_ids, "bookmaker_id": 11},
-                )
-                if sync_odds_resp.status_code == 404:
-                    results.append(
-                        StepResult(
-                            index=1,
-                            name=step_name,
-                            status="SKIP",
-                            summary="http=404 reason=endpoint_not_found",
-                        )
+                # Sync execution bookmaker (1xBet=11) and reference bookmaker (Pinnacle=4).
+                # Pinnacle provides the independent baseline for edge calculation;
+                # without it, edge collapses to ev_market (single signal).
+                # Canonical source: backend/papertrade_scope.py — keep in sync.
+                _SYNC_BOOKMAKER_IDS = (11, 4)
+                for bk_id in _SYNC_BOOKMAKER_IDS:
+                    bk_step_name = f"POST /papertrade/sync-odds (bookmaker_id={bk_id})"
+                    sync_odds_resp = _http_json(
+                        method="POST",
+                        base_url=args.base_url,
+                        path="/papertrade/sync-odds",
+                        token=args.token,
+                        json_body={"fixture_ids": fixture_ids, "bookmaker_id": bk_id},
                     )
-                elif sync_odds_resp.ok:
-                    summary = _counter_summary(sync_odds_resp.payload, SYNC_ODDS_COUNTER_KEYS)
-                    results.append(
-                        StepResult(
-                            index=1,
-                            name=step_name,
-                            status="OK",
-                            summary=f"http={sync_odds_resp.status_code} fixture_ids={len(fixture_ids)} {summary}".strip(),
+                    if sync_odds_resp.status_code == 404:
+                        results.append(
+                            StepResult(
+                                index=1,
+                                name=bk_step_name,
+                                status="SKIP",
+                                summary="http=404 reason=endpoint_not_found",
+                            )
                         )
-                    )
-                else:
-                    errors += 1
-                    detail = sync_odds_resp.error_message or "request_failed"
-                    results.append(
-                        StepResult(
-                            index=1,
-                            name=step_name,
-                            status="ERR",
-                            summary=f"http={sync_odds_resp.status_code} {detail}",
+                    elif sync_odds_resp.ok:
+                        summary = _counter_summary(sync_odds_resp.payload, SYNC_ODDS_COUNTER_KEYS)
+                        results.append(
+                            StepResult(
+                                index=1,
+                                name=bk_step_name,
+                                status="OK",
+                                summary=f"http={sync_odds_resp.status_code} fixture_ids={len(fixture_ids)} {summary}".strip(),
+                            )
                         )
-                    )
+                    else:
+                        # Pinnacle sync failure is non-fatal: the signal script
+                        # falls back to self-ref when Pinnacle data is absent.
+                        is_ref_bookmaker = bk_id != 11
+                        if is_ref_bookmaker:
+                            detail = sync_odds_resp.error_message or "request_failed"
+                            results.append(
+                                StepResult(
+                                    index=1,
+                                    name=bk_step_name,
+                                    status="WARN",
+                                    summary=f"http={sync_odds_resp.status_code} {detail} (non-fatal: ref bookmaker)",
+                                )
+                            )
+                        else:
+                            errors += 1
+                            detail = sync_odds_resp.error_message or "request_failed"
+                            results.append(
+                                StepResult(
+                                    index=1,
+                                    name=bk_step_name,
+                                    status="ERR",
+                                    summary=f"http={sync_odds_resp.status_code} {detail}",
+                                )
+                            )
 
     # 2) compute signals step
     step_name = "compute signals"

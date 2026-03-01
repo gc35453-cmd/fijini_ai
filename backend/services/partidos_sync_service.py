@@ -86,61 +86,65 @@ def sync_bundesliga_fixtures_to_partidos(db: Session, limit: int = 2000) -> Dict
     updated = 0
     skipped = 0
 
-    for item in rows:
-        match_id = str(item.get("fixture_id") or "").strip()
-        home_team = str(item.get("home_team") or "").strip()
-        away_team = str(item.get("away_team") or "").strip()
-        kickoff_dt = _parse_kickoff_utc(item.get("kickoff_utc"))
+    try:
+        for item in rows:
+            match_id = str(item.get("fixture_id") or "").strip()
+            home_team = str(item.get("home_team") or "").strip()
+            away_team = str(item.get("away_team") or "").strip()
+            kickoff_dt = _parse_kickoff_utc(item.get("kickoff_utc"))
 
-        if not match_id or not home_team or not away_team:
-            skipped += 1
-            continue
+            if not match_id or not home_team or not away_team:
+                skipped += 1
+                continue
 
-        partido = db.query(Partido).filter(Partido.match_id == match_id).first()
-        if partido is None and kickoff_dt is not None:
-            partido = (
-                db.query(Partido)
-                .filter(Partido.equipo_local == home_team)
-                .filter(Partido.equipo_visitante == away_team)
-                .filter(Partido.fecha == kickoff_dt)
-                .first()
-            )
-
-        if partido is None:
-            db.add(
-                Partido(
-                    match_id=match_id,
-                    equipo_local=home_team,
-                    equipo_visitante=away_team,
-                    liga=BUNDESLIGA_LABEL,
-                    fecha=kickoff_dt,
+            partido = db.query(Partido).filter(Partido.match_id == match_id).first()
+            if partido is None and kickoff_dt is not None:
+                partido = (
+                    db.query(Partido)
+                    .filter(Partido.equipo_local == home_team)
+                    .filter(Partido.equipo_visitante == away_team)
+                    .filter(Partido.fecha == kickoff_dt)
+                    .first()
                 )
-            )
-            inserted += 1
-            continue
 
-        changed = False
-        if partido.match_id != match_id:
-            partido.match_id = match_id
-            changed = True
-        if partido.equipo_local != home_team:
-            partido.equipo_local = home_team
-            changed = True
-        if partido.equipo_visitante != away_team:
-            partido.equipo_visitante = away_team
-            changed = True
-        if kickoff_dt is not None and partido.fecha != kickoff_dt:
-            partido.fecha = kickoff_dt
-            changed = True
-        if (partido.liga or "").strip() != BUNDESLIGA_LABEL:
-            partido.liga = BUNDESLIGA_LABEL
-            changed = True
+            if partido is None:
+                db.add(
+                    Partido(
+                        match_id=match_id,
+                        equipo_local=home_team,
+                        equipo_visitante=away_team,
+                        liga=BUNDESLIGA_LABEL,
+                        fecha=kickoff_dt,
+                    )
+                )
+                inserted += 1
+                continue
 
-        if changed:
-            updated += 1
+            changed = False
+            if partido.match_id != match_id:
+                partido.match_id = match_id
+                changed = True
+            if partido.equipo_local != home_team:
+                partido.equipo_local = home_team
+                changed = True
+            if partido.equipo_visitante != away_team:
+                partido.equipo_visitante = away_team
+                changed = True
+            if kickoff_dt is not None and partido.fecha != kickoff_dt:
+                partido.fecha = kickoff_dt
+                changed = True
+            if (partido.liga or "").strip() != BUNDESLIGA_LABEL:
+                partido.liga = BUNDESLIGA_LABEL
+                changed = True
 
-    if inserted > 0 or updated > 0:
-        db.commit()
+            if changed:
+                updated += 1
+
+        if inserted > 0 or updated > 0:
+            db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
     return {
         "fixtures_seen": len(rows),
