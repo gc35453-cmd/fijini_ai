@@ -70,6 +70,20 @@ def test_registro_usuario_duplicado(client):
     assert "ya está registrado" in data2["detail"]
 
 
+def test_registro_password_too_short(client):
+    """Registration with a password shorter than 8 characters must return 422."""
+    email = _nuevo_email("registro_short_pw")
+    resp = _registrar_usuario(client, email, "Short1")
+    assert resp.status_code == 422, resp.text
+
+
+def test_registro_password_min_length_accepted(client):
+    """Registration with exactly 8 characters must succeed."""
+    email = _nuevo_email("registro_min_pw")
+    resp = _registrar_usuario(client, email, "Exactly8")
+    assert resp.status_code == 200, resp.text
+
+
 # -------------------------------------------------------------------
 # TESTS: Login
 # -------------------------------------------------------------------
@@ -195,3 +209,32 @@ def test_me_usuario_no_encontrado(monkeypatch, client):
     assert resp_me.status_code == 404
     data = resp_me.json()
     assert "Usuario no encontrado" in data["detail"]
+
+
+def test_login_inactive_user_returns_403():
+    """Deactivated user must be rejected at login with 403."""
+    from unittest.mock import MagicMock
+
+    from fastapi import HTTPException
+
+    from backend.routers.usuarios import hash_password, login
+
+    password = "PassSegura123"
+
+    mock_user = MagicMock()
+    mock_user.is_active = False
+    mock_user.email = "inactive@example.com"
+    mock_user.hashed_password = hash_password(password)
+
+    mock_db = MagicMock()
+    mock_db.query.return_value.filter.return_value.first.return_value = mock_user
+
+    mock_form = MagicMock()
+    mock_form.username = "inactive@example.com"
+    mock_form.password = password
+
+    with pytest.raises(HTTPException) as exc_info:
+        login(mock_form, mock_db)
+
+    assert exc_info.value.status_code == 403
+    assert "Usuario inactivo" in exc_info.value.detail

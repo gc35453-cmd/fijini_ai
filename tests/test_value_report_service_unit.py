@@ -368,7 +368,7 @@ def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypa
     monkeypatch.setattr(value_report_service, "get_market_bundle", fake_get_market_bundle)
     monkeypatch.setattr(
         value_report_service,
-        "build_runtime_feature_vector",
+        "build_b2_runtime_feature_vector",
         lambda conn, fixture_id, last_n: {feature: float(idx + 1) for idx, feature in enumerate(FEATURE_NAMES)},
     )
 

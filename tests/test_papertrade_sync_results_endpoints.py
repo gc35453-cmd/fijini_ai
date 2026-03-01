@@ -739,7 +739,7 @@ async def test_sync_results_dry_run_returns_targeted_fixture_ids_without_api_cal
     assert "due_kickoff_gate" in str(decisions[97201]["reason"])
     assert decisions[97202]["targeted"] is False
     assert decisions[97202]["status"] == "FT"
-    assert decisions[97202]["reason"] == "status_is_final_ft"
+    assert decisions[97202]["reason"] == "status_is_final"
     assert 97203 not in decisions
 
 

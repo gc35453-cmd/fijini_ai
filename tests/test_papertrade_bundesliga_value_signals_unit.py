@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.papertrade_bundesliga_value_signals import (  # noqa: E402
+    _final_statuses_sql_list,
     _result_for_market,
     ensure_paper_bets_schema,
     pick_paper_bets,
@@ -273,3 +274,48 @@ def test_pending_stays_pending_when_fixture_not_ft() -> None:
             assert row[0] is None
             assert row[1] is None
             assert row[2] is None
+
+
+def test_final_statuses_sql_list_includes_aet_and_pen() -> None:
+    sql_list = _final_statuses_sql_list()
+    for status in ("AET", "FT", "PEN"):
+        assert f"'{status}'" in sql_list, f"Missing {status} in _final_statuses_sql_list()"
+
+
+@pytest.mark.parametrize("final_status", ["AET", "PEN"])
+def test_settle_works_for_aet_and_pen(final_status: str) -> None:
+    """AET/PEN fixtures must settle the same way as FT."""
+    with tempfile.NamedTemporaryFile(suffix=".db") as tf:
+        with sqlite3.connect(tf.name) as conn:
+            _create_base_schema(conn)
+            ensure_paper_bets_schema(conn)
+
+            conn.execute(
+                """
+                INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (4001, final_status, 3, 1, "2026-02-07T15:30:00+00:00"),
+            )
+            conn.execute(
+                """
+                INSERT INTO paper_bets (
+                    snapshot_date, fixture_id, market_id, market_name, selection,
+                    bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                ("2026-02-07", 4001, 1, "Match Winner", "Home", 11, "1xBet", 2.00, 1.90, 0.05, 0.06, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None),
+            )
+            conn.commit()
+
+            settled = settle_pending_bets(conn)
+            assert settled == 1
+
+            row = conn.execute(
+                "SELECT result, roi, settled_at_utc FROM paper_bets WHERE fixture_id = ?",
+                (4001,),
+            ).fetchone()
+            assert row[0] == 1  # Home won (3-1)
+            assert row[1] == pytest.approx(1.0)  # stake=1 * (2.0-1) = 1.0
+            assert row[2] is not None

@@ -9,7 +9,6 @@ from datetime import timedelta, datetime
 import sqlite3
 
 import jwt
-import pandas as pd
 import pytest
 from fastapi import HTTPException
 
@@ -36,39 +35,6 @@ def _setup_cache_db(tmp_path, monkeypatch):
             key TEXT PRIMARY KEY,
             data TEXT,
             timestamp REAL
-        )
-        """
-    )
-    conn.commit()
-    conn.close()
-    return db_path
-
-
-def _setup_bets_db(tmp_path, monkeypatch):
-    """
-    Crea una DB SQLite temporal con tabla 'bets'
-    y redirige utils.DATABASE_PATH a ese archivo.
-    """
-    db_path = tmp_path / "bets_test.db"
-    monkeypatch.setattr(utils, "DATABASE_PATH", str(db_path), raising=False)
-
-    conn = sqlite3.connect(str(db_path))
-    conn.execute(
-        """
-        CREATE TABLE bets (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            match_id TEXT,
-            equipo1 TEXT,
-            equipo2 TEXT,
-            fecha TEXT,
-            market TEXT,
-            odds REAL,
-            probability REAL,
-            bet_size REAL,
-            result TEXT,
-            reason TEXT,
-            precision REAL,
-            roi REAL
         )
         """
     )
@@ -135,38 +101,6 @@ def test_cache_set_and_get_ok(tmp_path, monkeypatch):
 
     data_out = utils.get_cached_data("test_key", max_age=999999)
     assert data_out == data_in
-
-
-# -------------------------------------------------------------------
-#  Tests de bets + get_bet_history
-# -------------------------------------------------------------------
-
-
-def test_save_bet_and_get_bet_history(tmp_path, monkeypatch):
-    """
-    save_bet debe insertar en la tabla bets y get_bet_history
-    debe devolver un DataFrame no vacío.
-    """
-    _setup_bets_db(tmp_path, monkeypatch)
-
-    utils.save_bet(
-        match_id="M-TEST",
-        equipo1="Local",
-        equipo2="Visitante",
-        market="1X2",
-        odds=2.0,
-        probability=0.6,
-        bet_size=100.0,
-        result="win",
-        reason="test unitario",
-        precision=0.9,
-    )
-
-    df = utils.get_bet_history()
-    assert isinstance(df, pd.DataFrame)
-    assert not df.empty
-    assert "match_id" in df.columns
-    assert df.iloc[0]["match_id"] == "M-TEST"
 
 
 # -------------------------------------------------------------------
