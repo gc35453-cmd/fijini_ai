@@ -8,7 +8,9 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 import pandas as pd
 
 from backend.ml.b2.constants import DEFAULT_LAST_N
-from backend.ml.b2.dataset import build_runtime_feature_vector
+from backend.ml.b2.dataset import build_runtime_feature_vector as build_b2_runtime_feature_vector
+from backend.ml.b3.constants import DEFAULT_WINDOWS as B3_DEFAULT_WINDOWS, SCHEMA_VERSION as B3_SCHEMA_VERSION
+from backend.ml.b3.dataset import build_runtime_feature_vector as build_b3_runtime_feature_vector
 from backend.papertrade_scope import TARGET_MARKET_IDS
 from backend.schemas import WarningReason
 from backend.services.papertrade_b2_model_registry import get_market_bundle
@@ -135,8 +137,8 @@ def _compute_heuristic_model_probs(market_id: int, devig_probs: Dict[str, float]
 
 
 def _reason_with_provenance(reason: str, *, model_source: str, fallback_reason: Optional[str] = None) -> str:
-    if model_source == "calibrated_b2":
-        suffix = "[model_source=calibrated_b2]"
+    if model_source in ("calibrated_b2", "calibrated_b3"):
+        suffix = f"[model_source={model_source}]"
     elif model_source == "baseline_bookmaker_4":
         suffix = f"[model_source=baseline_bookmaker_4; bookmaker_id={int(MARKET_45_BASELINE_BOOKMAKER_ID)}]"
     else:
@@ -200,14 +202,23 @@ def predict_b2_market_probs(
     model = bundle["model"]
     feature_names = list(metadata.get("feature_names") or [])
     class_order = list(metadata.get("class_order") or [])
-    last_n = int(metadata.get("last_n") or DEFAULT_LAST_N)
+    schema_version = str(metadata.get("schema_version", ""))
 
     try:
-        feature_vector = build_runtime_feature_vector(
-            conn,
-            fixture_id=int(fixture_id),
-            last_n=int(last_n),
-        )
+        if schema_version == B3_SCHEMA_VERSION:
+            windows = tuple(metadata.get("windows") or B3_DEFAULT_WINDOWS)
+            feature_vector = build_b3_runtime_feature_vector(
+                conn,
+                fixture_id=int(fixture_id),
+                windows=windows,
+            )
+        else:
+            last_n = int(metadata.get("last_n") or DEFAULT_LAST_N)
+            feature_vector = build_b2_runtime_feature_vector(
+                conn,
+                fixture_id=int(fixture_id),
+                last_n=int(last_n),
+            )
     except sqlite3.OperationalError:
         return {}, "B2_FEATURE_VECTOR_UNAVAILABLE"
     except Exception:
@@ -342,6 +353,7 @@ def _load_latest_rows(
         return []
     market_placeholders = ", ".join("?" for _ in target_market_ids)
 
+    prev_factory = conn.row_factory
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
         f"""
@@ -420,6 +432,7 @@ def _load_latest_rows(
             *target_market_ids,
         ),
     ).fetchall()
+    conn.row_factory = prev_factory
 
     out: List[Dict[str, Any]] = []
     for row in rows:
@@ -561,7 +574,10 @@ def build_value_report(
                 fallback_reason = str(prediction_error or "B2_MODEL_NOT_FOUND")
             else:
                 model_probs = dict(predicted_probs or {})
-                model_source = "calibrated_b2"
+                # Determine provenance from loaded model version.
+                _bundle, _ = get_market_bundle(market_id)
+                _sv = str((_bundle or {}).get("metadata", {}).get("schema_version", ""))
+                model_source = "calibrated_b3" if _sv == B3_SCHEMA_VERSION else "calibrated_b2"
                 fallback_reason = None
         else:
             model_probs = heuristic_probs
