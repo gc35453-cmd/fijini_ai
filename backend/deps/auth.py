@@ -52,6 +52,17 @@ def get_current_user(
 
 
 def require_admin(usuario: Usuario = Depends(get_current_user)) -> Usuario:
+    """Enforce admin access via the ADMIN_EMAILS environment variable.
+
+    Design rationale: admin is determined by a comma-separated email allowlist
+    in the environment rather than a database column.  This is intentional for
+    the current single-team scale — it avoids migration complexity and keeps
+    admin grants auditable in deployment config.  The allowlist is re-parsed on
+    every request (no caching) which is acceptable for a small list.
+
+    Limitation: changing admins requires an env redeploy.  If multi-tenant or
+    runtime admin management is needed, migrate to a DB-backed role column.
+    """
     raw = os.getenv("ADMIN_EMAILS", "")
     allowlist = {
         email.strip().lower()

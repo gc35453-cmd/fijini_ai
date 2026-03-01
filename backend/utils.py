@@ -8,8 +8,6 @@ import os
 import jwt
 from fastapi import HTTPException, status
 
-import pandas as pd
-
 from backend.database import DATABASE_PATH
 
 SECRET_KEY = os.getenv("SECRET_KEY")
@@ -172,22 +170,6 @@ def is_missing_fixtures_results_error(exc: Exception) -> bool:
     message = str(exc).lower()
     return "no such table" in message and "fixtures_results" in message
 
-
-# legacy — no active callers
-def save_bet(match_id: str, equipo1: str, equipo2: str, market: str, odds: float, probability: float,
-             bet_size: float, result: str, reason: str, precision: float) -> None:
-    with sqlite3.connect(DATABASE_PATH) as conn:
-        cursor = conn.cursor()
-        roi = ((odds * bet_size) - bet_size) / bet_size if result == 'win' else -1.0
-        cursor.execute('''INSERT INTO bets (match_id, equipo1, equipo2, fecha, market, odds, probability, bet_size, result, reason, precision, roi)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-                      (match_id, equipo1, equipo2, datetime.now(timezone.utc).strftime('%Y-%m-%d'), market, odds, probability,
-                       bet_size, result, reason, precision, roi))
-        conn.commit()
-
-def get_bet_history() -> pd.DataFrame:
-    with sqlite3.connect(DATABASE_PATH) as conn:
-        return pd.read_sql_query("SELECT * FROM bets", conn)
 
 # =============================================================================
 # AUTENTICACIÓN JWT (añadido para /usuarios/me y login)

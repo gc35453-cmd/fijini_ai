@@ -61,6 +61,12 @@ def login(
     if not db_user or not verify_password(form_data.password, db_user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas")
 
+    if not db_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Usuario inactivo",
+        )
+
     # 🔑 Generar token con la función oficial de utils
     access_token = crear_token_jwt({"sub": db_user.email})
 

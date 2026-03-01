@@ -1,4 +1,18 @@
 # backend/database.py
+#
+# DB access architecture: this project uses TWO access patterns to the same
+# SQLite file (DATABASE_PATH):
+#
+#   1. SQLAlchemy ORM (via SessionLocal / get_db) — for CRUD tables:
+#      usuarios, partidos, apuestas, analisis_ia.
+#
+#   2. Raw sqlite3.connect() — for papertrade tables:
+#      paper_bets, prematch_value_signals, odds_snapshots, fixtures_results,
+#      pipeline_runs.  Raw SQL is used here for explicit savepoint control
+#      and batch-insert performance that the ORM layer complicates.
+#
+# Both paths resolve to the same DATABASE_PATH.  Do not unify them without
+# careful consideration of the savepoint and performance requirements.
 from __future__ import annotations
 
 import logging
@@ -90,35 +104,6 @@ def init_db() -> None:
                    timestamp TEXT
                )"""
         )
-        # legacy — no active callers
-        cursor.execute(
-            """CREATE TABLE IF NOT EXISTS bets (
-                   match_id TEXT,
-                   equipo1 TEXT,
-                   equipo2 TEXT,
-                   fecha TEXT,
-                   market TEXT,
-                   odds REAL,
-                   probability REAL,
-                   bet_size REAL,
-                   result TEXT,
-                   reason TEXT,
-                   precision REAL,
-                   roi REAL
-               )"""
-        )
-        # legacy — no active callers
-        cursor.execute(
-            """CREATE TABLE IF NOT EXISTS simulations (
-                   id INTEGER PRIMARY KEY AUTOINCREMENT,
-                   match_id TEXT,
-                   sim_goals1 INTEGER,
-                   sim_goals2 INTEGER,
-                   outcome TEXT,
-                   iteration INTEGER
-               )"""
-        )
-
         _ensure_columns(
             cursor,
             "analisis",

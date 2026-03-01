@@ -726,8 +726,8 @@ def papertrade_sync_results(
             }
 
             missing_fixture_ids = [fid for fid in requested_ids if fid not in status_by_fixture]
-            skipped_ft = sum(1 for fid in requested_ids if status_by_fixture.get(fid) == "FT")
-            target_ids = [fid for fid in requested_ids if fid in status_by_fixture and status_by_fixture[fid] != "FT"]
+            skipped_ft = sum(1 for fid in requested_ids if is_final_status(status_by_fixture.get(fid)))
+            target_ids = [fid for fid in requested_ids if fid in status_by_fixture and not is_final_status(status_by_fixture[fid])]
 
             if dry_run:
                 fixture_decisions: List[Dict[str, Any]] = []
@@ -746,14 +746,14 @@ def papertrade_sync_results(
                         )
                         continue
 
-                    if status == "FT":
+                    if is_final_status(status):
                         fixture_decisions.append(
                             {
                                 "fixture_id": int(fixture_id),
                                 "status": status,
                                 "kickoff_utc": kickoff_utc,
                                 "targeted": False,
-                                "reason": "status_is_final_ft",
+                                "reason": "status_is_final",
                             }
                         )
                         continue

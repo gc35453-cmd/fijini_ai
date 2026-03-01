@@ -100,6 +100,14 @@ class UsuarioBase(BaseModel):
 class UsuarioCreate(UsuarioBase):
     password: str
 
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        stripped = value.strip()
+        if len(stripped) < 8:
+            raise ValueError("La contraseña debe tener al menos 8 caracteres")
+        return stripped
+
 
 class UsuarioLogin(UsuarioBase):
     password: str
