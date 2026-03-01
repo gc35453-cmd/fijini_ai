@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -9,8 +10,11 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import requests
 
+from scripts.papertrade_bundesliga_value_signals import is_final_status
+
 BASE_URL = "https://v3.football.api-sports.io"
 REQUEST_TIMEOUT_SECONDS = 15
+API_CALL_DELAY_SECONDS = 1.2  # respect API-Football rate limits
 
 
 @dataclass(frozen=True)
@@ -179,7 +183,7 @@ def _normalize_fixture_row(
     league_id = parse_int(league_block.get("id")) or fallback_league_id
     season = parse_int(league_block.get("season")) or fallback_season
 
-    if status == "FT":
+    if is_final_status(status):
         goals_home = parse_int(goals_block.get("home"))
         goals_away = parse_int(goals_block.get("away"))
     else:
@@ -288,6 +292,43 @@ def upsert_fixture_result(
     return "inserted"
 
 
+def _ingest_single_season(
+    conn: sqlite3.Connection,
+    session: requests.Session,
+    config: Config,
+    season: int,
+    from_date: str,
+    to_date: str,
+) -> Dict[str, int]:
+    """Fetch and upsert fixtures for a single league+season+date window."""
+    payload = fetch_json(
+        session=session,
+        base_url=config.base_url,
+        api_key=config.api_key,
+        endpoint="fixtures",
+        params={
+            "league": config.league_id,
+            "season": season,
+            "from": from_date,
+            "to": to_date,
+        },
+    )
+    rows = extract_fixture_rows(
+        fixtures_payload=payload,
+        fallback_league_id=config.league_id,
+        fallback_season=season,
+    )
+    updated_at_utc = utc_now_iso()
+    inserted = updated = 0
+    for row in rows:
+        result = upsert_fixture_result(conn=conn, row=row, updated_at_utc=updated_at_utc)
+        if result == "inserted":
+            inserted += 1
+        else:
+            updated += 1
+    return {"fixtures_processed": len(rows), "rows_inserted": inserted, "rows_updated": updated}
+
+
 def ingest(config: Config) -> Dict[str, int]:
     from_date, to_date = build_window(
         reference_date=config.reference_date,
@@ -306,32 +347,10 @@ def ingest(config: Config) -> Dict[str, int]:
         create_table_and_indexes(conn)
 
         with requests.Session() as session:
-            payload = fetch_json(
-                session=session,
-                base_url=config.base_url,
-                api_key=config.api_key,
-                endpoint="fixtures",
-                params={
-                    "league": config.league_id,
-                    "season": config.season,
-                    "from": from_date,
-                    "to": to_date,
-                },
-            )
-
-        rows = extract_fixture_rows(
-            fixtures_payload=payload,
-            fallback_league_id=config.league_id,
-            fallback_season=config.season,
-        )
-        updated_at_utc = utc_now_iso()
-        for row in rows:
-            result = upsert_fixture_result(conn=conn, row=row, updated_at_utc=updated_at_utc)
-            if result == "inserted":
-                rows_inserted += 1
-            else:
-                rows_updated += 1
-            fixtures_processed += 1
+            summary = _ingest_single_season(conn, session, config, config.season, from_date, to_date)
+            fixtures_processed += summary["fixtures_processed"]
+            rows_inserted += summary["rows_inserted"]
+            rows_updated += summary["rows_updated"]
 
         conn.commit()
 
@@ -342,15 +361,131 @@ def ingest(config: Config) -> Dict[str, int]:
     }
 
 
+def ingest_multi_season(
+    config: Config,
+    seasons: List[int],
+) -> Dict[str, Any]:
+    """Ingest full seasons (no date window — fetches all fixtures per season).
+
+    Each season is one API call. Returns per-season and aggregate summaries.
+    """
+    if config.database_path != ":memory:":
+        os.makedirs(os.path.dirname(config.database_path), exist_ok=True)
+
+    total_processed = 0
+    total_inserted = 0
+    total_updated = 0
+    per_season: Dict[int, Dict[str, int]] = {}
+
+    with sqlite3.connect(config.database_path) as conn:
+        create_table_and_indexes(conn)
+
+        with requests.Session() as session:
+            for idx, season in enumerate(seasons):
+                if idx > 0:
+                    time.sleep(API_CALL_DELAY_SECONDS)
+                # Use a wide date window to capture the full season.
+                # API-Football returns all fixtures for the league+season combo.
+                payload = fetch_json(
+                    session=session,
+                    base_url=config.base_url,
+                    api_key=config.api_key,
+                    endpoint="fixtures",
+                    params={
+                        "league": config.league_id,
+                        "season": season,
+                    },
+                )
+                rows = extract_fixture_rows(
+                    fixtures_payload=payload,
+                    fallback_league_id=config.league_id,
+                    fallback_season=season,
+                )
+                updated_at_utc = utc_now_iso()
+                inserted = updated = 0
+                for row in rows:
+                    result = upsert_fixture_result(conn=conn, row=row, updated_at_utc=updated_at_utc)
+                    if result == "inserted":
+                        inserted += 1
+                    else:
+                        updated += 1
+                per_season[season] = {
+                    "fixtures_processed": len(rows),
+                    "rows_inserted": inserted,
+                    "rows_updated": updated,
+                }
+                total_processed += len(rows)
+                total_inserted += inserted
+                total_updated += updated
+
+        conn.commit()
+
+    return {
+        "fixtures_processed": total_processed,
+        "rows_inserted": total_inserted,
+        "rows_updated": total_updated,
+        "per_season": per_season,
+    }
+
+
+def _parse_seasons(raw: str) -> List[int]:
+    """Parse comma-separated season years, e.g. '2020,2021,2022'.
+
+    Validates that each token is a 4-digit year in [2000, 2100).
+    """
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    if not parts:
+        raise ValueError("--seasons value must not be empty")
+    seasons: List[int] = []
+    for p in parts:
+        try:
+            year = int(p)
+        except ValueError:
+            raise ValueError(f"Invalid season token (not an integer): {p!r}")
+        if year < 2000 or year >= 2100:
+            raise ValueError(f"Season year out of range [2000, 2100): {year}")
+        seasons.append(year)
+    return seasons
+
+
 def main() -> None:
-    config = load_config_from_env()
-    summary = ingest(config)
-    print(
-        "summary "
-        f"fixtures_processed={summary['fixtures_processed']} "
-        f"rows_inserted={summary['rows_inserted']} "
-        f"rows_updated={summary['rows_updated']}"
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Ingest Bundesliga fixtures/results from API-Football.")
+    parser.add_argument(
+        "--seasons",
+        default=None,
+        help="Comma-separated season years for multi-season bulk ingest (e.g. '2020,2021,2022,2023,2024,2025')",
     )
+    args, _ = parser.parse_known_args()
+
+    config = load_config_from_env()
+
+    if args.seasons:
+        seasons = _parse_seasons(args.seasons)
+        summary = ingest_multi_season(config, seasons)
+        print(
+            "multi_season_summary "
+            f"seasons={len(summary.get('per_season', {}))} "
+            f"fixtures_processed={summary['fixtures_processed']} "
+            f"rows_inserted={summary['rows_inserted']} "
+            f"rows_updated={summary['rows_updated']}"
+        )
+        for season, detail in sorted(summary.get("per_season", {}).items()):
+            print(
+                f"  season={season} "
+                f"fixtures={detail['fixtures_processed']} "
+                f"inserted={detail['rows_inserted']} "
+                f"updated={detail['rows_updated']}"
+            )
+    else:
+        summary = ingest(config)
+        print(
+            "summary "
+            f"fixtures_processed={summary['fixtures_processed']} "
+            f"rows_inserted={summary['rows_inserted']} "
+            f"rows_updated={summary['rows_updated']}"
+        )
 
 
 if __name__ == "__main__":

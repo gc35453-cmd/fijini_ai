@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 log = logging.getLogger(__name__)
 
-FINAL_STATUSES: set[str] = {"FT"}
+FINAL_STATUSES: set[str] = {"FT", "AET", "PEN"}
 # Stage-B safety switch: corners (45) stays computed in prematch_value_signals
 # but is excluded from pick candidates until dedicated baseline support lands.
 PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = (45,)
@@ -82,6 +82,9 @@ def utc_now_z() -> str:
 
 def ensure_fixtures_results_integrity(conn: sqlite3.Connection) -> None:
     final_statuses_sql = _final_statuses_sql_list()
+    # Drop + recreate triggers so that FINAL_STATUSES changes take effect
+    # on existing databases (CREATE TRIGGER IF NOT EXISTS would keep stale SQL).
+    conn.execute("DROP TRIGGER IF EXISTS trg_fixtures_results_goals_null_non_final_ai")
     conn.execute(
         f"""
         CREATE TRIGGER IF NOT EXISTS trg_fixtures_results_goals_null_non_final_ai
@@ -97,6 +100,7 @@ def ensure_fixtures_results_integrity(conn: sqlite3.Connection) -> None:
         END;
         """
     )
+    conn.execute("DROP TRIGGER IF EXISTS trg_fixtures_results_goals_null_non_final_au")
     conn.execute(
         f"""
         CREATE TRIGGER IF NOT EXISTS trg_fixtures_results_goals_null_non_final_au

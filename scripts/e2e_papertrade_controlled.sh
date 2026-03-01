@@ -700,9 +700,9 @@ if fixture_id not in targets:
         f"dry_run targeted_fixture_ids does not contain fixture_id={fixture_id}: {targets}; "
         f"decision={decision}; row_state={row_state}"
     )
-if isinstance(decision, dict) and str(decision.get("reason")) == "status_is_final_ft":
+if isinstance(decision, dict) and str(decision.get("reason")) == "status_is_final":
     raise SystemExit(
-        f"dry_run decision reason is unexpectedly status_is_final_ft for fixture_id={fixture_id}; "
+        f"dry_run decision reason is unexpectedly status_is_final for fixture_id={fixture_id}; "
         f"decision={decision}; row_state={row_state}"
     )
 PY
