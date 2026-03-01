@@ -16,6 +16,8 @@ venv_FIJI_ai/
 # 🧠 BASES DE DATOS
 # ============================
 database/*.db
+*.db:Zone.Identifier
+papertrade.db
 
 # ============================
 # 🌐 LOGS Y TEMPORALES
@@ -97,6 +99,9 @@ ml_model/logs/*
 !ml_model/logs/.gitkeep
 ml_model/artifacts/b2/
 ml_model/artifacts/b2/**
+ml_model/artifacts/b3/
+ml_model/artifacts/b3/**
+ml_model/tuned_params/
 
 # local outputs
 OUTPUTS*.txt

@@ -32,13 +32,15 @@ requests==2.31.0
 httpx==0.25.1
 
 # =============================================================================
-# MACHINE LEARNING (IA Fase 2 – actualmente en uso)
+# MACHINE LEARNING (IA Fase 2+3 – B2/B3 models)
 # =============================================================================
 numpy==1.26.2
 pandas==2.1.3
 scikit-learn==1.3.2
 xgboost==2.0.2
 scipy==1.11.3
+optuna==3.4.0
+lightgbm==4.1.0
 
 # =============================================================================
 # UTILS (tareas automáticas, logs, herramientas auxiliares)
@@ -61,7 +63,6 @@ mkdocs-material==9.4.14
 # =============================================================================
 # FUTURE / OPCIONAL (mantener comentado hasta integración)
 # =============================================================================
-# lightgbm==4.1.0
 # torch==2.1.1
 # tensorflow==2.15.0
 # plotly==5.18.0
