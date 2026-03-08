@@ -79,6 +79,9 @@ export interface PapertradeBetRow {
   closing_odds: number | null;
   clv: number | null;
   closing_captured_at_utc: string | null;
+  home_team: string | null;
+  away_team: string | null;
+  league_id: number | null;
 }
 
 export interface PapertradeListParams {

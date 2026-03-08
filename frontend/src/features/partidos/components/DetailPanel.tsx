@@ -1,12 +1,11 @@
 import React from "react";
-import { X, ExternalLink } from "lucide-react";
+import { X } from "lucide-react";
 import type { MatchVM } from "../viewModels";
 import { formatTimeUtc } from "../viewModels";
 
 interface DetailPanelProps {
   match: MatchVM | null;
   onClose: () => void;
-  onOpenDetalle: (id: number) => void;
   onOpenOportunidades: (match: MatchVM) => void;
   isMobile?: boolean;
 }
@@ -19,7 +18,6 @@ function prettyKickoff(match: MatchVM): string {
 export const DetailPanel: React.FC<DetailPanelProps> = ({
   match,
   onClose,
-  onOpenDetalle,
   onOpenOportunidades,
   isMobile,
 }) => {
@@ -72,18 +70,6 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
               Ver oportunidades de este partido
             </button>
 
-            <button
-              type="button"
-              onClick={() => onOpenDetalle(match.id)}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-border bg-secondary hover:bg-secondary/80 text-foreground text-sm font-semibold transition-colors"
-            >
-              <ExternalLink size={16} />
-              Abrir detalle / Analizar
-            </button>
-
-            <div className="text-[11px] text-muted-foreground">
-              El análisis se ejecuta desde la pantalla de detalle del partido.
-            </div>
           </div>
         </div>
 

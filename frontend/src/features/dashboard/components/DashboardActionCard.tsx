@@ -31,7 +31,7 @@ export const DashboardActionCard: React.FC<Props> = ({ category, onClick }) => {
     <button
       type="button"
       onClick={() => onClick?.(category.type)}
-      className={`text-left rounded-2xl bg-card p-5 border border-border transition-all cursor-pointer group ${style.bg}`}
+      className={`text-left rounded-2xl bg-card p-5 border border-border transition-all duration-200 cursor-pointer group card-hover hover:scale-[1.01] active:scale-[0.98] ${style.bg}`}
     >
       <div className="flex justify-between items-start mb-4">
         <div className={`h-10 w-10 rounded-full flex items-center justify-center transition-colors ${style.iconBg}`}>

@@ -11,7 +11,7 @@ export const DashboardStatCard: React.FC<{ stat: DashboardStatMetric }> = ({ sta
   const valueClass = stat.highlightColor ? highlightText[stat.highlightColor] : "text-foreground";
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-card p-6 border border-border shadow-lg group hover:border-primary/30 transition-colors">
+    <div className="relative overflow-hidden rounded-2xl bg-card p-6 border border-border shadow-lg group hover:border-primary/30 transition-all duration-200 card-hover">
       <div className="flex flex-col gap-1 relative z-10">
         <span className="text-sm font-medium text-muted-foreground flex items-center gap-2">
           <span className="material-symbols-outlined text-[18px]">{stat.icon}</span>

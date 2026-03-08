@@ -89,3 +89,33 @@ body {
 .animate-in {
   animation: fadeIn 0.2s ease-out;
 }
+
+/* Stagger animation delays for children */
+.stagger-children > * {
+  @apply animate-fade-up;
+}
+.stagger-children > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-children > *:nth-child(2) { animation-delay: 60ms; }
+.stagger-children > *:nth-child(3) { animation-delay: 120ms; }
+.stagger-children > *:nth-child(4) { animation-delay: 180ms; }
+.stagger-children > *:nth-child(5) { animation-delay: 240ms; }
+.stagger-children > *:nth-child(6) { animation-delay: 300ms; }
+.stagger-children > *:nth-child(7) { animation-delay: 360ms; }
+.stagger-children > *:nth-child(8) { animation-delay: 420ms; }
+
+/* Skeleton loading shimmer */
+.skeleton {
+  @apply bg-muted rounded-lg;
+  background-image: linear-gradient(90deg, transparent 0%, hsl(var(--border) / 0.3) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: shimmer 2s infinite linear;
+}
+
+/* Card lift on hover */
+.card-hover {
+  @apply transition-all duration-200;
+}
+.card-hover:hover {
+  @apply shadow-lg -translate-y-0.5;
+  box-shadow: 0 12px 32px rgba(0,0,0,0.15), 0 0 0 1px hsl(var(--primary) / 0.1);
+}

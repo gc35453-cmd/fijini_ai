@@ -1,6 +1,5 @@
 import React from "react";
-import { Link } from "react-router-dom";
-import { ExternalLink, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import type { AnalisisDetailVM, AnalisisRowVM } from "../viewModels";
 import { initials, pct } from "../viewModels";
 
@@ -31,14 +30,6 @@ export const AnalisisDetailPanel: React.FC<AnalisisDetailPanelProps> = ({ row, d
           </div>
           {id ? (
             <div className="flex items-center gap-2">
-              <Link
-                to={`/analisis/${id}`}
-                className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:bg-primary/85 transition-colors"
-                title="Abrir detalle"
-              >
-                <ExternalLink size={16} />
-                Ver
-              </Link>
               <button
                 type="button"
                 onClick={() => onDelete(id)}

@@ -360,21 +360,21 @@ export const DashboardPage: React.FC = () => {
       )}
 
       {/* Top Stats Row */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
         {statCards.map((stat, index) => (
           <DashboardStatCard key={index} stat={stat} />
         ))}
       </div>
 
       {/* Quick Actions Row */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 stagger-children">
         {categoryCards.map((cat) => (
           <DashboardActionCard key={cat.type} category={cat} onClick={onCategoryClick} />
         ))}
       </div>
 
       {/* Main Content Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-up" style={{ animationDelay: "200ms" }}>
         <DashboardOpportunitiesTable
           opportunities={opportunities}
           onViewAll={() => navigate("/apuestas")}

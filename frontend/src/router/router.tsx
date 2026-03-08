@@ -18,14 +18,8 @@ const DashboardPage = lazy(() =>
 const PartidosListPage = lazy(() =>
   import("../features/partidos/PartidosListPage").then((module) => ({ default: module.PartidosListPage })),
 );
-const PartidoDetallePage = lazy(() =>
-  import("../features/partidos/PartidoDetallePage").then((module) => ({ default: module.PartidoDetallePage })),
-);
 const AnalisisHistorialPage = lazy(() =>
   import("../features/analisis/AnalisisHistorialPage").then((module) => ({ default: module.AnalisisHistorialPage })),
-);
-const AnalisisDetallePage = lazy(() =>
-  import("../features/analisis/AnalisisDetallePage").then((module) => ({ default: module.AnalisisDetallePage })),
 );
 const ApuestasRecomendarPage = lazy(() =>
   import("../features/apuestas/ApuestasRecomendarPage").then((module) => ({ default: module.ApuestasRecomendarPage })),
@@ -39,17 +33,17 @@ const SettingsPage = lazy(() =>
 const SystemInfoPage = lazy(() =>
   import("../features/system/SystemInfoPage").then((module) => ({ default: module.SystemInfoPage })),
 );
-const MePage = lazy(() =>
-  import("../features/me/MePage").then((module) => ({ default: module.MePage })),
-);
-const DebugPage = lazy(() =>
-  import("../features/debug/DebugPage").then((module) => ({ default: module.DebugPage })),
-);
 const MarketValueSignalsPage = lazy(() =>
   import("../features/market/MarketValueSignalsPage").then((module) => ({ default: module.MarketValueSignalsPage })),
 );
 const PapertradePage = lazy(() =>
   import("../features/papertrade/PapertradePage").then((module) => ({ default: module.PapertradePage })),
+);
+const PicksPage = lazy(() =>
+  import("../features/picks/PicksPage").then((module) => ({ default: module.PicksPage })),
+);
+const PerformancePage = lazy(() =>
+  import("../features/performance/PerformancePage").then((module) => ({ default: module.PerformancePage })),
 );
 
 const RouteLoader = () => (
@@ -72,6 +66,10 @@ const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
 const HomeRedirect: React.FC = () => {
   const [settings] = useSettings();
 
+  if (settings.homePage === "picks") {
+    return <Navigate to="/picks" replace />;
+  }
+
   if (settings.homePage === "partidos") {
     return <Navigate to="/partidos" replace />;
   }
@@ -83,34 +81,10 @@ const HomeRedirect: React.FC = () => {
   return lazyElement(DashboardPage);
 };
 
-const AdvancedToolsRoute = ({ children }: { children: JSX.Element }) => {
-  const [settings] = useSettings();
-  if (!settings.showAdvancedTools) {
-    return <Navigate to="/settings?tab=general" replace />;
-  }
-  return children;
-};
-
 export const router = createBrowserRouter([
   {
     path: "/login",
     element: lazyElement(LoginPage),
-  },
-  {
-    path: "/me",
-    element: (
-      <ProtectedRoute>
-        {lazyElement(MePage)}
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: "/debug",
-    element: (
-      <ProtectedRoute>
-        {lazyElement(DebugPage)}
-      </ProtectedRoute>
-    ),
   },
   {
     path: "/registro",
@@ -125,51 +99,25 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <HomeRedirect /> },
-      
+
+      // Picks & Performance
+      { path: "picks", element: lazyElement(PicksPage) },
+      { path: "performance", element: lazyElement(PerformancePage) },
+
       // Partidos
       { path: "partidos", element: lazyElement(PartidosListPage) },
-      { path: "partidos/:id", element: lazyElement(PartidoDetallePage) },
-      
-      // Análisis
-      {
-        path: "analisis",
-        element: (
-          <AdvancedToolsRoute>
-            {lazyElement(AnalisisHistorialPage)}
-          </AdvancedToolsRoute>
-        ),
-      },
-      {
-        path: "analisis/:id",
-        element: (
-          <AdvancedToolsRoute>
-            {lazyElement(AnalisisDetallePage)}
-          </AdvancedToolsRoute>
-        ),
-      },
-      
+
       // Apuestas
       { path: "apuestas", element: lazyElement(ApuestasRecomendarPage) },
       { path: "apuestas/historial", element: lazyElement(ApuestasHistorialPage) },
-      {
-        path: "market/value-signals",
-        element: (
-          <AdvancedToolsRoute>
-            {lazyElement(MarketValueSignalsPage)}
-          </AdvancedToolsRoute>
-        ),
-      },
-      {
-        path: "papertrade",
-        element: (
-          <AdvancedToolsRoute>
-            {lazyElement(PapertradePage)}
-          </AdvancedToolsRoute>
-        ),
-      },
-      
+
+      // Herramientas
+      { path: "analisis", element: lazyElement(AnalisisHistorialPage) },
+      { path: "market/value-signals", element: lazyElement(MarketValueSignalsPage) },
+      { path: "papertrade", element: lazyElement(PapertradePage) },
+
       // Admin
-{ path: "system", element: lazyElement(SystemInfoPage) },
+      { path: "system", element: lazyElement(SystemInfoPage) },
       { path: "settings", element: lazyElement(SettingsPage) },
     ],
   },

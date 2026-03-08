@@ -218,7 +218,7 @@ export const PartidosListPage: React.FC = () => {
         <DetailPanel
           match={selected}
           onClose={() => setSelectedId(null)}
-          onOpenDetalle={(id) => navigate(`/partidos/${id}`)}
+
           onOpenOportunidades={openOportunidades}
         />
       </aside>
@@ -230,7 +230,7 @@ export const PartidosListPage: React.FC = () => {
             <DetailPanel
               match={selected}
               onClose={() => setSelectedId(null)}
-              onOpenDetalle={(id) => navigate(`/partidos/${id}`)}
+    
               onOpenOportunidades={openOportunidades}
               isMobile
             />

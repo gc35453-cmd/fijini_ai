@@ -170,7 +170,8 @@ export const AnalisisHistorialPage: React.FC = () => {
   };
 
   const handleView = (id: number) => {
-    navigate(`/analisis/${id}`);
+    setSelectedId(id);
+    void loadDetail(id);
   };
 
   const handleDelete = async (id: number) => {

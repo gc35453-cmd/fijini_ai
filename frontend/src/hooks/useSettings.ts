@@ -4,7 +4,7 @@ export const SETTINGS_KEY = "fijini.settings.v1";
 
 export type SettingsTabId = "general" | "system";
 export type OddsFormat = "decimal" | "fractional" | "american";
-export type HomePage = "dashboard" | "partidos" | "apuestas";
+export type HomePage = "dashboard" | "picks" | "partidos" | "apuestas";
 export type Timezone = "America/Argentina/San_Juan" | "UTC" | "America/New_York";
 
 export interface SettingsState {
@@ -13,7 +13,6 @@ export interface SettingsState {
   homePage: HomePage;
   timezone: Timezone;
   confirmBeforeRegisterBet: boolean;
-  showAdvancedTools: boolean;
   activeTab: SettingsTabId;
 }
 
@@ -23,7 +22,6 @@ export const DEFAULT_SETTINGS: SettingsState = {
   homePage: "dashboard",
   timezone: "America/Argentina/San_Juan",
   confirmBeforeRegisterBet: true,
-  showAdvancedTools: false,
   activeTab: "general",
 };
 
