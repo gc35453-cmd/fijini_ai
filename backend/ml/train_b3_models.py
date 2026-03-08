@@ -3,9 +3,9 @@ from __future__ import annotations
 import argparse
 import os
 import sqlite3
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
-from backend.ml.b3.constants import DEFAULT_WINDOWS
+from backend.ml.b3.constants import DEFAULT_WINDOWS, TRAINING_LEAGUE_IDS
 from backend.ml.b3.dataset import build_b3_feature_dataset
 from backend.ml.b3.training import train_all_markets
 
@@ -71,9 +71,10 @@ def run_training(
     use_ensemble: bool = False,
     ensemble_method: str = "weighted_average",
     hyperparams: Optional[Dict[str, Any]] = None,
+    per_market_hyperparams: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    if str(calibration) != "sigmoid":
-        raise ValueError("Only calibration=sigmoid is supported.")
+    if str(calibration) not in ("sigmoid", "isotonic"):
+        raise ValueError(f"calibration must be 'sigmoid' or 'isotonic', got: {calibration}")
 
     db_path = ensure_existing_sqlite_db_path(db_path_raw)
     league_id = resolve_league_id(league)
@@ -86,6 +87,7 @@ def run_training(
             league_id=league_id,
             season=season,
             stats_lookup=stats_lookup if stats_lookup else None,
+            training_league_ids=TRAINING_LEAGUE_IDS,
         )
 
     manifest = train_all_markets(
@@ -96,6 +98,7 @@ def run_training(
         excluded_kickoff_unparsable_count=int(dataset["excluded_kickoff_unparsable_count"]),
         windows=windows,
         hyperparams=hyperparams,
+        per_market_hyperparams=per_market_hyperparams,
         use_ensemble=use_ensemble,
         ensemble_method=str(ensemble_method),
     )
@@ -112,6 +115,72 @@ def run_training(
 
     persisted = _persist_training_outputs(artifact_dir, manifest)
     return persisted
+
+
+def run_hybrid_training(
+    *,
+    db_path_raw: str,
+    artifact_dir: str,
+    league_ids: List[int],
+    season: Optional[int],
+    windows: Tuple[int, ...],
+    calibration: str,
+    seed: int,
+    use_ensemble: bool = False,
+    ensemble_method: str = "weighted_average",
+    hyperparams: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Train a base model on all leagues combined, then fine-tune per league.
+
+    Saves:
+      - ``b3_base`` — trained on all leagues
+      - ``b3_league_{id}`` — fine-tuned per league (warm start from base)
+    """
+    db_path = ensure_existing_sqlite_db_path(db_path_raw)
+
+    # Phase 1: Base model (all leagues combined)
+    base_dir = os.path.join(artifact_dir, "b3_base")
+    base_out = run_training(
+        db_path_raw=db_path_raw,
+        artifact_dir=base_dir,
+        league=None,
+        season=season,
+        windows=windows,
+        calibration=calibration,
+        seed=seed,
+        use_ensemble=use_ensemble,
+        ensemble_method=ensemble_method,
+        hyperparams=hyperparams,
+    )
+
+    # Phase 2: Fine-tune per league
+    per_league: Dict[int, Dict[str, Any]] = {}
+    for lid in league_ids:
+        league_dir = os.path.join(artifact_dir, f"b3_league_{lid}")
+        from backend.league_registry import LEAGUES
+        league_name = LEAGUES.get(lid, {}).get("name")
+        try:
+            league_out = run_training(
+                db_path_raw=db_path_raw,
+                artifact_dir=league_dir,
+                league=league_name,
+                season=season,
+                windows=windows,
+                calibration=calibration,
+                seed=seed,
+                use_ensemble=use_ensemble,
+                ensemble_method=ensemble_method,
+                hyperparams=hyperparams,
+            )
+            per_league[lid] = league_out
+        except Exception as exc:
+            per_league[lid] = {"status": "failed", "error": str(exc)}
+
+    return {
+        "base": base_out,
+        "per_league": per_league,
+        "league_ids": league_ids,
+    }
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
@@ -141,26 +210,20 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         choices=["weighted_average", "stacked"],
         help="Ensemble method (default: weighted_average)",
     )
+    parser.add_argument(
+        "--hybrid",
+        action="store_true",
+        help="Hybrid training: base model on all leagues + fine-tune per league",
+    )
+    parser.add_argument(
+        "--leagues",
+        default=None,
+        help="Comma-separated league IDs for hybrid training (e.g. '78,39,140,135')",
+    )
     return parser
 
 
-def main() -> None:
-    parser = _build_arg_parser()
-    args = parser.parse_args()
-    windows = _parse_windows(args.windows)
-
-    out = run_training(
-        db_path_raw=str(args.db_path),
-        artifact_dir=str(args.artifact_dir),
-        league=args.league,
-        season=args.season,
-        windows=windows,
-        calibration=str(args.calibration),
-        seed=int(args.seed),
-        use_ensemble=bool(args.ensemble),
-        ensemble_method=str(args.ensemble_method),
-    )
-
+def _print_training_summary(out: Dict[str, Any]) -> None:
     print(
         "b3_training_summary "
         f"dataset_rows={out['dataset']['used_rows']} "
@@ -187,6 +250,52 @@ def main() -> None:
                 f"market_id={market_id} status=skipped "
                 f"reason={artifact.get('skip_reason')}"
             )
+
+
+def main() -> None:
+    parser = _build_arg_parser()
+    args = parser.parse_args()
+    windows = _parse_windows(args.windows)
+
+    if args.hybrid:
+        if args.leagues:
+            league_ids = [int(x.strip()) for x in args.leagues.split(",") if x.strip()]
+        else:
+            from backend.config import get_pipeline_league_ids
+            league_ids = get_pipeline_league_ids()
+
+        result = run_hybrid_training(
+            db_path_raw=str(args.db_path),
+            artifact_dir=str(args.artifact_dir),
+            league_ids=league_ids,
+            season=args.season,
+            windows=windows,
+            calibration=str(args.calibration),
+            seed=int(args.seed),
+            use_ensemble=bool(args.ensemble),
+            ensemble_method=str(args.ensemble_method),
+        )
+        print(f"=== Base model (all leagues) ===")
+        _print_training_summary(result["base"])
+        for lid, league_out in result["per_league"].items():
+            print(f"\n=== League {lid} fine-tune ===")
+            if isinstance(league_out, dict) and "dataset" in league_out:
+                _print_training_summary(league_out)
+            else:
+                print(f"  status={league_out.get('status', 'unknown')} error={league_out.get('error', '')}")
+    else:
+        out = run_training(
+            db_path_raw=str(args.db_path),
+            artifact_dir=str(args.artifact_dir),
+            league=args.league,
+            season=args.season,
+            windows=windows,
+            calibration=str(args.calibration),
+            seed=int(args.seed),
+            use_ensemble=bool(args.ensemble),
+            ensemble_method=str(args.ensemble_method),
+        )
+        _print_training_summary(out)
 
 
 if __name__ == "__main__":

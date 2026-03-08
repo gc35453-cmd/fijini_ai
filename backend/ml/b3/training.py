@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
+from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import log_loss
 from xgboost import XGBClassifier
 
@@ -56,11 +57,13 @@ def _rows_to_xy(
     rows: Sequence[Mapping[str, Any]],
     label_key: str,
     label_to_int: Mapping[str, int],
+    feature_subset: Optional[List[str]] = None,
 ) -> Tuple[pd.DataFrame, np.ndarray, List[str]]:
+    features = feature_subset if feature_subset else list(FEATURE_NAMES)
     labels: List[str] = [str(row[label_key]) for row in rows]
     X = pd.DataFrame(
-        [{fn: float(row[fn]) for fn in FEATURE_NAMES} for row in rows],
-        columns=FEATURE_NAMES,
+        [{fn: float(row[fn]) for fn in features} for row in rows],
+        columns=features,
     )
     y = np.array([int(label_to_int[label]) for label in labels], dtype=int)
     return X, y, labels
@@ -76,6 +79,11 @@ def _build_xgb_classifier(
     params = dict(_DEFAULT_HYPERPARAMS)
     if hyperparams:
         params.update(hyperparams)
+
+    # Remove non-XGBoost keys before passing to classifier.
+    params.pop("calibration_method", None)
+
+    params.pop("early_stopping_rounds", None)
 
     common_kwargs = {
         "random_state": int(seed),
@@ -116,6 +124,7 @@ def train_market_calibrated_model(
     hyperparams: Optional[Dict[str, Any]] = None,
     use_ensemble: bool = False,
     ensemble_method: str = "weighted_average",
+    feature_subset: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     market_id = int(market_id)
     if market_id not in TARGET_MARKET_IDS:
@@ -169,9 +178,9 @@ def train_market_calibrated_model(
                 "metadata": {"split": split_summary},
             }
 
-    X_train, y_train, _ = _rows_to_xy(train_rows, label_key, label_to_int)
-    X_calibrate, y_calibrate, _ = _rows_to_xy(calibrate_rows, label_key, label_to_int)
-    X_test, y_test, _ = _rows_to_xy(test_rows, label_key, label_to_int)
+    X_train, y_train, _ = _rows_to_xy(train_rows, label_key, label_to_int, feature_subset)
+    X_calibrate, y_calibrate, _ = _rows_to_xy(calibrate_rows, label_key, label_to_int, feature_subset)
+    X_test, y_test, _ = _rows_to_xy(test_rows, label_key, label_to_int, feature_subset)
 
     n_classes = len(class_order)
     if use_ensemble:
@@ -193,10 +202,21 @@ def train_market_calibrated_model(
             hyperparams=hyperparams,
         )
         model_type = "xgboost"
-    base_model.fit(X_train, y_train)
+    # Use calibration set as eval set for early stopping (XGBoost only, not ensemble).
+    if not use_ensemble:
+        base_model.set_params(early_stopping_rounds=20)
+        base_model.fit(X_train, y_train, eval_set=[(X_calibrate, y_calibrate)])
+    else:
+        base_model.fit(X_train, y_train)
 
-    calibrator = CalibratedClassifierCV(estimator=base_model, method=str(calibration), cv="prefit")
-    calibrator.fit(X_calibrate, y_calibrate)
+    if use_ensemble:
+        # Ensemble models can't be wrapped with FrozenEstimator or cloned by
+        # CalibratedClassifierCV. Skip post-hoc calibration — the ensemble
+        # averaging already provides calibration benefit.
+        calibrator = base_model
+    else:
+        calibrator = CalibratedClassifierCV(FrozenEstimator(base_model), method=str(calibration), cv=2)
+        calibrator.fit(X_calibrate, y_calibrate)
 
     y_proba = calibrator.predict_proba(X_test)
     if y_proba.shape[1] != n_classes:
@@ -218,14 +238,14 @@ def train_market_calibrated_model(
         "schema_version": SCHEMA_VERSION,
         "market_id": int(market_id),
         "model_type": model_type,
-        "feature_names": list(FEATURE_NAMES),
+        "feature_names": list(feature_subset if feature_subset else FEATURE_NAMES),
         "class_order": class_order,
         "label_to_int": label_to_int,
         "int_to_label": int_to_label,
         "seed": int(seed),
         "windows": list(windows),
         "calibration_method": str(calibration),
-        "calibration_cv": "prefit",
+        "calibration_cv": "frozen_2fold",
         "split_strategy": CHRONOLOGICAL_SPLIT_STRATEGY,
         "split_sort_key": list(ROW_SORT_KEY),
         "split": {**split_summary},
@@ -256,20 +276,26 @@ def train_all_markets(
     excluded_kickoff_unparsable_count: int = 0,
     windows: Tuple[int, ...] = DEFAULT_WINDOWS,
     hyperparams: Optional[Dict[str, Any]] = None,
+    per_market_hyperparams: Optional[Dict[int, Dict[str, Any]]] = None,
     use_ensemble: bool = False,
     ensemble_method: str = "weighted_average",
+    per_market_features: Optional[Dict[int, List[str]]] = None,
 ) -> Dict[str, Any]:
     market_results: Dict[str, Dict[str, Any]] = {}
     for market_id in TARGET_MARKET_IDS:
+        # Per-market params take priority over global hyperparams.
+        mk_params = (per_market_hyperparams or {}).get(int(market_id), hyperparams)
+        mk_features = (per_market_features or {}).get(int(market_id))
         result = train_market_calibrated_model(
             rows,
             market_id=market_id,
             seed=int(seed),
             windows=windows,
             calibration=str(calibration),
-            hyperparams=hyperparams,
+            hyperparams=mk_params,
             use_ensemble=use_ensemble,
             ensemble_method=str(ensemble_method),
+            feature_subset=mk_features,
         )
         market_results[str(market_id)] = result
 
@@ -282,6 +308,7 @@ def train_all_markets(
             "split_strategy": CHRONOLOGICAL_SPLIT_STRATEGY,
             "split_sort_key": list(ROW_SORT_KEY),
             "hyperparams": {**_DEFAULT_HYPERPARAMS, **(hyperparams or {})},
+            "per_market_hyperparams": {str(k): v for k, v in (per_market_hyperparams or {}).items()},
         },
         "excluded_kickoff_null_count": int(excluded_kickoff_null_count),
         "excluded_kickoff_unparsable_count": int(excluded_kickoff_unparsable_count),

@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Mapping, Sequence, Tuple
 import numpy as np
 import pandas as pd
 from sklearn.calibration import CalibratedClassifierCV
+from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import log_loss
 from xgboost import XGBClassifier
 
@@ -338,7 +339,7 @@ def train_market_calibrated_model(
     )
     base_model.fit(X_train, y_train)
 
-    calibrator = CalibratedClassifierCV(estimator=base_model, method=str(calibration), cv="prefit")
+    calibrator = CalibratedClassifierCV(FrozenEstimator(base_model), method=str(calibration), cv=2)
     calibrator.fit(X_calibrate, y_calibrate)
 
     y_proba = calibrator.predict_proba(X_test)
@@ -363,7 +364,7 @@ def train_market_calibrated_model(
         "seed": int(seed),
         "last_n": int(last_n),
         "calibration_method": str(calibration),
-        "calibration_cv": "prefit",
+        "calibration_cv": "frozen_2fold",
         "split_strategy": CHRONOLOGICAL_SPLIT_STRATEGY,
         "split_sort_key": list(ROW_SORT_KEY),
         "split": {

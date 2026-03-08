@@ -19,6 +19,10 @@ from backend.services.sqlite_path import normalize_sqlite_path
 DEFAULT_ARTIFACT_DIR = "ml_model/artifacts/b2"
 LEAGUE_NAME_TO_ID = {
     "bundesliga": 78,
+    "premier league": 39,
+    "la liga": 140,
+    "serie a": 135,
+    "eredivisie": 88,
 }
 CUTOFF_REF_KEYS = {"kickoff_utc", "fixture_id"}
 

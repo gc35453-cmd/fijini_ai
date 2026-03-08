@@ -38,6 +38,7 @@ def tune(
     league: Optional[str],
     season: Optional[int],
     params_dir: str,
+    n_cv_folds: int = 1,
 ) -> Dict[str, Any]:
     from backend.ml.train_b3_models import resolve_league_id
 
@@ -63,9 +64,12 @@ def tune(
 
     os.makedirs(params_dir, exist_ok=True)
 
+    cv_label = f" ({n_cv_folds}-fold CV)" if n_cv_folds > 1 else ""
     for mid in markets:
-        print(f"Tuning market_id={mid} with {n_trials} trials...")
-        result = run_search(rows, market_id=mid, seed=seed, n_trials=n_trials)
+        print(f"Tuning market_id={mid} with {n_trials} trials{cv_label}...")
+        result = run_search(
+            rows, market_id=mid, seed=seed, n_trials=n_trials, n_cv_folds=n_cv_folds,
+        )
         results[str(mid)] = result
 
         if result["status"] == "completed" and result["best_params"]:
@@ -74,7 +78,8 @@ def tune(
                 json.dump(result["best_params"], f, indent=2)
             print(
                 f"  market_id={mid} best_log_loss={result['best_value']:.6f} "
-                f"trial={result['best_trial_number']} saved={params_path}"
+                f"trial={result['best_trial_number']} "
+                f"folds={result.get('n_cv_folds', 1)} saved={params_path}"
             )
         else:
             print(f"  market_id={mid} status={result['status']} reason={result.get('reason')}")
@@ -103,6 +108,12 @@ def main() -> None:
         default=os.getenv("PAPERTRADE_B3_ARTIFACT_DIR", DEFAULT_ARTIFACT_DIR),
     )
     parser.add_argument(
+        "--cv-folds",
+        type=int,
+        default=1,
+        help="Number of expanding-window CV folds (default: 1 = single split)",
+    )
+    parser.add_argument(
         "--retrain",
         action="store_true",
         help="After tuning, retrain with best params and persist artifacts",
@@ -119,29 +130,32 @@ def main() -> None:
         league=args.league,
         season=args.season,
         params_dir=str(args.params_dir),
+        n_cv_folds=int(args.cv_folds),
     )
 
     if args.retrain and tune_result["status"] == "completed":
-        # Merge best params from all markets.
-        # For retrain, we use the best params from the first successfully tuned market
-        # (params are shared across markets in XGBoost).
-        merged_params: Dict[str, Any] = {}
+        # Build per-market hyperparams dict from tuning results.
+        per_market: Dict[int, Dict[str, Any]] = {}
+        calibration = "sigmoid"
         for mid_str, result in tune_result["results"].items():
             if result["status"] == "completed" and result["best_params"]:
-                merged_params = dict(result["best_params"])
-                break
+                params = dict(result["best_params"])
+                calibration = str(params.pop("calibration_method", "sigmoid"))
+                per_market[int(mid_str)] = params
 
-        if merged_params:
-            print(f"\nRetraining with best params: {merged_params}")
+        if per_market:
+            print(f"\nRetraining with per-market params (calibration={calibration}):")
+            for mid, params in per_market.items():
+                print(f"  market_id={mid}: {params}")
             out = run_training(
                 db_path_raw=str(args.db_path),
                 artifact_dir=str(args.artifact_dir),
                 league=args.league,
                 season=args.season,
                 windows=windows,
-                calibration="sigmoid",
+                calibration=calibration,
                 seed=int(args.seed),
-                hyperparams=merged_params,
+                per_market_hyperparams=per_market,
             )
             print(f"Retrain complete. Rows used: {out['dataset']['used_rows']}")
         else:

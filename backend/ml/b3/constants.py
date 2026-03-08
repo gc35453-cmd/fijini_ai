@@ -2,11 +2,18 @@ from __future__ import annotations
 
 from typing import Dict, List, Tuple
 
-SCHEMA_VERSION = "b3_v1"
+SCHEMA_VERSION = "b3_v3"
+B3_V1_SCHEMA_VERSION = "b3_v1"
 DEFAULT_WINDOWS: Tuple[int, ...] = (5, 10)
 NO_HISTORY_DAYS_SINCE_LAST_MATCH = 999.0
 
 TARGET_MARKET_IDS: Tuple[int, ...] = (1, 5, 8)
+
+# Supported league IDs for one-hot encoding (order matters for feature positions).
+SUPPORTED_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88)
+
+# Leagues used for training (excludes leagues with insufficient fixture statistics).
+TRAINING_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135)
 
 # ---------------------------------------------------------------------------
 # Stat names produced by build_team_window_features (suffix = _last_{N}).
@@ -43,6 +50,18 @@ _DIFF_BASES: Tuple[str, ...] = (
     "goal_diff",
     "over25_rate",
     "btts_rate",
+)
+
+# Head-to-head feature names.
+_H2H_FEATURE_NAMES: Tuple[str, ...] = (
+    "h2h_matches_played",
+    "h2h_home_wins",
+    "h2h_draws",
+    "h2h_away_wins",
+    "h2h_home_win_rate",
+    "h2h_avg_total_goals",
+    "h2h_home_avg_goals",
+    "h2h_away_avg_goals",
 )
 
 
@@ -88,10 +107,31 @@ def _build_feature_names() -> List[str]:
         for base in _DIFF_BASES:
             names.append(f"diff_{base}_last_{window}")
 
+    # Head-to-head features.
+    for h2h_name in _H2H_FEATURE_NAMES:
+        names.append(h2h_name)
+
+    # League one-hot encoding.
+    for lid in SUPPORTED_LEAGUE_IDS:
+        names.append(f"is_league_{lid}")
+
+    # League-normalized goal features.
+    for side in ("home", "away"):
+        names.append(f"{side}_goals_for_vs_league_avg")
+        names.append(f"{side}_goals_against_vs_league_avg")
+
     return names
 
 
 FEATURE_NAMES: List[str] = _build_feature_names()
+
+# V1 feature list (102 features, no H2H) for backwards-compatible model loading.
+B3_V1_FEATURE_NAMES: List[str] = [
+    f for f in FEATURE_NAMES
+    if not f.startswith("h2h_")
+    and not f.startswith("is_league_")
+    and not f.endswith("_vs_league_avg")
+]
 
 MARKET_CLASS_CONTRACTS: Dict[int, Dict[str, object]] = {
     1: {

@@ -43,6 +43,7 @@ __all__ = [
     "build_streak_features",
     "build_exp_decay_goal_diff",
     "build_team_stats_window_features",
+    "build_h2h_features",
 ]
 
 
@@ -295,3 +296,111 @@ def build_team_stats_window_features(
         out[f"{feature_name}{suffix}"] = (sum(values) / len(values)) if values else 0.0
 
     return out
+
+
+# ---------------------------------------------------------------------------
+# Head-to-head features.
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class H2HFixtureRecord:
+    """A historical fixture for H2H analysis."""
+
+    home_team_key: str
+    away_team_key: str
+    goals_home: int
+    goals_away: int
+    kickoff_utc_dt: datetime
+
+
+def build_h2h_features(
+    fixture_history: Sequence[H2HFixtureRecord],
+    *,
+    home_team_key: str,
+    away_team_key: str,
+    current_kickoff_utc_dt: datetime,
+    last_n: int = 5,
+) -> Dict[str, float]:
+    """Build H2H features from recent meetings between home and away teams.
+
+    Filters ``fixture_history`` to matches involving both teams (regardless
+    of who was home/away), takes the most recent ``last_n`` before
+    ``current_kickoff_utc_dt``, and computes:
+
+    - h2h_matches_played
+    - h2h_home_wins (wins for the current home team)
+    - h2h_draws
+    - h2h_away_wins (wins for the current away team)
+    - h2h_home_win_rate
+    - h2h_avg_total_goals
+    - h2h_home_avg_goals (avg goals for current home team)
+    - h2h_away_avg_goals (avg goals for current away team)
+
+    All default to 0.0 when no H2H history exists.
+    """
+    defaults: Dict[str, float] = {
+        "h2h_matches_played": 0.0,
+        "h2h_home_wins": 0.0,
+        "h2h_draws": 0.0,
+        "h2h_away_wins": 0.0,
+        "h2h_home_win_rate": 0.0,
+        "h2h_avg_total_goals": 0.0,
+        "h2h_home_avg_goals": 0.0,
+        "h2h_away_avg_goals": 0.0,
+    }
+
+    pair = {home_team_key, away_team_key}
+
+    # Filter to meetings between these two teams, strictly before current fixture.
+    meetings = [
+        f for f in fixture_history
+        if {f.home_team_key, f.away_team_key} == pair
+        and f.kickoff_utc_dt < current_kickoff_utc_dt
+    ]
+
+    if not meetings:
+        return defaults
+
+    # Take last N most recent.
+    meetings.sort(key=lambda f: f.kickoff_utc_dt)
+    recent = meetings[-last_n:]
+
+    n = len(recent)
+    home_wins = 0
+    draws = 0
+    away_wins = 0
+    total_goals = 0.0
+    home_goals = 0.0
+    away_goals = 0.0
+
+    for m in recent:
+        # Determine goals from perspective of current home/away teams.
+        if m.home_team_key == home_team_key:
+            g_home = int(m.goals_home)
+            g_away = int(m.goals_away)
+        else:
+            # The current "home" team was actually away in this historical match.
+            g_home = int(m.goals_away)
+            g_away = int(m.goals_home)
+
+        home_goals += g_home
+        away_goals += g_away
+        total_goals += g_home + g_away
+
+        if g_home > g_away:
+            home_wins += 1
+        elif g_home == g_away:
+            draws += 1
+        else:
+            away_wins += 1
+
+    return {
+        "h2h_matches_played": float(n),
+        "h2h_home_wins": float(home_wins),
+        "h2h_draws": float(draws),
+        "h2h_away_wins": float(away_wins),
+        "h2h_home_win_rate": _safe_rate(float(home_wins), n),
+        "h2h_avg_total_goals": _safe_rate(total_goals, n),
+        "h2h_home_avg_goals": _safe_rate(home_goals, n),
+        "h2h_away_avg_goals": _safe_rate(away_goals, n),
+    }
