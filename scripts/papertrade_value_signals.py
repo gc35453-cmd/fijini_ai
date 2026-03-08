@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Paper trading loop for Bundesliga prematch value signals.
+Paper trading loop for prematch value signals.
 
 Flow:
 1) Pick candidates from prematch_value_signals (status=NS) into paper_bets.
@@ -35,8 +35,8 @@ DEFAULT_MIN_ODDS: float = 1.10
 DEFAULT_MAX_ODDS: float = 8.0
 
 # --- Kelly sizing ---
-DEFAULT_KELLY_FRACTION: float = 0.25  # Quarter-Kelly (conservative)
-MAX_STAKE_FRACTION: float = 0.05  # Never risk more than 5% of bankroll
+DEFAULT_KELLY_FRACTION: float = 0.125  # Eighth-Kelly (ultra-conservative for initial live betting)
+MAX_STAKE_FRACTION: float = 0.03  # Never risk more than 3% of bankroll
 DEFAULT_BANKROLL: float = 1000.0
 
 

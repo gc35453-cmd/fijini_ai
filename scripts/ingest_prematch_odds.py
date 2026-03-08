@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import sqlite3
 from dataclasses import dataclass
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 import requests
+from backend.services.unified_data_source import fetch_json as proxy_fetch_json
 
 BASE_URL = "https://v3.football.api-sports.io"
 REQUEST_TIMEOUT_SECONDS = 15
@@ -93,9 +95,13 @@ def resolve_sqlite_path(database_url: str) -> str:
 
 
 def load_config_from_env(env: Mapping[str, str] = os.environ) -> Config:
+    from backend.config import DATA_SOURCE_MODE
     api_key = env.get("API_FOOTBALL_KEY", "").strip()
     if not api_key:
-        raise RuntimeError("Missing required env var API_FOOTBALL_KEY")
+        if DATA_SOURCE_MODE == "free_tier":
+            api_key = "free_tier_fake_key"
+        else:
+            raise RuntimeError("Missing required env var API_FOOTBALL_KEY")
 
     database_url = env.get("DATABASE_URL", "").strip()
     if not database_url:
@@ -164,16 +170,8 @@ def fetch_json(
     endpoint: str,
     params: Mapping[str, Any],
 ) -> Dict[str, Any]:
-    url = f"{base_url.rstrip('/')}/{endpoint.lstrip('/')}"
-    response = session.get(
-        url,
-        headers={"x-apisports-key": api_key},
-        params=dict(params),
-        timeout=REQUEST_TIMEOUT_SECONDS,
-    )
-    response.raise_for_status()
-    payload: Dict[str, Any] = response.json()
-    return payload
+    """Route through the unified data source proxy for DATA_SOURCE_MODE support."""
+    return proxy_fetch_json(endpoint, dict(params))
 
 
 def extract_fixture_ids(fixtures_payload: Mapping[str, Any]) -> List[int]:
@@ -426,6 +424,15 @@ def ingest(config: Config) -> Dict[str, int | str]:
 
 
 def main() -> None:
+    import argparse as _ap
+    _parser = _ap.ArgumentParser(description="Ingest prematch odds from API-Football.")
+    _parser.add_argument("--league-id", type=int, default=None, help="League ID (overrides LEAGUE_ID env var)")
+    _parser.add_argument("--snapshot-date", default=None, help="Snapshot date (overrides SNAPSHOT_DATE env var)")
+    _args, _ = _parser.parse_known_args()
+    if _args.league_id is not None:
+        os.environ["LEAGUE_ID"] = str(_args.league_id)
+    if _args.snapshot_date is not None:
+        os.environ["SNAPSHOT_DATE"] = _args.snapshot_date
     config = load_config_from_env()
     summary = ingest(config)
     print(

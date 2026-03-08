@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import os
@@ -9,8 +10,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import requests
+from backend.services.unified_data_source import fetch_json as proxy_fetch_json
 
-from scripts.papertrade_bundesliga_value_signals import is_final_status
+from scripts.papertrade_value_signals import is_final_status
 
 BASE_URL = "https://v3.football.api-sports.io"
 REQUEST_TIMEOUT_SECONDS = 15
@@ -69,9 +71,13 @@ def resolve_sqlite_path(database_url: str) -> str:
 
 
 def load_config_from_env(env: Mapping[str, str] = os.environ) -> Config:
+    from backend.config import DATA_SOURCE_MODE
     api_key = env.get("API_FOOTBALL_KEY", "").strip()
     if not api_key:
-        raise RuntimeError("Missing required env var API_FOOTBALL_KEY")
+        if DATA_SOURCE_MODE == "free_tier":
+            api_key = "free_tier_fake_key"
+        else:
+            raise RuntimeError("Missing required env var API_FOOTBALL_KEY")
 
     database_url = env.get("DATABASE_URL", "").strip()
     if not database_url:
@@ -149,16 +155,10 @@ def fetch_json(
     endpoint: str,
     params: Mapping[str, Any],
 ) -> Dict[str, Any]:
-    url = f"{base_url.rstrip('/')}/{endpoint.lstrip('/')}"
-    response = session.get(
-        url,
-        headers={"x-apisports-key": api_key},
-        params=dict(params),
-        timeout=REQUEST_TIMEOUT_SECONDS,
-    )
-    response.raise_for_status()
-    payload: Dict[str, Any] = response.json()
-    return payload
+    # We ignore session, base_url, api_key since proxy handles mode logic internally
+    # but keep signature to avoid changing call sites.
+    params_dict = dict(params)
+    return proxy_fetch_json(endpoint, params_dict)
 
 
 def _normalize_fixture_row(
@@ -451,14 +451,17 @@ def _parse_seasons(raw: str) -> List[int]:
 def main() -> None:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Ingest Bundesliga fixtures/results from API-Football.")
+    parser = argparse.ArgumentParser(description="Ingest fixtures/results from API-Football.")
     parser.add_argument(
         "--seasons",
         default=None,
         help="Comma-separated season years for multi-season bulk ingest (e.g. '2020,2021,2022,2023,2024,2025')",
     )
+    parser.add_argument("--league-id", type=int, default=None, help="League ID (overrides LEAGUE_ID env var)")
     args, _ = parser.parse_known_args()
 
+    if args.league_id is not None:
+        os.environ["LEAGUE_ID"] = str(args.league_id)
     config = load_config_from_env()
 
     if args.seasons:

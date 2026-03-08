@@ -66,13 +66,13 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
     return cur.fetchone() is not None
 
 
-def rebuild_partidos_from_fixtures(conn: sqlite3.Connection, bundesliga_league_id: int = 78) -> None:
+def rebuild_partidos_from_fixtures(conn: sqlite3.Connection, default_league_id: int = 78) -> None:
     conn.execute("PRAGMA foreign_keys=OFF;")
 
     cur = conn.cursor()
 
     if not _table_exists(conn, "fixtures_results"):
-        print("❌ Table 'fixtures_results' does not exist. Run ingest_bundesliga_fixtures_results first.")
+        print("❌ Table 'fixtures_results' does not exist. Run ingest_fixtures_results first.")
         return
 
     backup_count: Optional[int] = None
@@ -117,7 +117,7 @@ def rebuild_partidos_from_fixtures(conn: sqlite3.Connection, bundesliga_league_i
         "CREATE INDEX IF NOT EXISTS idx_partidos_liga_fecha ON partidos (liga, fecha);"
     )
 
-    print(f"📥 Loading fixtures_results for league_id={bundesliga_league_id}...")
+    print(f"📥 Loading fixtures_results for league_id={default_league_id}...")
     fixtures = cur.execute(
         """
         SELECT
@@ -133,7 +133,7 @@ def rebuild_partidos_from_fixtures(conn: sqlite3.Connection, bundesliga_league_i
         WHERE league_id = ?
         ORDER BY kickoff_utc ASC;
         """,
-        (int(bundesliga_league_id),),
+        (int(default_league_id),),
     ).fetchall()
 
     fixtures_seen = len(fixtures)
@@ -173,7 +173,7 @@ def rebuild_partidos_from_fixtures(conn: sqlite3.Connection, bundesliga_league_i
             skipped += 1
             continue
 
-        liga_label = "Bundesliga" if int(league_id or 0) == int(bundesliga_league_id) else str(
+        liga_label = "Bundesliga" if int(league_id or 0) == int(default_league_id) else str(
             league_id or ""
         )
 
@@ -232,7 +232,7 @@ def main() -> None:
     print(f"🛡️ Backup created at: {backup_path}")
 
     with sqlite3.connect(DATABASE_PATH) as conn:
-        rebuild_partidos_from_fixtures(conn=conn, bundesliga_league_id=78)
+        rebuild_partidos_from_fixtures(conn=conn, default_league_id=78)
 
 
 if __name__ == "__main__":

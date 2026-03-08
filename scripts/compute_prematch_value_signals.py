@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Compute Stage-B prematch value signals for Bundesliga (league_id=78, season=2025).
+Compute Stage-B prematch value signals (multi-league, configurable via --league-id).
 
 Stage-B is model-based and execution-bookmaker based:
 - Snapshot scope is sourced from odds_snapshots (api_football, bookmaker_id=11 by default).
@@ -24,16 +24,18 @@ from backend.services.value_report_service import (
     build_value_report,
 )
 
+from backend.config import DATA_SOURCE_MODE
+
 EXEC_BOOKMAKER_ID = 11
 EXEC_BOOKMAKER_NAME = "1xBet"
-REF_BOOKMAKER_NAME = "Pinnacle"
+REF_BOOKMAKER_NAME = "Pinnacle" # Will be ignored/overridden if on free tier
 DEFAULT_EXEC_BOOKMAKER_IDS = (EXEC_BOOKMAKER_ID,)
-SOURCE_API_FOOTBALL = "api_football"
-STAGE_B_NOTE = "stage-b: model-based fair odds (no external baseline bookmaker)"
+SOURCE_ACTIVE = DATA_SOURCE_MODE
 STAGE_B_REF_NOTE = "stage-b+ref: model EV + Pinnacle-derived edge"
+STAGE_B_NOTE = "stage-b: model EV (no ref bookmaker)"
 
-LEAGUE_ID = 78
-SEASON = 2025
+LEAGUE_ID = int(os.getenv("LEAGUE_ID", "78"))
+SEASON = int(os.getenv("SEASON", "2025"))
 MARKET_IDS: Tuple[int, ...] = tuple(int(x) for x in TARGET_MARKET_IDS)
 MARKET_NAME_BY_ID: Dict[int, str] = {
     1: "Match Winner",
@@ -162,7 +164,7 @@ def _resolve_exec_ids(
 def get_latest_snapshot_date(
     conn: sqlite3.Connection,
     exec_book_ids: Optional[Iterable[int]] = None,
-    source: str = SOURCE_API_FOOTBALL,
+    source: str = SOURCE_ACTIVE,
 ) -> Optional[str]:
     resolved_exec_ids = _resolve_exec_ids(exec_book_id=EXEC_BOOKMAKER_ID, exec_book_ids=exec_book_ids)
     exec_placeholders = ",".join("?" for _ in resolved_exec_ids)
@@ -321,7 +323,7 @@ def _normalization_candidate_from_row(row: sqlite3.Row) -> Optional[float]:
 def load_pinnacle_devigged_probs(
     conn: sqlite3.Connection,
     fixture_id: int,
-    source: str = SOURCE_API_FOOTBALL,
+    source: str = SOURCE_ACTIVE,
 ) -> Dict[int, Dict[str, Dict[str, Optional[float]]]]:
     """Load Pinnacle odds and return devigged probabilities per market/selection.
 
@@ -585,7 +587,7 @@ def compute_and_upsert(
     season: int = SEASON,
     exec_book_id: int = EXEC_BOOKMAKER_ID,
     exec_book_ids: Optional[Iterable[int]] = None,
-    source: str = SOURCE_API_FOOTBALL,
+    source: str = SOURCE_ACTIVE,
 ) -> Dict[str, Any]:
     ensure_schema(conn)
     snapshot_prefix = _snapshot_prefix(snapshot_date)
@@ -781,6 +783,8 @@ def main() -> int:
         default=os.getenv("EXEC_BOOKMAKER_IDS", ",".join(str(x) for x in DEFAULT_EXEC_BOOKMAKER_IDS)),
         help='Comma-separated execution bookmaker IDs (example: "11,8,2").',
     )
+    ap.add_argument("--league-id", type=int, default=LEAGUE_ID, help="League ID (default: LEAGUE_ID env or 78)")
+    ap.add_argument("--season", type=int, default=SEASON, help="Season year (default: SEASON env or 2025)")
     args = ap.parse_args()
     exec_book_ids = parse_bookmaker_ids(args.exec_bookmaker_ids)
 
@@ -788,12 +792,16 @@ def main() -> int:
         snapshot = _snapshot_prefix(args.snapshot_date) if args.snapshot_date else get_latest_snapshot_date(
             conn,
             exec_book_ids=exec_book_ids,
-            source=SOURCE_API_FOOTBALL,
+            source=SOURCE_ACTIVE,
         )
         if not snapshot:
             raise SystemExit("No snapshot_date found in odds_snapshots for source=api_football.")
         snapshot = _validate_operational_snapshot_date(snapshot)
-        summary = compute_and_upsert(conn, snapshot_date=snapshot, exec_book_ids=exec_book_ids)
+        summary = compute_and_upsert(
+            conn, snapshot_date=snapshot,
+            league_id=args.league_id, season=args.season,
+            exec_book_ids=exec_book_ids,
+        )
         print("summary " + " ".join(f"{k}={v}" for k, v in summary.items()))
     return 0
 

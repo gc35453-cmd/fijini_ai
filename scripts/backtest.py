@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # Ensure repo root is on PYTHONPATH
 sys.path.insert(0, str(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from scripts.compute_bundesliga_prematch_value_signals import (
+from scripts.compute_prematch_value_signals import (
     EXEC_BOOKMAKER_ID,
     MARKET_IDS,
     MARKET_NAME_BY_ID,
@@ -40,7 +40,7 @@ from scripts.compute_bundesliga_prematch_value_signals import (
     load_pinnacle_devigged_probs,
     outcome_for_selection,
 )
-from scripts.papertrade_bundesliga_value_signals import (
+from scripts.papertrade_value_signals import (
     DEFAULT_MAX_ODDS,
     DEFAULT_MIN_EDGE,
     DEFAULT_MIN_EV,

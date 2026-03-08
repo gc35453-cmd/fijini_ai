@@ -229,13 +229,13 @@ def _endpoint_has_post(paths: Optional[Dict[str, Any]], route_path: str) -> Opti
     return "post" in route
 
 
-def _run_compute_signals(snapshot_date: str) -> Tuple[bool, str]:
-    script_path = Path(__file__).resolve().parent / "compute_bundesliga_prematch_value_signals.py"
+def _run_compute_signals_for_league(snapshot_date: str, league_id: int) -> Tuple[bool, str]:
+    script_path = Path(__file__).resolve().parent / "compute_prematch_value_signals.py"
     if not script_path.exists():
         return False, "compute_script_missing"
 
     repo_root = script_path.parent.parent
-    cmd = [sys.executable, str(script_path), "--snapshot-date", snapshot_date]
+    cmd = [sys.executable, str(script_path), "--snapshot-date", snapshot_date, "--league-id", str(league_id)]
     env = os.environ.copy()
     current_pythonpath = str(env.get("PYTHONPATH", "")).strip()
     env["PYTHONPATH"] = str(repo_root) if not current_pythonpath else f"{repo_root}:{current_pythonpath}"
@@ -262,6 +262,20 @@ def _run_compute_signals(snapshot_date: str) -> Tuple[bool, str]:
     if summary_line:
         return False, f"rc={proc.returncode} {summary_line} error={last_err}"
     return False, f"rc={proc.returncode} error={last_err}"
+
+
+def _run_compute_signals(snapshot_date: str) -> Tuple[bool, str]:
+    from backend.config import get_pipeline_league_ids
+    league_ids = get_pipeline_league_ids()
+    summaries: List[str] = []
+    any_failed = False
+    for lid in league_ids:
+        ok, summary = _run_compute_signals_for_league(snapshot_date, lid)
+        summaries.append(f"league={lid} {summary}")
+        if not ok:
+            any_failed = True
+    combined = "; ".join(summaries)
+    return (not any_failed), combined
 
 
 def _format_step(step: StepResult) -> str:
