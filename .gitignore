@@ -123,3 +123,4 @@ run_manual_test.sh
 
 # SHAP reports (generated)
 ml_model/shap_reports/
+.claude/
