@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple, Union
 
 from joblib import load
 
@@ -15,6 +15,8 @@ from backend.ml.b2.constants import (
     SCHEMA_VERSION as B2_SCHEMA_VERSION,
 )
 from backend.ml.b3.constants import (
+    B3_V1_FEATURE_NAMES,
+    B3_V1_SCHEMA_VERSION,
     FEATURE_NAMES as B3_FEATURE_NAMES,
     MARKET_CLASS_CONTRACTS as B3_MARKET_CLASS_CONTRACTS,
     SCHEMA_VERSION as B3_SCHEMA_VERSION,
@@ -31,6 +33,12 @@ _SCHEMA_CONFIGS = {
         "env_key": "PAPERTRADE_B3_ARTIFACT_DIR",
         "default_dir": DEFAULT_B3_ARTIFACT_DIR,
     },
+    B3_V1_SCHEMA_VERSION: {
+        "feature_names": B3_V1_FEATURE_NAMES,
+        "contracts": B3_MARKET_CLASS_CONTRACTS,
+        "env_key": "PAPERTRADE_B3_ARTIFACT_DIR",
+        "default_dir": DEFAULT_B3_ARTIFACT_DIR,
+    },
     B2_SCHEMA_VERSION: {
         "feature_names": B2_FEATURE_NAMES,
         "contracts": B2_MARKET_CLASS_CONTRACTS,
@@ -42,7 +50,7 @@ _SCHEMA_CONFIGS = {
 
 class PapertradeB2ModelRegistry:
     def __init__(self) -> None:
-        self._cache: Dict[int, Dict[str, Any]] = {}
+        self._cache: Dict[Tuple[int, Optional[int]], Dict[str, Any]] = {}
 
     def clear(self) -> None:
         self._cache.clear()
@@ -122,13 +130,44 @@ class PapertradeB2ModelRegistry:
             "metadata": dict(bundle["metadata"]),
         }, None
 
-    def get_market_bundle(self, market_id: int) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    def _try_load_league_model(
+        self, market_id: int, league_id: int, schema_version: str
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """Try loading a league-specific fine-tuned model."""
+        config = _SCHEMA_CONFIGS.get(schema_version)
+        if config is None:
+            return None, "B2_MODEL_NOT_FOUND"
+        base_dir = str(os.getenv(config["env_key"], config["default_dir"]))
+        league_path = Path(base_dir) / f"b3_league_{league_id}" / f"market_{int(market_id)}_bundle.joblib"
+        if not league_path.exists():
+            return None, "B2_MODEL_NOT_FOUND"
+        try:
+            bundle = load(str(league_path))
+        except Exception as exc:
+            log.error("Failed to load league %s model for market %s: %s", league_id, market_id, exc)
+            return None, "B2_MODEL_LOAD_ERROR"
+        is_valid, error_code = self._validate_bundle(market_id, bundle, schema_version)
+        if not is_valid:
+            return None, error_code
+        return {"model": bundle["model"], "metadata": dict(bundle["metadata"])}, None
+
+    def get_market_bundle(self, market_id: int, league_id: Optional[int] = None) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         market_id = int(market_id)
-        cached = self._cache.get(market_id)
+        cache_key = (market_id, league_id)
+        cached = self._cache.get(cache_key)
         if cached is not None:
             return cached.get("bundle"), cached.get("error_code")
 
-        # Try schema versions in priority order (b3 first, then b2 fallback).
+        # If league_id provided, try league-specific model first (B3 schema only).
+        if league_id is not None:
+            for schema_version in (B3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
+                bundle, error_code = self._try_load_league_model(market_id, league_id, schema_version)
+                if bundle is not None:
+                    log.info("Loaded %s league_%s model for market %s", schema_version, league_id, market_id)
+                    self._cache[cache_key] = {"bundle": bundle, "error_code": None}
+                    return bundle, None
+
+        # Fallback: try schema versions in priority order (b3 first, then b2 fallback).
         last_error = "B2_MODEL_NOT_FOUND"
         for schema_version in _SCHEMA_CONFIGS:
             bundle, error_code = self._try_load_version(market_id, schema_version)
@@ -137,14 +176,14 @@ class PapertradeB2ModelRegistry:
                     "Loaded %s model for market %s",
                     schema_version, market_id,
                 )
-                self._cache[market_id] = {"bundle": bundle, "error_code": None}
+                self._cache[cache_key] = {"bundle": bundle, "error_code": None}
                 return bundle, None
             # Preserve validation/load errors over generic not-found.
             if error_code and error_code != "B2_MODEL_NOT_FOUND":
                 last_error = error_code
 
         # All versions failed — cache the most informative error.
-        self._cache[market_id] = {"bundle": None, "error_code": last_error}
+        self._cache[cache_key] = {"bundle": None, "error_code": last_error}
         return None, last_error
 
 
@@ -155,5 +194,5 @@ def clear_registry_cache() -> None:
     _REGISTRY.clear()
 
 
-def get_market_bundle(market_id: int) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    return _REGISTRY.get_market_bundle(int(market_id))
+def get_market_bundle(market_id: int, league_id: Optional[int] = None) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    return _REGISTRY.get_market_bundle(int(market_id), league_id=league_id)

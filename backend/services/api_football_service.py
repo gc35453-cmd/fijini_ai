@@ -9,7 +9,7 @@ from fastapi import HTTPException, status
 
 from backend.services import api_cache_sqlite as api_cache
 from backend.utils import get_cached_data, set_cached_data
-from scripts.papertrade_bundesliga_value_signals import is_final_status
+from scripts.papertrade_value_signals import is_final_status
 
 BASE = os.getenv("API_FOOTBALL_BASE", "https://v3.football.api-sports.io")
 RETRIES_API = int(os.getenv("API_FOOTBALL_RETRIES", "3"))

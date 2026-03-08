@@ -8,12 +8,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from backend.league_registry import LEAGUES, league_name
 from backend.models import Partido
 
 logger = logging.getLogger(__name__)
-
-BUNDESLIGA_LEAGUE_ID = 78
-BUNDESLIGA_LABEL = "Bundesliga"
 
 
 def _parse_kickoff_utc(value: Any) -> datetime | None:
@@ -27,14 +25,13 @@ def _parse_kickoff_utc(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(raw)
         if parsed.tzinfo is not None:
-            # Normalize to naive UTC to match SQLite DATETIME roundtrip.
             parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
         return parsed.replace(microsecond=0)
     except ValueError:
         return None
 
 
-def _fetch_bundesliga_fixture_rows(db: Session, limit: int = 2000) -> List[Dict[str, Any]]:
+def _fetch_fixture_rows(db: Session, league_id: int, limit: int = 2000) -> List[Dict[str, Any]]:
     stmt = text(
         """
         SELECT
@@ -53,16 +50,17 @@ def _fetch_bundesliga_fixture_rows(db: Session, limit: int = 2000) -> List[Dict[
     )
     rows = db.execute(
         stmt,
-        {"league_id": int(BUNDESLIGA_LEAGUE_ID), "limit": int(limit)},
+        {"league_id": int(league_id), "limit": int(limit)},
     ).mappings().all()
     return [dict(r) for r in rows]
 
 
-def has_bundesliga_fixtures_results(db: Session) -> bool:
+
+def has_fixtures_results_for_league(db: Session, league_id: int) -> bool:
     try:
         row = db.execute(
             text("SELECT 1 FROM fixtures_results WHERE league_id = :league_id LIMIT 1"),
-            {"league_id": int(BUNDESLIGA_LEAGUE_ID)},
+            {"league_id": int(league_id)},
         ).first()
         return row is not None
     except SQLAlchemyError as exc:
@@ -72,13 +70,19 @@ def has_bundesliga_fixtures_results(db: Session) -> bool:
         raise
 
 
-def sync_bundesliga_fixtures_to_partidos(db: Session, limit: int = 2000) -> Dict[str, int]:
+
+def sync_league_fixtures_to_partidos(
+    db: Session,
+    league_id: int,
+    league_label: str,
+    limit: int = 2000,
+) -> Dict[str, int]:
     try:
-        rows = _fetch_bundesliga_fixture_rows(db=db, limit=limit)
+        rows = _fetch_fixture_rows(db=db, league_id=league_id, limit=limit)
     except SQLAlchemyError as exc:
         msg = str(exc).lower()
         if "no such table" in msg and "fixtures_results" in msg:
-            logger.info("fixtures_results table not available; skip Bundesliga sync.")
+            logger.info("fixtures_results table not available; skip %s sync.", league_label)
             return {"fixtures_seen": 0, "inserted": 0, "updated": 0, "skipped": 0}
         raise
 
@@ -113,7 +117,7 @@ def sync_bundesliga_fixtures_to_partidos(db: Session, limit: int = 2000) -> Dict
                         match_id=match_id,
                         equipo_local=home_team,
                         equipo_visitante=away_team,
-                        liga=BUNDESLIGA_LABEL,
+                        liga=league_label,
                         fecha=kickoff_dt,
                     )
                 )
@@ -133,8 +137,8 @@ def sync_bundesliga_fixtures_to_partidos(db: Session, limit: int = 2000) -> Dict
             if kickoff_dt is not None and partido.fecha != kickoff_dt:
                 partido.fecha = kickoff_dt
                 changed = True
-            if (partido.liga or "").strip() != BUNDESLIGA_LABEL:
-                partido.liga = BUNDESLIGA_LABEL
+            if (partido.liga or "").strip() != league_label:
+                partido.liga = league_label
                 changed = True
 
             if changed:
@@ -152,3 +156,5 @@ def sync_bundesliga_fixtures_to_partidos(db: Session, limit: int = 2000) -> Dict
         "updated": updated,
         "skipped": skipped,
     }
+
+

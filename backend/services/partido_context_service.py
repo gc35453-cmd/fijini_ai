@@ -8,11 +8,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from backend.league_registry import LEAGUES
 from backend.models import Partido
 
 logger = logging.getLogger(__name__)
-
-BUNDESLIGA_LEAGUE_ID = 78
 
 _REQUIRED_STATS_KEYS = (
     "liga_id",
@@ -43,8 +42,11 @@ def _table_missing_fixtures_results(exc: Exception) -> bool:
 
 def _infer_league_id(liga: Optional[str]) -> Optional[int]:
     name = str(liga or "").strip().lower()
-    if "bundesliga" in name:
-        return BUNDESLIGA_LEAGUE_ID
+    if not name:
+        return None
+    for lid, meta in LEAGUES.items():
+        if meta["name"].lower() in name or name in meta["name"].lower():
+            return lid
     return None
 
 

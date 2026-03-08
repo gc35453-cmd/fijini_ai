@@ -11,12 +11,14 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend import database, schemas
 from backend.deps.auth import get_current_user, require_admin
+from backend.config import DATA_SOURCE_MODE
 from backend.papertrade_scope import ALLOWED_SYNC_BOOKMAKER_IDS, REF_BOOKMAKER_ID, TARGET_BOOKMAKER_ID, TARGET_MARKET_IDS
 from backend.services import api_football_service
+from backend.services import unified_data_source
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema, sync_odds_for_fixture_ids
 from backend.services.sqlite_path import normalize_sqlite_path
 from backend.services.value_report_service import build_value_report
-from scripts.papertrade_bundesliga_value_signals import (
+from scripts.papertrade_value_signals import (
     FINAL_STATUSES,
     capture_closing_odds,
     ensure_fixtures_results_integrity,
@@ -241,7 +243,7 @@ class SyncOddsRequest(BaseModel):
     bookmaker_id: int = Field(default=TARGET_BOOKMAKER_ID, ge=1)
     captured_at_utc: Optional[str] = None
     is_closing: bool = False
-    source: str = "api_football"
+    source: str = DATA_SOURCE_MODE
 
     @field_validator("fixture_ids")
     @classmethod
@@ -654,7 +656,8 @@ def papertrade_sync_results(
     payload: Optional[SyncResultsRequest] = None,
     dry_run: bool = Query(default=False),
 ) -> Dict[str, Any]:
-    if not dry_run and not api_football_service.has_api_key_configured():
+    from backend.config import DATA_SOURCE_MODE
+    if not dry_run and DATA_SOURCE_MODE != "free_tier" and not api_football_service.has_api_key_configured():
         raise HTTPException(
             status_code=400,
             detail="API_FOOTBALL_KEY is required for /papertrade/sync-results.",
@@ -795,7 +798,7 @@ def papertrade_sync_results(
 
             if target_ids:
                 try:
-                    fetch_out = api_football_service.fetch_fixtures_by_ids_meta(target_ids)
+                    fetch_out = unified_data_source.fetch_fixtures_by_ids(target_ids)
                 except ValueError as exc:
                     fetch_out = {
                         "fixtures": [],
@@ -991,7 +994,8 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
             ),
         )
 
-    if not api_football_service.has_api_key_configured():
+    from backend.config import DATA_SOURCE_MODE
+    if DATA_SOURCE_MODE != "free_tier" and not api_football_service.has_api_key_configured():
         raise HTTPException(
             status_code=400,
             detail="API_FOOTBALL_KEY is required for /papertrade/sync-odds.",
@@ -1008,9 +1012,8 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
             out = sync_odds_for_fixture_ids(
                 conn=conn,
                 fixture_ids=list(payload.fixture_ids),
-                fetch_fixture_odds=lambda fixture_id: api_football_service.fetch_odds_by_fixture_meta(
-                    fixture_id,
-                    bookmaker_id=requested_bookmaker_id,
+                fetch_fixture_odds=lambda fixture_id: unified_data_source.get_prematch_odds(
+                    fixture_id, bookmaker_id=requested_bookmaker_id,
                 ),
                 source=str(payload.source),
                 captured_at_utc=captured_at_utc,
@@ -1218,58 +1221,63 @@ def papertrade_bets(
             conn.row_factory = sqlite3.Row
             ensure_paper_bets_schema(conn)
 
+            # Check if fixtures_results table exists for JOIN
+            has_fr = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='fixtures_results'"
+            ).fetchone() is not None
+
             where_clauses: List[str] = []
             params: List[Any] = []
 
+            prefix = "pb." if has_fr else ""
+
             if snapshot_date:
-                where_clauses.append("snapshot_date = ?")
+                where_clauses.append(f"{prefix}snapshot_date = ?")
                 params.append(snapshot_date)
 
             if market_id is not None:
-                where_clauses.append("market_id = ?")
+                where_clauses.append(f"{prefix}market_id = ?")
                 params.append(int(market_id))
 
             if result == "pending":
-                where_clauses.append("result IS NULL")
+                where_clauses.append(f"{prefix}result IS NULL")
             elif result == "win":
-                where_clauses.append("result = 1")
+                where_clauses.append(f"{prefix}result = 1")
             elif result == "loss":
-                where_clauses.append("result = 0")
+                where_clauses.append(f"{prefix}result = 0")
 
             where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-            rows = conn.execute(
-                f"""
-                SELECT
-                    id,
-                    snapshot_date,
-                    fixture_id,
-                    market_id,
-                    market_name,
-                    selection,
-                    bookmaker_exec_id,
-                    bookmaker_exec_name,
-                    odd_exec,
-                    fair_odds,
-                    edge,
-                    ev_market,
-                    kickoff_utc,
-                    status_at_pick,
-                    picked_at_utc,
-                    settled_at_utc,
-                    result,
-                    roi,
-                    note,
-                    stake,
-                    closing_odds,
-                    clv,
-                    closing_captured_at_utc
-                FROM paper_bets
-                {where_sql}
-                ORDER BY picked_at_utc DESC, id DESC
-                LIMIT ? OFFSET ?
-                """,
-                [*params, int(limit), int(offset)],
-            ).fetchall()
+
+            if has_fr:
+                rows = conn.execute(
+                    f"""
+                    SELECT
+                        pb.id, pb.snapshot_date, pb.fixture_id, pb.market_id, pb.market_name,
+                        pb.selection, pb.bookmaker_exec_id, pb.bookmaker_exec_name,
+                        pb.odd_exec, pb.fair_odds, pb.edge, pb.ev_market, pb.kickoff_utc,
+                        pb.status_at_pick, pb.picked_at_utc, pb.settled_at_utc,
+                        pb.result, pb.roi, pb.note, pb.stake, pb.closing_odds,
+                        pb.clv, pb.closing_captured_at_utc,
+                        fr.home_team, fr.away_team, fr.league_id
+                    FROM paper_bets pb
+                    LEFT JOIN fixtures_results fr ON pb.fixture_id = fr.fixture_id
+                    {where_sql}
+                    ORDER BY pb.picked_at_utc DESC, pb.id DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    [*params, int(limit), int(offset)],
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    f"""
+                    SELECT *, NULL AS home_team, NULL AS away_team, NULL AS league_id
+                    FROM paper_bets
+                    {where_sql}
+                    ORDER BY picked_at_utc DESC, id DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    [*params, int(limit), int(offset)],
+                ).fetchall()
     except sqlite3.OperationalError as exc:
         logger.exception("Database error while reading paper bets")
         raise HTTPException(status_code=500, detail="Database error while reading paper bets") from exc

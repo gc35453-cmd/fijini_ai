@@ -3,13 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import smtplib
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib import error, request
 
 from backend import database
@@ -358,6 +359,182 @@ def _send_email_alert(payload: Dict[str, Any]) -> bool:
             smtp.login(smtp_user, smtp_password)
         smtp.send_message(msg)
     return True
+
+
+# ---------------------------------------------------------------------------
+# Calibration drift monitoring.
+# ---------------------------------------------------------------------------
+
+ALERT_TYPE_CALIBRATION_DRIFT = "calibration_drift"
+
+DEFAULT_CALIBRATION_ECE_THRESHOLD = 0.10
+DEFAULT_CALIBRATION_BRIER_THRESHOLD = 0.30
+DEFAULT_CALIBRATION_MIN_SAMPLES = 30
+DEFAULT_CALIBRATION_LOOKBACK_DAYS = 30
+
+
+def compute_calibration_metrics(
+    predictions: Sequence[Tuple[float, int]],
+) -> Dict[str, Any]:
+    """Compute Brier score, log-loss, and ECE from (predicted_prob, actual_outcome) pairs.
+
+    Returns dict with keys: brier_score, log_loss, ece, n_samples, buckets.
+    """
+    n = len(predictions)
+    if n == 0:
+        return {"brier_score": None, "log_loss": None, "ece": None, "n_samples": 0, "buckets": []}
+
+    eps = 1e-15
+    brier_sum = 0.0
+    logloss_sum = 0.0
+    buckets: Dict[str, Dict[str, float]] = {}
+
+    for p_pred, outcome in predictions:
+        p_c = max(eps, min(1.0 - eps, float(p_pred)))
+        o = int(outcome)
+        brier_sum += (p_c - o) ** 2
+        logloss_sum += -(o * math.log(p_c) + (1 - o) * math.log(1 - p_c))
+
+        bucket_key = f"{math.floor(p_c * 10) / 10:.1f}"
+        bd = buckets.setdefault(bucket_key, {"sum_p": 0.0, "sum_o": 0.0, "n": 0.0})
+        bd["sum_p"] += p_c
+        bd["sum_o"] += float(o)
+        bd["n"] += 1.0
+
+    brier = brier_sum / n
+    ll = logloss_sum / n
+
+    ece_sum = 0.0
+    bucket_out = []
+    for bk in sorted(buckets.keys()):
+        bd = buckets[bk]
+        n_b = int(bd["n"])
+        mp = bd["sum_p"] / n_b
+        mo = bd["sum_o"] / n_b
+        err = abs(mp - mo)
+        ece_sum += n_b * err
+        bucket_out.append({
+            "bucket": bk,
+            "n": n_b,
+            "mean_predicted": round(mp, 4),
+            "observed_rate": round(mo, 4),
+            "error": round(err, 4),
+        })
+    ece = ece_sum / n
+
+    return {
+        "brier_score": round(brier, 6),
+        "log_loss": round(ll, 6),
+        "ece": round(ece, 6),
+        "n_samples": n,
+        "buckets": bucket_out,
+    }
+
+
+def check_calibration_drift(
+    conn: sqlite3.Connection,
+    *,
+    lookback_days: int = DEFAULT_CALIBRATION_LOOKBACK_DAYS,
+    ece_threshold: float = DEFAULT_CALIBRATION_ECE_THRESHOLD,
+    brier_threshold: float = DEFAULT_CALIBRATION_BRIER_THRESHOLD,
+    min_samples: int = DEFAULT_CALIBRATION_MIN_SAMPLES,
+    league_id: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """Check calibration metrics on recent settled predictions.
+
+    When ``league_id`` is provided, filters predictions to that league only.
+    Returns alert payload if any market exceeds thresholds, None otherwise.
+    """
+    cutoff_date = (_utc_now() - timedelta(days=max(1, int(lookback_days)))).date().isoformat()
+
+    prev_factory = conn.row_factory
+    try:
+        conn.row_factory = sqlite3.Row
+        query = """
+            SELECT market_id, fair_odds, outcome
+            FROM prematch_value_signals
+            WHERE outcome IS NOT NULL
+              AND snapshot_date >= ?
+              AND fair_odds IS NOT NULL
+        """
+        params: list = [cutoff_date]
+        if league_id is not None:
+            query += " AND league_id = ?"
+            params.append(league_id)
+        query += " ORDER BY market_id"
+        rows = conn.execute(query, params).fetchall()
+    except sqlite3.OperationalError:
+        return None
+    finally:
+        conn.row_factory = prev_factory
+
+    if not rows:
+        return None
+
+    # Group by market_id.
+    by_market: Dict[int, List[Tuple[float, int]]] = {}
+    for row in rows:
+        try:
+            market_id = int(row["market_id"])
+            fair_odds = float(row["fair_odds"])
+            outcome = int(row["outcome"])
+        except (TypeError, ValueError):
+            continue
+        if fair_odds <= 0:
+            continue
+        model_prob = 1.0 / fair_odds
+        by_market.setdefault(market_id, []).append((model_prob, outcome))
+
+    if not by_market:
+        return None
+
+    drift_detected = False
+    details: Dict[str, Dict[str, Any]] = {}
+    messages: List[str] = []
+    league_suffix = f" (league={league_id})" if league_id is not None else ""
+
+    for market_id in sorted(by_market.keys()):
+        preds = by_market[market_id]
+        if len(preds) < min_samples:
+            continue
+
+        metrics = compute_calibration_metrics(preds)
+        market_key = f"market_{market_id}"
+        details[market_key] = {
+            "ece": metrics["ece"],
+            "brier": metrics["brier_score"],
+            "log_loss": metrics["log_loss"],
+            "n_samples": metrics["n_samples"],
+        }
+
+        if metrics["ece"] is not None and metrics["ece"] > ece_threshold:
+            drift_detected = True
+            messages.append(
+                f"Market {market_id}{league_suffix}: ECE={metrics['ece']:.4f} (threshold={ece_threshold})"
+            )
+        if metrics["brier_score"] is not None and metrics["brier_score"] > brier_threshold:
+            drift_detected = True
+            messages.append(
+                f"Market {market_id}{league_suffix}: Brier={metrics['brier_score']:.4f} (threshold={brier_threshold})"
+            )
+
+    if not drift_detected:
+        return None
+
+    return {
+        "alert_type": ALERT_TYPE_CALIBRATION_DRIFT,
+        "severity": "warning",
+        "message": "Calibration drift detected: " + "; ".join(messages),
+        "details": details,
+        "league_id": league_id,
+        "recommendation": f"Consider retraining B3 models with recent data{league_suffix}",
+        "thresholds": {
+            "ece": ece_threshold,
+            "brier": brier_threshold,
+            "min_samples": min_samples,
+            "lookback_days": lookback_days,
+        },
+    }
 
 
 def dispatch_operational_alert(observability: Dict[str, Any]) -> Dict[str, Any]:

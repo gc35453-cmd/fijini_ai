@@ -269,19 +269,32 @@ def listar_partidos_endpoint(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    requested_bundesliga = bool(liga and "bundesliga" in liga.strip().lower())
-    if requested_bundesliga:
+    # Sync fixtures from all configured leagues (or requested league) into partidos.
+    from backend.league_registry import LEAGUES
+    leagues_to_sync = []
+    if liga:
+        for lid, meta in LEAGUES.items():
+            if meta["name"].lower() in liga.strip().lower() or liga.strip().lower() in meta["name"].lower():
+                leagues_to_sync.append((lid, meta["name"]))
+    else:
+        from backend.config import get_pipeline_league_ids
+        for lid in get_pipeline_league_ids():
+            if lid in LEAGUES:
+                leagues_to_sync.append((lid, LEAGUES[lid]["name"]))
+
+    for lid, label in leagues_to_sync:
         try:
-            sync_summary = partidos_sync_service.sync_bundesliga_fixtures_to_partidos(db=db)
+            sync_summary = partidos_sync_service.sync_league_fixtures_to_partidos(db=db, league_id=lid, league_label=label)
             logger.info(
-                "Bundesliga sync before /partidos: fixtures_seen=%s inserted=%s updated=%s skipped=%s",
+                "%s sync before /partidos: fixtures_seen=%s inserted=%s updated=%s skipped=%s",
+                label,
                 sync_summary.get("fixtures_seen", 0),
                 sync_summary.get("inserted", 0),
                 sync_summary.get("updated", 0),
                 sync_summary.get("skipped", 0),
             )
         except Exception:
-            logger.exception("Failed syncing Bundesliga fixtures into partidos")
+            logger.exception("Failed syncing %s fixtures into partidos", label)
 
     now_utc = datetime.now(timezone.utc)
     operating_day = fecha_operativa or now_utc.date()
@@ -342,9 +355,14 @@ def listar_ligas_disponibles_endpoint(db: Session = Depends(get_db)):
         .all()
     )
     ligas = [row[0] for row in rows if isinstance(row[0], str) and row[0].strip()]
-    if partidos_sync_service.has_bundesliga_fixtures_results(db=db):
-        if not any("bundesliga" in liga.strip().lower() for liga in ligas):
-            ligas.insert(0, partidos_sync_service.BUNDESLIGA_LABEL)
+    from backend.league_registry import LEAGUES
+    from backend.config import get_pipeline_league_ids
+    for lid in get_pipeline_league_ids():
+        if lid in LEAGUES:
+            label = LEAGUES[lid]["name"]
+            if partidos_sync_service.has_fixtures_results_for_league(db=db, league_id=lid):
+                if not any(label.lower() in l.lower() for l in ligas):
+                    ligas.append(label)
     return ligas
 
 

@@ -5,17 +5,51 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+import logging
+import os
+
 import pandas as pd
 
 from backend.ml.b2.constants import DEFAULT_LAST_N
 from backend.ml.b2.dataset import build_runtime_feature_vector as build_b2_runtime_feature_vector
-from backend.ml.b3.constants import DEFAULT_WINDOWS as B3_DEFAULT_WINDOWS, SCHEMA_VERSION as B3_SCHEMA_VERSION
+from backend.ml.b3.constants import B3_V1_SCHEMA_VERSION, DEFAULT_WINDOWS as B3_DEFAULT_WINDOWS, SCHEMA_VERSION as B3_SCHEMA_VERSION
 from backend.ml.b3.dataset import build_runtime_feature_vector as build_b3_runtime_feature_vector
 from backend.papertrade_scope import TARGET_MARKET_IDS
 from backend.schemas import WarningReason
 from backend.services.papertrade_b2_model_registry import get_market_bundle
 from backend.services import recommendation_guardrails_metrics
 from backend.utils import _to_utc_datetime
+
+_logger = logging.getLogger(__name__)
+
+
+def _try_apply_recalibrator(
+    model_probs: Dict[str, float],
+    *,
+    market_id: int,
+    league_id: Optional[int],
+) -> Dict[str, float]:
+    """Apply a saved recalibrator if one exists for this league+market."""
+    if not league_id or not model_probs:
+        return model_probs
+    artifact_dir = os.getenv("PAPERTRADE_B3_ARTIFACT_DIR", "ml_model/artifacts/b3")
+    path = os.path.join(artifact_dir, f"recalibrator_league_{league_id}_market_{market_id}.joblib")
+    if not os.path.isfile(path):
+        return model_probs
+    try:
+        import joblib
+        calibrator = joblib.load(path)
+        recalibrated = {}
+        for sel, prob in model_probs.items():
+            recalibrated[sel] = float(calibrator.predict([prob])[0])
+        # Re-normalize to sum to 1.
+        total = sum(recalibrated.values())
+        if total > 0:
+            recalibrated = {k: v / total for k, v in recalibrated.items()}
+        return recalibrated
+    except Exception as exc:
+        _logger.debug("Recalibrator load/apply failed for league=%s market=%s: %s", league_id, market_id, exc)
+        return model_probs
 
 REQUIRED_SELECTIONS_BY_MARKET: Dict[int, Tuple[str, ...]] = {
     1: ("home", "draw", "away"),
@@ -188,13 +222,26 @@ def _decode_model_probs(
     return {}
 
 
+def _resolve_fixture_league_id(conn: sqlite3.Connection, fixture_id: int) -> Optional[int]:
+    """Resolve league_id for a fixture from fixtures_results."""
+    try:
+        row = conn.execute(
+            "SELECT league_id FROM fixtures_results WHERE fixture_id = ? LIMIT 1",
+            (int(fixture_id),),
+        ).fetchone()
+        return int(row[0]) if row else None
+    except (sqlite3.OperationalError, TypeError, ValueError):
+        return None
+
+
 def predict_b2_market_probs(
     conn: sqlite3.Connection,
     *,
     fixture_id: int,
     market_id: int,
 ) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
-    bundle, registry_error = get_market_bundle(int(market_id))
+    league_id = _resolve_fixture_league_id(conn, fixture_id)
+    bundle, registry_error = get_market_bundle(int(market_id), league_id=league_id)
     if bundle is None:
         return None, str(registry_error or "B2_MODEL_NOT_FOUND")
 
@@ -205,7 +252,7 @@ def predict_b2_market_probs(
     schema_version = str(metadata.get("schema_version", ""))
 
     try:
-        if schema_version == B3_SCHEMA_VERSION:
+        if schema_version in (B3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
             windows = tuple(metadata.get("windows") or B3_DEFAULT_WINDOWS)
             feature_vector = build_b3_runtime_feature_vector(
                 conn,
@@ -574,10 +621,13 @@ def build_value_report(
                 fallback_reason = str(prediction_error or "B2_MODEL_NOT_FOUND")
             else:
                 model_probs = dict(predicted_probs or {})
+                # Apply online recalibration if available.
+                _fix_league_id = _resolve_fixture_league_id(conn, int(key[0]))
+                model_probs = _try_apply_recalibrator(model_probs, market_id=market_id, league_id=_fix_league_id)
                 # Determine provenance from loaded model version.
                 _bundle, _ = get_market_bundle(market_id)
                 _sv = str((_bundle or {}).get("metadata", {}).get("schema_version", ""))
-                model_source = "calibrated_b3" if _sv == B3_SCHEMA_VERSION else "calibrated_b2"
+                model_source = "calibrated_b3" if _sv in (B3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION) else "calibrated_b2"
                 fallback_reason = None
         else:
             model_probs = heuristic_probs

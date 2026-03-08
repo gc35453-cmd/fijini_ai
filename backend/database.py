@@ -78,8 +78,8 @@ def init_db() -> None:
     """Inicializa todas las tablas necesarias en fijini.db
 
     Note: prematch_value_signals and fixtures_results tables are created
-    by pipeline scripts (e.g. compute_bundesliga_prematch_value_signals.py,
-    papertrade_bundesliga_value_signals.py), not by init_db().
+    by pipeline scripts (e.g. compute_prematch_value_signals.py,
+    papertrade_value_signals.py), not by init_db().
     """
     from backend import models  # importación diferida (evita bucles)
     from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema

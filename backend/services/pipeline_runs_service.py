@@ -25,11 +25,12 @@ from backend.services import (
     odds_snapshots_service,
     partidos_sync_service,
     pipeline_alerts_service,
+    unified_data_source, # Added this line
 )
 from backend.services.sqlite_path import normalize_sqlite_path
-from scripts import compute_bundesliga_prematch_value_signals as compute_signals
-from scripts import ingest_bundesliga_fixtures_results as ingest_script
-from scripts.papertrade_bundesliga_value_signals import ensure_paper_bets_schema, pick_paper_bets
+from scripts import compute_prematch_value_signals as compute_signals
+from scripts import ingest_fixtures_results as ingest_script
+from scripts.papertrade_value_signals import ensure_paper_bets_schema, pick_paper_bets
 
 logger = logging.getLogger(__name__)
 
@@ -465,6 +466,7 @@ def _process_claimed_run(run: Dict[str, Any]) -> None:
         steps.append(_execute_step("sync_results_commit", lambda: _step_sync_results_commit(dry_run)))
         steps.append(_execute_step("ingest_fixture_statistics", lambda: _step_ingest_fixture_statistics(dry_run)))
         steps.append(_execute_step("settle_paper_bets", lambda: _step_settle_paper_bets(dry_run)))
+        steps.append(_execute_step("check_calibration", lambda: _step_check_calibration(dry_run)))
         steps.append(_execute_step("cleanup_old_data", lambda: ("success", cleanup_old_data())))
     except Exception as exc:
         summary["finished_at_utc"] = _utc_now_z()
@@ -498,41 +500,64 @@ def _step_ingest_fixtures_results(operating_day_utc: str, dry_run: bool) -> Tupl
     if dry_run:
         return "skipped", {"reason": "dry_run_no_external_ingest"}
 
+    from backend.config import get_pipeline_league_ids, DATA_SOURCE_MODE
+
     api_key = os.getenv("API_FOOTBALL_KEY", "").strip()
     if not api_key:
-        raise RuntimeError("API_FOOTBALL_KEY is required for ingest_fixtures_results step.")
+        if DATA_SOURCE_MODE == "free_tier":
+            api_key = "free_tier_fake_key"
+        else:
+            raise RuntimeError("API_FOOTBALL_KEY is required for ingest_fixtures_results step.")
 
-    league_id = int(os.getenv("LEAGUE_ID", "78"))
     season = int(os.getenv("SEASON", "2025"))
     past_days = int(os.getenv("PAST_DAYS", "7"))
     days_ahead = int(os.getenv("DAYS_AHEAD", "14"))
     base_url = os.getenv("API_FOOTBALL_BASE", ingest_script.BASE_URL).strip() or ingest_script.BASE_URL
 
-    config = ingest_script.Config(
-        api_key=api_key,
-        database_path=_db_path(),
-        league_id=league_id,
-        season=season,
-        past_days=past_days,
-        days_ahead=days_ahead,
-        reference_date=_normalize_date_iso(operating_day_utc),
-        base_url=base_url,
-    )
-    summary = ingest_script.ingest(config)
+    league_ids = get_pipeline_league_ids()
+    per_league: Dict[int, Dict[str, Any]] = {}
+    total = {"fixtures_processed": 0, "rows_inserted": 0, "rows_updated": 0}
+
+    for league_id in league_ids:
+        config = ingest_script.Config(
+            api_key=api_key,
+            database_path=_db_path(),
+            league_id=league_id,
+            season=season,
+            past_days=past_days,
+            days_ahead=days_ahead,
+            reference_date=_normalize_date_iso(operating_day_utc),
+            base_url=base_url,
+        )
+        summary = ingest_script.ingest(config)
+        per_league[league_id] = summary
+        for k in total:
+            total[k] += summary.get(k, 0)
+
     return "success", {
-        "league_id": league_id,
+        "league_ids": league_ids,
         "season": season,
-        **summary,
+        **total,
+        "per_league": per_league,
     }
 
 
 def _step_sync_partidos() -> Tuple[str, Dict[str, Any]]:
+    from backend.config import get_pipeline_league_ids
+    from backend.league_registry import LEAGUES
     db = database.SessionLocal()
     try:
-        summary = partidos_sync_service.sync_bundesliga_fixtures_to_partidos(db=db)
+        combined: Dict[str, int] = {"fixtures_seen": 0, "inserted": 0, "updated": 0, "skipped": 0}
+        for lid in get_pipeline_league_ids():
+            label = LEAGUES.get(lid, {}).get("name", f"League {lid}")
+            summary = partidos_sync_service.sync_league_fixtures_to_partidos(
+                db=db, league_id=lid, league_label=label,
+            )
+            for k in combined:
+                combined[k] += summary.get(k, 0)
     finally:
         db.close()
-    return "success", summary
+    return "success", combined
 
 
 def _fixtures_scope_for_operating_day(
@@ -600,8 +625,7 @@ def _step_sync_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[st
             **scope_stats,
         }
 
-    if not api_football_service.has_api_key_configured():
-        raise RuntimeError("API_FOOTBALL_KEY is required for sync_odds_snapshots step.")
+    # We let config/unified_data_source validate api_key vs free_tier constraints internally.
 
     captured_at_utc = _utc_now_z()
     allowed_market_ids = tuple(int(m) for m in TARGET_MARKET_IDS)
@@ -615,11 +639,11 @@ def _step_sync_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[st
                 result = odds_snapshots_service.sync_odds_for_fixture_ids(
                     conn=conn,
                     fixture_ids=fixture_ids,
-                    fetch_fixture_odds=lambda fixture_id, _bk=bk_id: api_football_service.fetch_odds_by_fixture_meta(
+                    fetch_fixture_odds=lambda fixture_id, _bk=bk_id: unified_data_source.get_prematch_odds(
                         int(fixture_id),
                         bookmaker_id=int(_bk),
                     ),
-                    source=compute_signals.SOURCE_API_FOOTBALL,
+                    source=compute_signals.SOURCE_ACTIVE,
                     captured_at_utc=captured_at_utc,
                     is_closing=False,
                     fixture_teams_by_id=fixture_teams,
@@ -647,14 +671,31 @@ def _step_sync_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[st
 def _step_compute_signals(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     if dry_run:
         return "skipped", {"reason": "dry_run_no_signal_compute"}
+
+    from backend.config import get_pipeline_league_ids
+    league_ids = get_pipeline_league_ids()
+    season = int(os.getenv("SEASON", "2025"))
+    per_league: Dict[int, Dict[str, Any]] = {}
+    total_upserted = 0
+
     with _connect_db() as conn:
-        summary = compute_signals.compute_and_upsert(
-            conn=conn,
-            snapshot_date=_normalize_date_iso(operating_day_utc),
-            exec_book_ids=(int(TARGET_BOOKMAKER_ID),),
-            source=compute_signals.SOURCE_API_FOOTBALL,
-        )
-    return "success", summary
+        for league_id in league_ids:
+            summary = compute_signals.compute_and_upsert(
+                conn=conn,
+                snapshot_date=_normalize_date_iso(operating_day_utc),
+                league_id=league_id,
+                season=season,
+                exec_book_ids=(int(TARGET_BOOKMAKER_ID),),
+                source=compute_signals.SOURCE_ACTIVE,
+            )
+            per_league[league_id] = summary
+            total_upserted += summary.get("rows_upserted", 0)
+
+    return "success", {
+        "league_ids": league_ids,
+        "total_rows_upserted": total_upserted,
+        "per_league": per_league,
+    }
 
 
 def _step_pick_paper_bets(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[str, Any]]:
@@ -665,14 +706,14 @@ def _step_pick_paper_bets(operating_day_utc: str, dry_run: bool) -> Tuple[str, D
         summary = pick_paper_bets(
             conn=conn,
             snapshot_date=_normalize_date_iso(operating_day_utc),
-            market_id=None,
-            min_edge=0.03,
-            min_ev=0.02,
+            market_id=1,           # Market 1 only (best calibrated model)
+            min_edge=0.03,         # 3% edge minimum
+            min_ev=0.02,           # 2% EV minimum
             only_complete_baseline=True,
             include_incomplete=False,
-            limit=20,
-            min_odds=1.10,
-            max_odds=8.0,
+            limit=10,              # Max 10 picks per day (was 20)
+            min_odds=1.40,         # Avoid low-margin favorites (was 1.10)
+            max_odds=5.0,          # Avoid long-shots (was 8.0)
             max_bets_per_fixture=1,
         )
     return "success", summary
@@ -725,7 +766,21 @@ def _step_ingest_fixture_statistics(dry_run: bool) -> Tuple[str, Dict[str, Any]]
 
         for fixture_id in to_process:
             try:
-                response = api_football_service.obtener_estadisticas_partido(fixture_id)
+                cursor = conn.execute("SELECT home_team, away_team FROM fixtures_results WHERE fixture_id = ?", (fixture_id,))
+                row = cursor.fetchone()
+                if row:
+                    from backend.services.free_tier_provider.team_mapper import get_api_team_id
+                    home_api_id = get_api_team_id(row[0])
+                    away_api_id = get_api_team_id(row[1])
+                else:
+                    home_api_id = None
+                    away_api_id = None
+
+                response = unified_data_source.get_fixture_statistics(
+                    fixture_id=fixture_id,
+                    home_api_id=home_api_id,
+                    away_api_id=away_api_id
+                )
                 api_calls += 1
                 if response:
                     count = fixture_statistics_service.ingest_statistics_for_fixture(
@@ -755,6 +810,70 @@ def _step_settle_paper_bets(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
 
     summary = papertrade_router.papertrade_settle()
     return "success", summary
+
+
+def _step_check_calibration(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
+    """Non-blocking step: check model calibration drift per league and globally."""
+    if dry_run:
+        return "skipped", {"reason": "dry_run_skip_calibration_check"}
+    try:
+        from backend.config import get_pipeline_league_ids
+        db_path = normalize_sqlite_path(
+            os.getenv("DATABASE_PATH", database.DATABASE_PATH)
+        )
+        any_drift = False
+        per_league_details: Dict[str, Any] = {}
+
+        with sqlite3.connect(db_path, check_same_thread=False) as conn:
+            # Global check (all leagues combined)
+            alert_payload = pipeline_alerts_service.check_calibration_drift(conn)
+            if alert_payload is not None:
+                any_drift = True
+                per_league_details["global"] = alert_payload.get("details", {})
+                logger.warning("Calibration drift (global): %s", alert_payload.get("message", ""))
+
+            # Per-league checks
+            for lid in get_pipeline_league_ids():
+                league_alert = pipeline_alerts_service.check_calibration_drift(conn, league_id=lid)
+                if league_alert is not None:
+                    any_drift = True
+                    per_league_details[f"league_{lid}"] = league_alert.get("details", {})
+                    logger.warning("Calibration drift league=%s: %s", lid, league_alert.get("message", ""))
+
+        # If drift detected, attempt online recalibration per league+market.
+        recal_results: Dict[str, Any] = {}
+        if any_drift:
+            try:
+                from backend.ml.b3.recalibration import recalibrate_from_settled
+                from backend.papertrade_scope import TARGET_MARKET_IDS
+                import joblib
+                artifact_dir = os.getenv("PAPERTRADE_B3_ARTIFACT_DIR", "ml_model/artifacts/b3")
+                with sqlite3.connect(db_path, check_same_thread=False) as conn2:
+                    for lid in get_pipeline_league_ids():
+                        for mid in TARGET_MARKET_IDS:
+                            result = recalibrate_from_settled(conn2, league_id=lid, market_id=mid)
+                            key = f"league_{lid}_market_{mid}"
+                            recal_results[key] = {
+                                "status": result["status"],
+                                "n_samples": result.get("n_samples", 0),
+                            }
+                            if result["status"] == "fitted":
+                                path = os.path.join(artifact_dir, f"recalibrator_league_{lid}_market_{mid}.joblib")
+                                os.makedirs(artifact_dir, exist_ok=True)
+                                joblib.dump(result["calibrator"], path)
+                                logger.info("Saved recalibrator: %s (%d samples)", path, result["n_samples"])
+            except Exception as recal_exc:
+                logger.warning("Recalibration failed (non-fatal): %s", recal_exc)
+                recal_results["error"] = str(recal_exc)
+
+        return "success", {
+            "calibration_drift": any_drift,
+            "details": per_league_details,
+            "recalibration": recal_results if recal_results else None,
+        }
+    except Exception as exc:
+        logger.warning("Calibration check failed (non-fatal): %s", exc)
+        return "success", {"calibration_drift": None, "error": str(exc)}
 
 
 def _parse_scheduler_time_utc(value: str) -> dt_time:

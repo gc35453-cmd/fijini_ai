@@ -23,7 +23,7 @@ from backend.routers import (
 from backend.services.sqlite_path import normalize_sqlite_path
 from backend.services import pipeline_runs_service
 from backend.utils import is_missing_fixtures_results_error
-from scripts.papertrade_bundesliga_value_signals import ensure_fixtures_results_integrity
+from scripts.papertrade_value_signals import ensure_fixtures_results_integrity
 
 
 try:
