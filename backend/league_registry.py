@@ -1,0 +1,53 @@
+"""Central registry of supported leagues."""
+from __future__ import annotations
+
+from typing import Dict, Any
+
+LEAGUES: Dict[int, Dict[str, Any]] = {
+    78: {
+        "name": "Bundesliga",
+        "country": "Germany",
+        "sport_key": "soccer_germany_bundesliga",
+        "fbref_key": "GER-Bundesliga",
+        "fdo_code": "BL1",
+    },
+    39: {
+        "name": "Premier League",
+        "country": "England",
+        "sport_key": "soccer_epl",
+        "fbref_key": "ENG-Premier League",
+        "fdo_code": "PL",
+    },
+    140: {
+        "name": "La Liga",
+        "country": "Spain",
+        "sport_key": "soccer_spain_la_liga",
+        "fbref_key": "ESP-La Liga",
+        "fdo_code": "PD",
+    },
+    135: {
+        "name": "Serie A",
+        "country": "Italy",
+        "sport_key": "soccer_italy_serie_a",
+        "fbref_key": "ITA-Serie A",
+        "fdo_code": "SA",
+    },
+    88: {
+        "name": "Eredivisie",
+        "country": "Netherlands",
+        "sport_key": "soccer_netherlands_eredivisie",
+        "fbref_key": "NED-Eredivisie",
+        "fdo_code": "DED",
+    },
+}
+
+DEFAULT_LEAGUE_ID = 78
+
+
+def get_league(league_id: int) -> Dict[str, Any]:
+    """Return league metadata or raise KeyError."""
+    return LEAGUES[league_id]
+
+
+def league_name(league_id: int) -> str:
+    return LEAGUES[league_id]["name"]

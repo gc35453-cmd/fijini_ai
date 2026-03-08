@@ -96,3 +96,22 @@ def _strip_quotes(value: str) -> str:
     if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
         return value[1:-1].strip()
     return value.strip()
+
+# --- DATA SOURCE MODE ---
+DATA_SOURCE_MODE = os.getenv("DATA_SOURCE_MODE", "api_football").strip().lower()
+if DATA_SOURCE_MODE not in ("api_football", "free_tier"):
+    import logging
+    logging.getLogger(__name__).warning("Invalid DATA_SOURCE_MODE '%s', falling back to 'api_football'", DATA_SOURCE_MODE)
+    DATA_SOURCE_MODE = "api_football"
+
+
+# --- PIPELINE LEAGUE IDS ---
+def get_pipeline_league_ids() -> List[int]:
+    """Parse PIPELINE_LEAGUE_IDS env var (comma-separated). Default: [78]."""
+    raw = os.getenv("PIPELINE_LEAGUE_IDS", "78").strip()
+    if not raw:
+        return [78]
+    try:
+        return [int(x.strip()) for x in raw.split(",") if x.strip()]
+    except ValueError:
+        return [78]
