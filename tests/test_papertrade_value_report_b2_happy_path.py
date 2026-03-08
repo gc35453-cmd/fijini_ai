@@ -24,7 +24,7 @@ from backend.main import app  # noqa: E402
 from backend.ml.b2.constants import FEATURE_NAMES, MARKET_CLASS_CONTRACTS, SCHEMA_VERSION  # noqa: E402
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema  # noqa: E402
 from backend.services.papertrade_b2_model_registry import clear_registry_cache  # noqa: E402
-from scripts.ingest_bundesliga_fixtures_results import create_table_and_indexes  # noqa: E402
+from scripts.ingest_fixtures_results import create_table_and_indexes  # noqa: E402
 
 
 @pytest.fixture()
@@ -208,6 +208,7 @@ async def test_value_report_uses_calibrated_b2_when_fixtures_results_present(mon
 
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setenv("PAPERTRADE_B2_ARTIFACT_DIR", str(artifact_dir))
+    monkeypatch.setenv("PAPERTRADE_B3_ARTIFACT_DIR", str(tmp_path / "no_b3"))
 
     clear_registry_cache()
     try:

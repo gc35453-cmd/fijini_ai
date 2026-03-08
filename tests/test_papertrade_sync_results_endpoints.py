@@ -22,7 +22,7 @@ from backend import database, schemas  # noqa: E402
 from backend.main import app  # noqa: E402
 from backend.routers import usuarios  # noqa: E402
 from backend.services import api_football_service  # noqa: E402
-from scripts.papertrade_bundesliga_value_signals import (  # noqa: E402
+from scripts.papertrade_value_signals import (  # noqa: E402
     ensure_fixtures_results_integrity,
     ensure_paper_bets_schema,
 )
@@ -31,6 +31,15 @@ from scripts.papertrade_bundesliga_value_signals import (  # noqa: E402
 @pytest.fixture()
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.fixture(autouse=True)
+def _force_api_football_mode(monkeypatch):
+    """Tests in this file mock api_football_service; force api_football mode."""
+    import backend.config as _cfg
+    import backend.services.unified_data_source as _uds
+    monkeypatch.setattr(_cfg, "DATA_SOURCE_MODE", "api_football")
+    monkeypatch.setattr(_uds, "DATA_SOURCE_MODE", "api_football")
 
 
 def _new_email(prefix: str) -> str:

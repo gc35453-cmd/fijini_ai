@@ -61,8 +61,8 @@ def test_feature_names_are_unique() -> None:
 
 
 def test_feature_names_count() -> None:
-    # 102 features as designed
-    assert len(FEATURE_NAMES) == 102
+    # 119 features: 102 base + 8 H2H + 5 league one-hot + 4 league-normalized goals
+    assert len(FEATURE_NAMES) == 119
 
 
 def test_empty_database_returns_empty_rows() -> None:

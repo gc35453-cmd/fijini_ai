@@ -6,7 +6,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from scripts.ingest_bundesliga_fixtures_results import (  # noqa: E402
+from scripts.ingest_fixtures_results import (  # noqa: E402
     create_table_and_indexes,
     extract_fixture_rows,
     upsert_fixture_result,

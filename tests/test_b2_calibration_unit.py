@@ -59,18 +59,19 @@ def _ordering_key(row: dict) -> tuple:
 
 
 def test_market_training_uses_chronological_split_and_persists_cutoffs() -> None:
-    rows = [_make_row(idx) for idx in range(20)]
+    rows = [_make_row(idx) for idx in range(40)]
     result = train_market_calibrated_model(rows, market_id=1, seed=42, calibration="sigmoid")
 
     assert result["status"] == "trained"
     metadata = result["metadata"]
     split = metadata["split"]
 
-    assert metadata["calibration_cv"] == "prefit"
+    assert metadata["calibration_cv"] == "frozen_2fold"
     assert metadata["calibration_method"] == "sigmoid"
-    assert split["train_count"] == 14
-    assert split["calibrate_count"] == 3
-    assert split["test_count"] == 3
+    # 40 rows: floor(40*0.70)=28 train, floor(40*0.85)=34 calibrate_end, 6 calibrate, 6 test
+    assert split["train_count"] == 28
+    assert split["calibrate_count"] == 6
+    assert split["test_count"] == 6
 
     _assert_cutoff_ref(split["train_end"])
     _assert_cutoff_ref(split["calibrate_end"])
@@ -84,9 +85,9 @@ def test_market_training_uses_chronological_split_and_persists_cutoffs() -> None
     assert split["train_end"] == group["train_end"]
     assert split["calibrate_end"] == group["calibrate_end"]
     assert split["test_start"] == group["test_start"]
-    assert group["train_end"]["fixture_id"] == 1013
-    assert group["calibrate_end"]["fixture_id"] == 1016
-    assert group["test_start"]["fixture_id"] == 1017
+    assert group["train_end"]["fixture_id"] == 1027
+    assert group["calibrate_end"]["fixture_id"] == 1033
+    assert group["test_start"]["fixture_id"] == 1034
 
     assert set(split["class_distribution"]["train"].keys()) == {"home", "draw", "away"}
     assert set(split["class_distribution"]["calibrate"].keys()) == {"home", "draw", "away"}
@@ -96,7 +97,7 @@ def test_market_training_uses_chronological_split_and_persists_cutoffs() -> None
 
 
 def test_market_training_binary_bundle_predicts_probability_shape() -> None:
-    rows = [_make_row(idx) for idx in range(20)]
+    rows = [_make_row(idx) for idx in range(40)]
     result = train_market_calibrated_model(rows, market_id=5, seed=42, calibration="sigmoid")
 
     assert result["status"] == "trained"

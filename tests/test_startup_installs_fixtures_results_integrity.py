@@ -14,7 +14,7 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
     sys.path.append(str(BASE_DIR))
 
-from scripts.ingest_bundesliga_fixtures_results import create_table_and_indexes  # noqa: E402
+from scripts.ingest_fixtures_results import create_table_and_indexes  # noqa: E402
 
 
 def test_startup_installs_fixtures_results_integrity_triggers(monkeypatch, tmp_path):

@@ -36,6 +36,10 @@ def _create_base_schema(conn: sqlite3.Connection) -> None:
         """
         CREATE TABLE fixtures_results (
             fixture_id INTEGER PRIMARY KEY,
+            home_team TEXT,
+            away_team TEXT,
+            league_id INTEGER,
+            season INTEGER,
             status TEXT NOT NULL,
             goals_home INTEGER,
             goals_away INTEGER,

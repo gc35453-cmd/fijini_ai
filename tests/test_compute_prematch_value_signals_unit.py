@@ -10,7 +10,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema
-import scripts.compute_bundesliga_prematch_value_signals as compute_signals
+import scripts.compute_prematch_value_signals as compute_signals
 
 
 def test_validate_operational_snapshot_date_accepts_utc_today() -> None:
@@ -244,7 +244,7 @@ def test_get_latest_snapshot_date_reads_odds_snapshots_with_stage_b_filters() ->
     )
     conn.commit()
 
-    latest = compute_signals.get_latest_snapshot_date(conn, exec_book_ids=(11,))
+    latest = compute_signals.get_latest_snapshot_date(conn, exec_book_ids=(11,), source="api_football")
     assert latest == "2026-02-18"
 
 
@@ -423,6 +423,7 @@ def test_compute_stage_b_model_based_upsert_populates_non_null_value_fields_for_
         conn,
         snapshot_date=snapshot_date,
         exec_book_ids=(11,),
+        source="api_football",
     )
     assert summary["snapshot_date"] == snapshot_date
     assert summary["fixtures_seen"] == 1
@@ -467,7 +468,7 @@ def test_compute_stage_b_model_based_upsert_populates_non_null_value_fields_for_
         assert row[9] is not None
         assert row[10] is not None
         assert row[11] is not None
-        assert "stage-b: model-based fair odds (no external baseline bookmaker)" in str(row[12])
+        assert "stage-b: model EV (no ref bookmaker)" in str(row[12])
 
     coverage_rows = conn.execute(
         """

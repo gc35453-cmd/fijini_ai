@@ -6,7 +6,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from scripts.ingest_bundesliga_prematch_odds import (
+from scripts.ingest_prematch_odds import (
     _extract_bookmaker_rows_for_bet,
     create_table_and_indexes,
     extract_fixture_ids,

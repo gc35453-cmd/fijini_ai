@@ -39,6 +39,7 @@ def test_registry_rejects_schema_version_mismatch(tmp_path, monkeypatch) -> None
     dump(bundle, artifact_dir / "market_5_bundle.joblib")
 
     monkeypatch.setenv("PAPERTRADE_B2_ARTIFACT_DIR", str(artifact_dir))
+    monkeypatch.setenv("PAPERTRADE_B3_ARTIFACT_DIR", str(tmp_path / "no_b3"))
     clear_registry_cache()
     loaded, error = get_market_bundle(5)
 
@@ -54,6 +55,7 @@ def test_registry_rejects_class_mapping_mismatch(tmp_path, monkeypatch) -> None:
     dump(bundle, artifact_dir / "market_8_bundle.joblib")
 
     monkeypatch.setenv("PAPERTRADE_B2_ARTIFACT_DIR", str(artifact_dir))
+    monkeypatch.setenv("PAPERTRADE_B3_ARTIFACT_DIR", str(tmp_path / "no_b3"))
     clear_registry_cache()
     loaded, error = get_market_bundle(8)
 
@@ -69,6 +71,7 @@ def test_registry_rejects_feature_order_mismatch(tmp_path, monkeypatch) -> None:
     dump(bundle, artifact_dir / "market_5_bundle.joblib")
 
     monkeypatch.setenv("PAPERTRADE_B2_ARTIFACT_DIR", str(artifact_dir))
+    monkeypatch.setenv("PAPERTRADE_B3_ARTIFACT_DIR", str(tmp_path / "no_b3"))
     clear_registry_cache()
     loaded, error = get_market_bundle(5)
 

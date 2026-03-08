@@ -8,7 +8,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from backend.ml import backfill_fixtures_results as backfill  # noqa: E402
-from scripts.ingest_bundesliga_fixtures_results import create_table_and_indexes  # noqa: E402
+from scripts.ingest_fixtures_results import create_table_and_indexes  # noqa: E402
 
 
 def _create_db(path: Path) -> None:

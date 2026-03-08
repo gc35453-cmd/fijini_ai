@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.papertrade_bundesliga_value_signals import (  # noqa: E402
+from scripts.papertrade_value_signals import (  # noqa: E402
     _final_statuses_sql_list,
     _result_for_market,
     ensure_paper_bets_schema,

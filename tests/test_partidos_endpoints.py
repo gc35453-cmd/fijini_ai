@@ -169,7 +169,7 @@ async def _crear_partido_admin(
     return resp.json()
 
 
-def _seed_fixture_result_row_for_bundesliga(
+def _seed_fixture_result_row(
     *,
     kickoff_utc: str | None = None,
     status: str = "NS",
@@ -352,7 +352,7 @@ async def test_listar_ligas_disponibles_ok(api_client, auth_headers, admin_heade
 
 
 async def test_listar_partidos_bundesliga_sync_desde_fixtures_results(api_client, auth_headers):
-    fixture_id = _seed_fixture_result_row_for_bundesliga()
+    fixture_id = _seed_fixture_result_row()
 
     resp = await api_client.get("/partidos", params={"liga": "Bundesliga"}, headers=auth_headers)
     assert resp.status_code == 200, resp.text
@@ -423,7 +423,7 @@ async def test_listar_partidos_excluye_sin_kickoff_valido(api_client, auth_heade
 
 async def test_listar_partidos_expone_estado_oficial_desde_backend(api_client, auth_headers, admin_headers):
     kickoff_utc = _kickoff_iso_for_operating_day(0, hour_utc=14)
-    fixture_id = _seed_fixture_result_row_for_bundesliga(
+    fixture_id = _seed_fixture_result_row(
         kickoff_utc=kickoff_utc,
         status="1H",
         home_team="Estado Oficial Local",
@@ -466,7 +466,7 @@ async def test_listar_partidos_mapea_estados_no_estandar(api_client, auth_header
 
     fixture_ids: list[int] = []
     for status, _expected in expectations:
-        fixture_id = _seed_fixture_result_row_for_bundesliga(
+        fixture_id = _seed_fixture_result_row(
             kickoff_utc=kickoff_utc,
             status=status,
             home_team=f"NoStd {status} Local",

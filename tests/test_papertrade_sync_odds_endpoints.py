@@ -29,6 +29,15 @@ def anyio_backend():
     return "asyncio"
 
 
+@pytest.fixture(autouse=True)
+def _force_api_football_mode(monkeypatch):
+    """Tests in this file mock api_football_service; force api_football mode."""
+    import backend.config as _cfg
+    import backend.services.unified_data_source as _uds
+    monkeypatch.setattr(_cfg, "DATA_SOURCE_MODE", "api_football")
+    monkeypatch.setattr(_uds, "DATA_SOURCE_MODE", "api_football")
+
+
 def _new_email(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex}@example.com"
 
