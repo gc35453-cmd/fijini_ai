@@ -108,3 +108,18 @@ OUTPUTS*.txt
 Outputs*.txt
 claude-plan.txt
 esqueleto.txt
+
+# WSL Zone.Identifier files
+*:Zone.Identifier
+
+# Resolved plan files (local only)
+*.resolved
+
+# Temporary test artifacts
+frontend/.tmp-tests/
+
+# One-off scripts
+run_manual_test.sh
+
+# SHAP reports (generated)
+ml_model/shap_reports/
