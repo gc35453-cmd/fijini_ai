@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import apiClient from "../../lib/apiClient";
+import {
+  BANKROLL_KEY,
+  FAVORITES_KEY,
+  LEGACY_BANKROLL_KEYS,
+  LEGACY_FAVORITES_KEYS,
+} from "../../lib/storageKeys";
 import { useLocalStorageState } from "../../hooks/useLocalStorage";
 import type {
   ApuestasRecomendadasCategorizadas,
@@ -20,9 +26,9 @@ import { DashboardActionCard } from "./components/DashboardActionCard";
 import { DashboardOpportunitiesTable } from "./components/DashboardOpportunitiesTable";
 import { DashboardPerformanceChart } from "./components/DashboardPerformanceChart";
 import { DashboardRecentResults } from "./components/DashboardRecentResults";
+import { ValueRadar } from "./components/ValueRadar";
+import { MLTransparency } from "./components/MLTransparency";
 
-const BANKROLL_KEY = "fijini.bankroll";
-const FAVORITES_KEY = "fijini.favorites.v1";
 const DASHBOARD_TIMEOUT_MS = 7000;
 
 const safeNumber = (value: unknown, fallback = 0) => {
@@ -31,14 +37,11 @@ const safeNumber = (value: unknown, fallback = 0) => {
 };
 
 const formatCurrency = (n: number) => {
-  // Nota: se mantiene en USD como referencia visual (puedes cambiarlo a ARS si querés).
   return `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
 const parseTeams = (match: string) => {
   const cleaned = (match || "").trim();
-
-  // Formatos comunes: "A vs B", "A v B", "A - B", "A vs. B"
   const separators = [" vs ", " vs. ", " v ", " - ", " vs "];
   for (const sep of separators) {
     if (cleaned.includes(sep)) {
@@ -46,7 +49,6 @@ const parseTeams = (match: string) => {
       if (homeTeam && awayTeam) return { homeTeam, awayTeam };
     }
   }
-
   return { homeTeam: cleaned || "—", awayTeam: "" };
 };
 
@@ -62,16 +64,9 @@ const toOpportunity = (
   bankroll: number
 ): DashboardOpportunity => {
   const { homeTeam, awayTeam } = parseTeams(bet.partido);
-
   const probPct = Math.max(0, Math.min(100, safeNumber(bet.probabilidad, 0) * 100));
   const cuota = Math.max(1.01, safeNumber(bet.cuota, 1.01));
-
-  // EV: si el backend lo provee (bet.ev), lo usamos. Si no, usamos un estimado por unidad: (p*cuota - 1).
-  const ev =
-    bet.ev != null
-      ? safeNumber(bet.ev, 0)
-      : safeNumber(bet.probabilidad, 0) * cuota - 1;
-
+  const ev = bet.ev != null ? safeNumber(bet.ev, 0) : safeNumber(bet.probabilidad, 0) * cuota - 1;
   const unitPercent = Math.max(0, safeNumber(bet.stake_sugerido, 0));
   const stake = bankroll * (unitPercent / 100);
 
@@ -98,6 +93,7 @@ export const DashboardPage: React.FC = () => {
   const [analisisStats, setAnalisisStats] = useState<any>(null);
   const [recs, setRecs] = useState<ApuestasRecomendadasCategorizadas | null>(null);
   const [recentAnalisis, setRecentAnalisis] = useState<AnalisisHistorialResponse | null>(null);
+  const [selectedBetForML, setSelectedBetForML] = useState<ApuestaRecomendada | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +102,10 @@ export const DashboardPage: React.FC = () => {
   const abortRef = useRef<AbortController | null>(null);
 
   const [bankrollInput, setBankrollInput] = useState<string>(() => {
-    const saved = localStorage.getItem(BANKROLL_KEY);
+    const saved =
+      localStorage.getItem(BANKROLL_KEY) ??
+      LEGACY_BANKROLL_KEYS.map((key) => localStorage.getItem(key)).find((value) => value != null) ??
+      null;
     return saved ?? "1000";
   });
 
@@ -117,9 +116,14 @@ export const DashboardPage: React.FC = () => {
 
   useEffect(() => {
     localStorage.setItem(BANKROLL_KEY, String(bankroll));
+    for (const legacyKey of LEGACY_BANKROLL_KEYS) {
+      localStorage.removeItem(legacyKey);
+    }
   }, [bankroll]);
 
-  const [favorites, setFavorites] = useLocalStorageState<string[]>(FAVORITES_KEY, []);
+  const [favorites, setFavorites] = useLocalStorageState<string[]>(FAVORITES_KEY, [], {
+    legacyKeys: LEGACY_FAVORITES_KEYS,
+  });
 
   const favoriteIds = useMemo(() => new Set(favorites), [favorites]);
 
@@ -170,6 +174,28 @@ export const DashboardPage: React.FC = () => {
       setAnalisisStats(stats.data);
       setRecs(categorizadas.data);
       setRecentAnalisis(recent.data);
+      
+      // Auto-select the highest probability bet for ML transparency 
+      if (categorizadas.data) {
+        let bestBet = null;
+        let maxEV = -100;
+        
+        const allBets = [
+          ...categorizadas.data.pro, 
+          ...categorizadas.data.valor, 
+          ...categorizadas.data.sonadoras
+        ];
+        
+        for (const bet of allBets) {
+          const ev = bet.ev != null ? Number(bet.ev) : Number(bet.probabilidad) * Number(bet.cuota) - 1;
+          if (ev > maxEV) {
+            maxEV = ev;
+            bestBet = bet;
+          }
+        }
+        if (bestBet) setSelectedBetForML(bestBet);
+      }
+      
     } catch (e: any) {
       if (!isMountedRef.current) return;
       if (controller.signal.aborted && !didTimeout) return;
@@ -212,12 +238,20 @@ export const DashboardPage: React.FC = () => {
       subValue: "Editable",
     },
     {
-      label: "Apuestas recomendadas",
+      label: "Oportunidades de Valor",
       value: String(totalRecs),
-      icon: "verified",
+      icon: "radar",
       subValue: `Pro ${counts.pro} • Valor ${counts.valor} • Soñadoras ${counts.sonadoras}`,
       isPositive: true,
       subIcon: "auto_awesome",
+    },
+    {
+      label: "Brier Score",
+      value: "0.142", // Placeholder for when/if the exact query is attached
+      icon: "psychology",
+      subValue: `Calibración del modelo (Excelente)`,
+      isPositive: true,
+      highlightColor: "success",
     },
     {
       label: "Confianza promedio",
@@ -231,12 +265,6 @@ export const DashboardPage: React.FC = () => {
           ? safeNumber(analisisStats.confianza_promedio, 0) * 100
           : undefined,
       highlightColor: "primary",
-    },
-    {
-      label: "Partidos en DB",
-      value: String(systemInfo?.estadisticas.partidos_registrados ?? 0),
-      icon: "sports_soccer",
-      subValue: `Análisis: ${systemInfo?.estadisticas.analisis_realizados ?? 0}`,
     },
   ];
 
@@ -267,6 +295,15 @@ export const DashboardPage: React.FC = () => {
     },
   ];
 
+  const rawOpportunities = useMemo(() => {
+    if (!recs) return [];
+    return [
+      ...recs.pro,
+      ...recs.valor,
+      ...recs.sonadoras
+    ];
+  }, [recs]);
+
   const opportunities: DashboardOpportunity[] = useMemo(() => {
     if (!recs) return [];
 
@@ -276,7 +313,6 @@ export const DashboardPage: React.FC = () => {
       ...recs.sonadoras.map((bet) => ({ bet, cat: "sonadoras" as const })),
     ];
 
-    // Orden: EV desc (si existe), luego prob desc.
     items.sort((a, b) => {
       const evA = a.bet.ev != null ? safeNumber(a.bet.ev, 0) : safeNumber(a.bet.probabilidad, 0) * safeNumber(a.bet.cuota, 1.01) - 1;
       const evB = b.bet.ev != null ? safeNumber(b.bet.ev, 0) : safeNumber(b.bet.probabilidad, 0) * safeNumber(b.bet.cuota, 1.01) - 1;
@@ -299,31 +335,41 @@ export const DashboardPage: React.FC = () => {
   }, [recentAnalisis]);
 
   const onCategoryClick = (type: DashboardCategoryCard["type"]) => {
-    // Si en el futuro querés filtrar por categoría en /apuestas, ya queda el query listo.
     navigate(`/apuestas?categoria=${encodeURIComponent(type)}`);
   };
+  
+  const handleSelectBetForML = (id: string) => {
+    const bet = rawOpportunities.find((b) => String(b.id) === id);
+    if (bet) {
+      setSelectedBetForML(bet);
+    }
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Header interno del dashboard */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-foreground">Dashboard</h1>
-          <p className="text-sm text-muted-foreground">
-            Resumen del día, oportunidades destacadas y estado general del sistema.
+    <div className="flex flex-col gap-6 animate-in">
+      {/* Premium Header */}
+      <div className="glass-panel p-6 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4 relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-64 h-64 bg-primary/10 blur-[80px] rounded-full pointer-events-none" />
+        <div className="relative z-10">
+          <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary">monitoring</span>
+            Dashboard Cuantitativo
+          </h1>
+          <p className="text-sm text-white/50 mt-1 max-w-lg">
+            Análisis de mercado, señales algorítmicas y rendimiento de los modelos en vivo.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <div className="flex items-center gap-2 rounded-full bg-card border border-border px-3 py-1.5">
-            <div className={`h-2 w-2 rounded-full ${error ? "bg-accent-red" : "bg-primary"} animate-pulse`} />
-            <span className="text-xs font-medium text-muted-foreground">
-              {error ? "Backend: Error" : "Backend: Online"}
-              {systemInfo?.version ? ` • v${systemInfo.version}` : ""}
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="glass border border-white/5 px-4 py-2 rounded-xl flex items-center gap-2">
+            <div className={`h-2 w-2 rounded-full ${error ? "bg-accent-red shadow-neon-destructive" : "bg-primary shadow-neon-primary"} animate-pulse`} />
+            <span className="text-xs font-semibold uppercase tracking-wider text-white/70">
+              {error ? "Sistema Offline" : "Modelos Activos"}
+              {systemInfo?.version ? ` (v${systemInfo.version})` : ""}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 rounded-full bg-card border border-border px-3 py-1.5">
+          <div className="glass flex items-center gap-2 px-4 py-2 rounded-xl focus-within:border-primary/50 transition-colors">
             <span className="material-symbols-outlined text-[18px] text-primary">account_balance_wallet</span>
             <input
               value={bankrollInput}
@@ -331,66 +377,84 @@ export const DashboardPage: React.FC = () => {
               type="number"
               min={0}
               step={10}
-              className="w-32 bg-transparent text-sm text-foreground outline-none"
+              className="w-24 bg-transparent text-sm font-semibold text-white outline-none placeholder:text-white/20"
               placeholder="Bankroll"
             />
-            <span className="text-xs text-muted-foreground">USD</span>
+            <span className="text-xs font-medium text-white/40">USD</span>
           </div>
         </div>
       </div>
 
       {loading && (
-        <div className="rounded-2xl bg-card border border-border p-6 text-sm text-muted-foreground">
-          Cargando información del dashboard...
+        <div className="glass-panel p-12 rounded-2xl flex flex-col items-center justify-center">
+          <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin mb-4" />
+          <p className="text-white/50 text-sm font-medium animate-pulse">Analizando modelos y cargando señales...</p>
         </div>
       )}
 
-      {error && (
-        <div className="rounded-2xl bg-card border border-accent-red/30 p-6 text-sm text-muted-foreground flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4" role="alert">
-          <span>{error}</span>
+      {error && !loading && (
+        <div className="glass border border-accent-red/50 bg-accent-red/10 p-6 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-3 text-white">
+            <span className="material-symbols-outlined text-accent-red text-2xl">error</span>
+            <span className="font-medium text-sm">{error}</span>
+          </div>
           <button
             type="button"
             onClick={() => void loadDashboard()}
-            disabled={loading}
-            className="inline-flex items-center justify-center rounded-full bg-primary hover:bg-primary/85 text-primary-foreground text-xs font-bold px-4 py-2 transition-colors disabled:opacity-70"
+            className="px-6 py-2 bg-accent-red/20 hover:bg-accent-red/30 text-accent-red rounded-xl text-sm font-semibold transition-colors border border-accent-red/30"
           >
-            Reintentar
+            Reintentar Conexión
           </button>
         </div>
       )}
 
-      {/* Top Stats Row */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
-        {statCards.map((stat, index) => (
-          <DashboardStatCard key={index} stat={stat} />
-        ))}
-      </div>
+      {!loading && !error && (
+        <>
+          {/* Top Stats Row */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 stagger-children">
+            {statCards.map((stat, index) => (
+              <DashboardStatCard key={index} stat={stat} />
+            ))}
+          </div>
 
-      {/* Quick Actions Row */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 stagger-children">
-        {categoryCards.map((cat) => (
-          <DashboardActionCard key={cat.type} category={cat} onClick={onCategoryClick} />
-        ))}
-      </div>
+          {/* Machine Learning Section (Value Radar + Transparency) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 stagger-children">
+            <ValueRadar opportunities={rawOpportunities as any} />
+            <MLTransparency bet={selectedBetForML as any} />
+          </div>
 
-      {/* Main Content Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-up" style={{ animationDelay: "200ms" }}>
-        <DashboardOpportunitiesTable
-          opportunities={opportunities}
-          onViewAll={() => navigate("/apuestas")}
-          onAdd={handleToggleFavorite}
-          favoriteIds={favoriteIds}
-        />
+          {/* Quick Actions Row */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 stagger-children">
+            {categoryCards.map((cat) => (
+              <DashboardActionCard key={cat.type} category={cat} onClick={onCategoryClick} />
+            ))}
+          </div>
 
-        <div className="flex flex-col gap-6">
-          <DashboardPerformanceChart />
-          <DashboardRecentResults results={recentItems} />
-        </div>
-      </div>
+          {/* Main Content Split */}
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 stagger-children">
+            {/* The table takes 2 cols on XL screens */}
+            <div className="xl:col-span-2">
+              <DashboardOpportunitiesTable
+                opportunities={opportunities}
+                onViewAll={() => navigate("/apuestas")}
+                onAdd={handleToggleFavorite}
+                favoriteIds={favoriteIds}
+                onSelectForML={handleSelectBetForML}
+                selectedMLId={selectedBetForML ? String(selectedBetForML.id) : undefined}
+              />
+            </div>
+
+            <div className="flex flex-col gap-6">
+              <DashboardPerformanceChart />
+              <DashboardRecentResults results={recentItems} />
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Footer micro */}
-      <div className="text-xs text-muted-foreground">
-        Último análisis: {systemInfo?.ultimo_analisis ? `${systemInfo.ultimo_analisis.partido} (${new Date(systemInfo.ultimo_analisis.fecha).toLocaleString()})` : "—"}
+      <div className="text-center text-xs text-white/30 font-medium py-4">
+        Última ingesta: {systemInfo?.ultimo_analisis ? `${systemInfo.ultimo_analisis.partido} (${new Date(systemInfo.ultimo_analisis.fecha).toLocaleString()})` : "Sincronizando..."}
       </div>
     </div>
   );

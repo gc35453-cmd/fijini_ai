@@ -20,6 +20,7 @@ export const ProbabilityRing: React.FC<ProbabilityRingProps> = ({
     primary: "text-primary",
     "accent-amber": "text-accent-amber",
     "accent-red": "text-accent-red",
+    "success": "text-success",
   };
 
   return (

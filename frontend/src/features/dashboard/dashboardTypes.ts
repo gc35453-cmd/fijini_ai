@@ -1,4 +1,4 @@
-export type AccentColor = "primary" | "accent-amber" | "accent-red";
+export type AccentColor = "primary" | "accent-amber" | "accent-red" | "success";
 
 export interface DashboardStatMetric {
   label: string;

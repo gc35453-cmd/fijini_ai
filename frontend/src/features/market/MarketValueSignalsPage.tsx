@@ -344,7 +344,7 @@ export const MarketValueSignalsPage: React.FC = () => {
                   <div className="text-foreground font-medium">{item.market_name}</div>
                 </div>
                 <div className="bg-secondary rounded-lg p-2 border border-border">
-                  <div className="text-xs text-muted-foreground">Seleccion</div>
+                  <div className="text-xs text-muted-foreground">Selección</div>
                   <div className="text-foreground font-medium">{item.selection}</div>
                 </div>
                 <div className="bg-secondary rounded-lg p-2 border border-border">
@@ -352,7 +352,7 @@ export const MarketValueSignalsPage: React.FC = () => {
                   <div className="text-foreground font-medium">{formatOdd(item.odd_exec)}</div>
                 </div>
                 <div className="bg-secondary rounded-lg p-2 border border-border">
-                  <div className="text-xs text-muted-foreground">Edge</div>
+                  <div className="text-xs text-muted-foreground">Ventaja</div>
                   <div className="text-foreground font-medium">{formatPercent(item.edge)}</div>
                 </div>
                 <div className="bg-secondary rounded-lg p-2 border border-border">
@@ -366,7 +366,7 @@ export const MarketValueSignalsPage: React.FC = () => {
               </div>
 
               <p className="text-xs text-muted-foreground mt-3">
-                Explicacion: <span className="text-foreground">{humanizeSignalNote(item.note)}</span>
+                Explicación: <span className="text-foreground">{humanizeSignalNote(item.note)}</span>
               </p>
             </article>
           ))}

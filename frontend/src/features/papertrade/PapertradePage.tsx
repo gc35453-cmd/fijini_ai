@@ -581,9 +581,9 @@ export const PapertradePage: React.FC = () => {
               }}
             >
               <option value="">Todos</option>
-              <option value="1">1 - Match Winner</option>
-              <option value="5">5 - Goals Over/Under</option>
-              <option value="8">8 - Both Teams Score</option>
+              <option value="1">1 - 1X2</option>
+              <option value="5">5 - Total de goles</option>
+              <option value="8">8 - Ambos marcan</option>
             </select>
           </label>
 
@@ -782,18 +782,18 @@ export const PapertradePage: React.FC = () => {
       </section>
 
       <section className="bg-muted border border-border rounded-2xl p-4 overflow-x-auto">
-        <h2 className="text-foreground font-semibold mb-3">Ultimas simulaciones</h2>
+        <h2 className="text-foreground font-semibold mb-3">Últimas simulaciones</h2>
         <table className="w-full min-w-[980px] text-sm">
           <thead>
             <tr className="text-left text-muted-foreground border-b border-border">
               <th className="py-2 pr-3">Fecha</th>
               <th className="py-2 pr-3">Partido</th>
               <th className="py-2 pr-3">Mercado</th>
-              <th className="py-2 pr-3">Seleccion</th>
+              <th className="py-2 pr-3">Selección</th>
               <th className="py-2 pr-3 text-right">Cuota</th>
               <th className="py-2 pr-3">Resultado</th>
               <th className="py-2 pr-3 text-right">Retorno</th>
-              <th className="py-2 pr-3">Explicacion</th>
+              <th className="py-2 pr-3">Explicación</th>
             </tr>
           </thead>
           <tbody>
@@ -822,7 +822,7 @@ export const PapertradePage: React.FC = () => {
             {!loading && betItems.length === 0 && (
               <tr>
                 <td colSpan={8} className="py-6 text-center text-muted-foreground">
-                  No hay simulaciones todavia. Usa "Generar simulacion" para empezar.
+                  No hay simulaciones todavía. Usa "Generar simulación" para empezar.
                 </td>
               </tr>
             )}
@@ -832,7 +832,7 @@ export const PapertradePage: React.FC = () => {
 
       <section className="bg-muted border border-border rounded-2xl p-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-foreground font-semibold">Panel tecnico (avanzado)</h2>
+          <h2 className="text-foreground font-semibold">Panel técnico (avanzado)</h2>
           <button
             type="button"
             className="text-sm text-primary hover:text-primary/80"
@@ -846,15 +846,15 @@ export const PapertradePage: React.FC = () => {
           <div className="space-y-4 mt-4">
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               <section className="bg-secondary border border-border rounded-xl p-3 overflow-x-auto">
-                <h3 className="text-foreground font-medium mb-2">Breakdown por mercado</h3>
+                <h3 className="text-foreground font-medium mb-2">Desglose por mercado</h3>
                 <table className="w-full text-sm min-w-[420px]">
                   <thead>
                     <tr className="text-left text-muted-foreground border-b border-border">
                       <th className="py-2 pr-3">Mercado</th>
                       <th className="py-2 pr-3 text-right">n</th>
-                      <th className="py-2 pr-3 text-right">Wins</th>
-                      <th className="py-2 pr-3 text-right">Losses</th>
-                      <th className="py-2 pr-3 text-right">ROI sum</th>
+                      <th className="py-2 pr-3 text-right">Ganadas</th>
+                      <th className="py-2 pr-3 text-right">Perdidas</th>
+                      <th className="py-2 pr-3 text-right">ROI acumulado</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -879,13 +879,13 @@ export const PapertradePage: React.FC = () => {
               </section>
 
               <section className="bg-secondary border border-border rounded-xl p-3 overflow-x-auto">
-                <h3 className="text-foreground font-medium mb-2">Breakdown por bookmaker</h3>
+                <h3 className="text-foreground font-medium mb-2">Desglose por casa</h3>
                 <table className="w-full text-sm min-w-[360px]">
                   <thead>
                     <tr className="text-left text-muted-foreground border-b border-border">
-                      <th className="py-2 pr-3">Bookmaker</th>
+                      <th className="py-2 pr-3">Casa</th>
                       <th className="py-2 pr-3 text-right">n</th>
-                      <th className="py-2 pr-3 text-right">ROI sum</th>
+                      <th className="py-2 pr-3 text-right">ROI acumulado</th>
                     </tr>
                   </thead>
                   <tbody>

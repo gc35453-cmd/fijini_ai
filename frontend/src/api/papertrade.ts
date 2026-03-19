@@ -82,6 +82,8 @@ export interface PapertradeBetRow {
   home_team: string | null;
   away_team: string | null;
   league_id: number | null;
+  home_team_logo: string | null;
+  away_team_logo: string | null;
 }
 
 export interface PapertradeListParams {
@@ -122,5 +124,139 @@ export async function papertradeListBets(
   params: PapertradeListParams,
 ): Promise<PapertradeListResponse> {
   const { data } = await apiClient.get<PapertradeListResponse>("/papertrade/bets", { params });
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Performance metrics (CLV, beat-the-close, ROI by market)
+// ---------------------------------------------------------------------------
+
+export interface PerformanceMarketBreakdown {
+  market_id: number;
+  market_name: string;
+  total_bets: number;
+  settled: number;
+  wins: number;
+  winrate: number | null;
+  roi_sum: number;
+  roi_avg: number | null;
+  avg_clv: number | null;
+  beat_close_rate: number | null;
+  clv_sample_size: number;
+  avg_edge: number | null;
+  avg_stake: number | null;
+}
+
+export interface PerformanceOverall {
+  total_bets: number;
+  settled_bets: number;
+  wins: number;
+  roi_sum: number;
+  roi_avg: number;
+  winrate: number;
+  avg_clv: number;
+  beat_close_rate: number;
+}
+
+export interface PapertradePerformanceResponse {
+  overall: PerformanceOverall;
+  by_market: PerformanceMarketBreakdown[];
+}
+
+export async function papertradePerformance(
+  market_id?: number,
+): Promise<PapertradePerformanceResponse> {
+  const { data } = await apiClient.get<PapertradePerformanceResponse>("/papertrade/performance", {
+    params: market_id != null ? { market_id } : undefined,
+  });
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Calibration report (Brier, ECE, reliability diagram data)
+// ---------------------------------------------------------------------------
+
+export interface CalibrationBucket {
+  bucket: string;
+  n: number;
+  mean_predicted: number;
+  observed_rate: number;
+  calibration_error: number;
+}
+
+export interface CalibrationMarketMetrics {
+  n: number;
+  brier_score: number | null;
+  log_loss: number | null;
+}
+
+export interface CalibrationReportResponse {
+  n_samples: number;
+  brier_score: number | null;
+  log_loss: number | null;
+  ece: number | null;
+  buckets: CalibrationBucket[];
+  by_market: Record<string, CalibrationMarketMetrics>;
+}
+
+export async function papertradeCalibrationReport(
+  market_id?: number,
+): Promise<CalibrationReportResponse> {
+  const { data } = await apiClient.get<CalibrationReportResponse>("/papertrade/calibration-report", {
+    params: market_id != null ? { market_id } : undefined,
+  });
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Value report (ML probabilities, edges, fair odds per selection)
+// ---------------------------------------------------------------------------
+
+export interface ValueReportItem {
+  odds_snapshot_id: number;
+  fixture_id: number;
+  market_id: number;
+  line: number | null;
+  selection_key: string;
+  provider_selection: string;
+  bookmaker_id: number;
+  captured_at_utc: string;
+  source: string;
+  is_closing: boolean;
+  odds: number;
+  implied_prob: number | null;
+  overround: number | null;
+  devig_prob: number | null;
+  model_prob: number | null;
+  ev: number | null;
+  decision: boolean;
+  reason: string;
+}
+
+export interface ValueReportWarning {
+  code: string;
+  message: string;
+}
+
+export interface ValueReportResponse {
+  fixture_id: number;
+  bookmaker_id: number;
+  source: string;
+  prefer_is_closing: boolean;
+  chosen_is_closing: boolean | null;
+  as_of_captured_at_utc: string | null;
+  min_prob: number;
+  count: number;
+  warnings: ValueReportWarning[];
+  items: ValueReportItem[];
+}
+
+export async function papertradeValueReport(
+  fixture_id: number,
+  bookmaker_id = 11,
+): Promise<ValueReportResponse> {
+  const { data } = await apiClient.get<ValueReportResponse>("/papertrade/value-report", {
+    params: { fixture_id, bookmaker_id },
+  });
   return data;
 }

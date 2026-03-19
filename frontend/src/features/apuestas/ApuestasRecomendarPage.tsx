@@ -3,6 +3,12 @@ import { useSearchParams } from "react-router-dom";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { apuestasApi } from "../../api/apuestas";
 import { partidosApi } from "../../api/partidos";
+import {
+  BANKROLL_KEY,
+  FAVORITES_KEY,
+  LEGACY_BANKROLL_KEYS,
+  LEGACY_FAVORITES_KEYS,
+} from "../../lib/storageKeys";
 import { useAuth } from "../../hooks/useAuth";
 import { useLocalStorageState } from "../../hooks/useLocalStorage";
 import { useSettings } from "../../hooks/useSettings";
@@ -21,9 +27,6 @@ type SortKey = "ev_desc" | "prob_desc" | "odds_asc";
 
 // Tipado explícito para evitar TS7006 en el map
 type SonadoraItem = ApuestasRecomendadasCategorizadas["sonadoras"][number];
-
-const BANKROLL_KEY = "fijini.bankroll";
-const FAVORITES_KEY = "fijini.favorites.v1";
 
 function sumCounts(x: ApuestasRecomendadasCategorizadas | null) {
   if (!x) return 0;
@@ -59,16 +62,24 @@ export const ApuestasRecomendarPage: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [bankroll, setBankroll] = useState<number>(() => {
-    const raw = localStorage.getItem(BANKROLL_KEY);
+    const raw =
+      localStorage.getItem(BANKROLL_KEY) ??
+      LEGACY_BANKROLL_KEYS.map((key) => localStorage.getItem(key)).find((value) => value != null) ??
+      null;
     const n = raw ? Number(raw) : 0;
     return Number.isFinite(n) ? n : 0;
   });
 
   useEffect(() => {
     localStorage.setItem(BANKROLL_KEY, String(bankroll ?? 0));
+    for (const legacyKey of LEGACY_BANKROLL_KEYS) {
+      localStorage.removeItem(legacyKey);
+    }
   }, [bankroll]);
 
-  const [favorites, setFavorites] = useLocalStorageState<string[]>(FAVORITES_KEY, []);
+  const [favorites, setFavorites] = useLocalStorageState<string[]>(FAVORITES_KEY, [], {
+    legacyKeys: LEGACY_FAVORITES_KEYS,
+  });
 
   const partidoIdQuery = searchParams.get("partidoId");
   const partidoIdFilter = partidoIdQuery != null && partidoIdQuery !== "" ? Number(partidoIdQuery) : null;

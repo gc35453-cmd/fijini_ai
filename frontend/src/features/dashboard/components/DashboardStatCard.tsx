@@ -5,6 +5,7 @@ const highlightText: Record<AccentColor, string> = {
   primary: "text-primary",
   "accent-amber": "text-accent-amber",
   "accent-red": "text-accent-red",
+  "success": "text-success",
 };
 
 export const DashboardStatCard: React.FC<{ stat: DashboardStatMetric }> = ({ stat }) => {

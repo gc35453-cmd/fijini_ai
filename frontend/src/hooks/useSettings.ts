@@ -1,6 +1,5 @@
 import { useLocalStorageState } from "./useLocalStorage";
-
-export const SETTINGS_KEY = "fijini.settings.v1";
+import { LEGACY_SETTINGS_KEYS, SETTINGS_KEY } from "../lib/storageKeys";
 
 export type SettingsTabId = "general" | "system";
 export type OddsFormat = "decimal" | "fractional" | "american";
@@ -27,6 +26,7 @@ export const DEFAULT_SETTINGS: SettingsState = {
 
 export function useSettings() {
   return useLocalStorageState<SettingsState>(SETTINGS_KEY, DEFAULT_SETTINGS, {
+    legacyKeys: LEGACY_SETTINGS_KEYS,
     deserialize: (value: string) => {
       try {
         const parsed = JSON.parse(value) as Partial<SettingsState>;

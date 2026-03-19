@@ -1,7 +1,7 @@
 import React, { Suspense, lazy } from "react";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
-import { useSettings } from "../hooks/useSettings";
+import { useAdminStatus } from "../hooks/useAdminStatus";
 
 const LoginPage = lazy(() =>
   import("../features/auth/LoginPage").then((module) => ({ default: module.LoginPage })),
@@ -12,32 +12,10 @@ const RegisterPage = lazy(() =>
 const DashboardLayout = lazy(() =>
   import("../layout/DashboardLayout").then((module) => ({ default: module.DashboardLayout })),
 );
-const DashboardPage = lazy(() =>
-  import("../features/dashboard/DashboardPage").then((module) => ({ default: module.DashboardPage })),
-);
-const PartidosListPage = lazy(() =>
-  import("../features/partidos/PartidosListPage").then((module) => ({ default: module.PartidosListPage })),
-);
-const AnalisisHistorialPage = lazy(() =>
-  import("../features/analisis/AnalisisHistorialPage").then((module) => ({ default: module.AnalisisHistorialPage })),
-);
-const ApuestasRecomendarPage = lazy(() =>
-  import("../features/apuestas/ApuestasRecomendarPage").then((module) => ({ default: module.ApuestasRecomendarPage })),
-);
-const ApuestasHistorialPage = lazy(() =>
-  import("../features/apuestas/ApuestasHistorialPage").then((module) => ({ default: module.ApuestasHistorialPage })),
-);
-const SettingsPage = lazy(() =>
-  import("../features/settings/SettingsPage").then((module) => ({ default: module.SettingsPage })),
-);
-const SystemInfoPage = lazy(() =>
-  import("../features/system/SystemInfoPage").then((module) => ({ default: module.SystemInfoPage })),
-);
-const MarketValueSignalsPage = lazy(() =>
-  import("../features/market/MarketValueSignalsPage").then((module) => ({ default: module.MarketValueSignalsPage })),
-);
-const PapertradePage = lazy(() =>
-  import("../features/papertrade/PapertradePage").then((module) => ({ default: module.PapertradePage })),
+
+// --- Product pages ---
+const CommandCenterPage = lazy(() =>
+  import("../features/command/CommandCenterPage").then((module) => ({ default: module.CommandCenterPage })),
 );
 const PicksPage = lazy(() =>
   import("../features/picks/PicksPage").then((module) => ({ default: module.PicksPage })),
@@ -45,9 +23,37 @@ const PicksPage = lazy(() =>
 const PerformancePage = lazy(() =>
   import("../features/performance/PerformancePage").then((module) => ({ default: module.PerformancePage })),
 );
+const AccountPage = lazy(() =>
+  import("../features/account/AccountPage").then((module) => ({ default: module.AccountPage })),
+);
+
+// --- Admin pages ---
+const AdminHomePage = lazy(() =>
+  import("../features/admin/AdminHomePage").then((module) => ({ default: module.AdminHomePage })),
+);
+const PartidosListPage = lazy(() =>
+  import("../features/partidos/PartidosListPage").then((module) => ({ default: module.PartidosListPage })),
+);
+const PapertradePage = lazy(() =>
+  import("../features/papertrade/PapertradePage").then((module) => ({ default: module.PapertradePage })),
+);
+const MarketValueSignalsPage = lazy(() =>
+  import("../features/market/MarketValueSignalsPage").then((module) => ({ default: module.MarketValueSignalsPage })),
+);
+const SystemInfoPage = lazy(() =>
+  import("../features/system/SystemInfoPage").then((module) => ({ default: module.SystemInfoPage })),
+);
+const AnalisisHistorialPage = lazy(() =>
+  import("../features/analisis/AnalisisHistorialPage").then((module) => ({ default: module.AnalisisHistorialPage })),
+);
 
 const RouteLoader = () => (
-  <div className="h-screen flex items-center justify-center text-sm text-slate-400">Cargando vista...</div>
+  <div className="flex min-h-screen items-center justify-center bg-background px-6 text-center">
+    <div className="space-y-3">
+      <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+      <p className="text-sm text-muted-foreground">Cargando Avenor.ai…</p>
+    </div>
+  </div>
 );
 
 const lazyElement = (Component: React.LazyExoticComponent<React.ComponentType>) => (
@@ -58,67 +64,148 @@ const lazyElement = (Component: React.LazyExoticComponent<React.ComponentType>) 
 
 const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
   const { isAuthenticated, isLoading } = useAuth();
-  if (isLoading && !isAuthenticated) return <div className="h-screen flex items-center justify-center">Cargando...</div>;
+
+  if (isLoading && !isAuthenticated) return <RouteLoader />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   return children;
 };
 
-const HomeRedirect: React.FC = () => {
-  const [settings] = useSettings();
+const PublicOnlyRoute = ({ children }: { children: JSX.Element }) => {
+  const { isAuthenticated, isLoading } = useAuth();
 
-  if (settings.homePage === "picks") {
-    return <Navigate to="/picks" replace />;
-  }
+  if (isLoading) return <RouteLoader />;
+  if (isAuthenticated) return <Navigate to="/app/dashboard" replace />;
+  return children;
+};
 
-  if (settings.homePage === "partidos") {
-    return <Navigate to="/partidos" replace />;
-  }
+const AdminRoute = ({ children }: { children: JSX.Element }) => {
+  const { isAuthenticated, isLoading } = useAuth();
+  const { isAdmin, isChecking } = useAdminStatus();
 
-  if (settings.homePage === "apuestas") {
-    return <Navigate to="/apuestas" replace />;
-  }
+  if (isLoading || (isAuthenticated && isChecking)) return <RouteLoader />;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!isAdmin) return <Navigate to="/app/dashboard" replace />;
+  return children;
+};
 
-  return lazyElement(DashboardPage);
+const RoleRedirect = ({
+  userTo,
+  adminTo,
+}: {
+  userTo: string;
+  adminTo?: string;
+}) => {
+  const { isAuthenticated, isLoading } = useAuth();
+  const { isAdmin, isChecking } = useAdminStatus();
+
+  if (isLoading || (isAuthenticated && isChecking)) return <RouteLoader />;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (adminTo && isAdmin) return <Navigate to={adminTo} replace />;
+  return <Navigate to={userTo} replace />;
 };
 
 export const router = createBrowserRouter([
   {
+    path: "/",
+    element: <Navigate to="/login" replace />,
+  },
+  {
     path: "/login",
-    element: lazyElement(LoginPage),
+    element: (
+      <PublicOnlyRoute>
+        {lazyElement(LoginPage)}
+      </PublicOnlyRoute>
+    ),
   },
   {
     path: "/registro",
-    element: lazyElement(RegisterPage),
+    element: (
+      <PublicOnlyRoute>
+        {lazyElement(RegisterPage)}
+      </PublicOnlyRoute>
+    ),
   },
   {
-    path: "/",
+    path: "/app",
     element: (
       <ProtectedRoute>
         {lazyElement(DashboardLayout)}
       </ProtectedRoute>
     ),
     children: [
-      { index: true, element: <HomeRedirect /> },
-
-      // Picks & Performance
+      { index: true, element: <Navigate to="/app/dashboard" replace /> },
+      { path: "dashboard", element: lazyElement(CommandCenterPage) },
       { path: "picks", element: lazyElement(PicksPage) },
-      { path: "performance", element: lazyElement(PerformancePage) },
-
-      // Partidos
-      { path: "partidos", element: lazyElement(PartidosListPage) },
-
-      // Apuestas
-      { path: "apuestas", element: lazyElement(ApuestasRecomendarPage) },
-      { path: "apuestas/historial", element: lazyElement(ApuestasHistorialPage) },
-
-      // Herramientas
-      { path: "analisis", element: lazyElement(AnalisisHistorialPage) },
-      { path: "market/value-signals", element: lazyElement(MarketValueSignalsPage) },
-      { path: "papertrade", element: lazyElement(PapertradePage) },
-
-      // Admin
-      { path: "system", element: lazyElement(SystemInfoPage) },
-      { path: "settings", element: lazyElement(SettingsPage) },
+      { path: "rendimiento", element: lazyElement(PerformancePage) },
+      { path: "cuenta", element: lazyElement(AccountPage) },
+      // Legacy redirect
+      { path: "historial", element: <Navigate to="/app/rendimiento" replace /> },
     ],
+  },
+  {
+    path: "/admin",
+    element: (
+      <AdminRoute>
+        {lazyElement(DashboardLayout)}
+      </AdminRoute>
+    ),
+    children: [
+      { index: true, element: lazyElement(AdminHomePage) },
+      { path: "partidos", element: lazyElement(PartidosListPage) },
+      { path: "papertrade", element: lazyElement(PapertradePage) },
+      { path: "pipeline", element: <Navigate to="/admin/papertrade" replace /> },
+      { path: "radar", element: lazyElement(MarketValueSignalsPage) },
+      { path: "analisis", element: lazyElement(AnalisisHistorialPage) },
+      { path: "system", element: lazyElement(SystemInfoPage) },
+    ],
+  },
+  // Legacy redirects
+  {
+    path: "/dashboard",
+    element: <RoleRedirect userTo="/app/dashboard" />,
+  },
+  {
+    path: "/picks",
+    element: <RoleRedirect userTo="/app/picks" />,
+  },
+  {
+    path: "/performance",
+    element: <RoleRedirect userTo="/app/rendimiento" />,
+  },
+  {
+    path: "/apuestas",
+    element: <RoleRedirect userTo="/app/picks" />,
+  },
+  {
+    path: "/apuestas/historial",
+    element: <RoleRedirect userTo="/app/rendimiento" />,
+  },
+  {
+    path: "/settings",
+    element: <RoleRedirect userTo="/app/cuenta" />,
+  },
+  {
+    path: "/partidos",
+    element: <RoleRedirect userTo="/app/picks" adminTo="/admin/partidos" />,
+  },
+  {
+    path: "/market/value-signals",
+    element: <RoleRedirect userTo="/app/picks" adminTo="/admin/radar" />,
+  },
+  {
+    path: "/papertrade",
+    element: <RoleRedirect userTo="/app/picks" adminTo="/admin/papertrade" />,
+  },
+  {
+    path: "/analisis",
+    element: <RoleRedirect userTo="/app/picks" adminTo="/admin/analisis" />,
+  },
+  {
+    path: "/system",
+    element: <RoleRedirect userTo="/app/picks" adminTo="/admin/system" />,
+  },
+  {
+    path: "*",
+    element: <Navigate to="/" replace />,
   },
 ]);

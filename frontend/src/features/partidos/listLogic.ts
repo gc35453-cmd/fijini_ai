@@ -8,7 +8,7 @@ export function resolveEffectiveOperatingDay(
   statusFilter: StatusFilter,
   todayUtc: string,
 ): string {
-  if (statusFilter === "LIVE") {
+  if (statusFilter === "LIVE" || statusFilter === "ENDED") {
     return todayUtc;
   }
   return operatingDayUtc;

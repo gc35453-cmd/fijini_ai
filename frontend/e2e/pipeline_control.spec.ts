@@ -106,6 +106,20 @@ async function bootstrapAuthAndCommonRoutes(page: Page) {
   });
 }
 
+async function expectLegacySettingsMigration(page: Page) {
+  await expect
+    .poll(async () =>
+      page.evaluate(() => ({
+        newSettings: window.localStorage.getItem("avenor.settings.v1"),
+        oldSettings: window.localStorage.getItem("fijini.settings.v1"),
+      })),
+    )
+    .toEqual({
+      newSettings: JSON.stringify(SETTINGS_WITH_ADVANCED),
+      oldSettings: null,
+    });
+}
+
 test("panel refleja estados pending/running/success/failed y bloqueo de acciones", async ({ page }) => {
   await bootstrapAuthAndCommonRoutes(page);
 
@@ -190,6 +204,7 @@ test("panel refleja estados pending/running/success/failed y bloqueo de acciones
   });
 
   await page.goto("/papertrade");
+  await expectLegacySettingsMigration(page);
 
   await expect(page.getByText("Control de corrida diaria")).toBeVisible();
   await expect(page.getByRole("cell", { name: "PENDIENTE" })).toBeVisible();
@@ -285,6 +300,7 @@ test("panel muestra transición hacia success", async ({ page }) => {
   });
 
   await page.goto("/papertrade");
+  await expectLegacySettingsMigration(page);
   await page.getByRole("button", { name: "Ejecutar corrida diaria" }).click();
   await expect(page.getByText("Corrida #810 encolada para 2026-02-23.")).toBeVisible();
 
@@ -400,6 +416,7 @@ test("panel muestra transición hacia failed", async ({ page }) => {
   });
 
   await page.goto("/papertrade");
+  await expectLegacySettingsMigration(page);
   await page.getByRole("button", { name: "Ejecutar corrida diaria" }).click();
   await expect(page.getByRole("cell", { name: "sync odds timeout" })).toBeVisible({ timeout: 15_000 });
 });
