@@ -535,8 +535,8 @@ async def test_sync_odds_all_out_of_scope_payload_succeeds_with_zero_inserts(mon
                                 "name": "1xBet",
                                 "bets": [
                                     {
-                                        "id": 80,
-                                        "name": "Cards O/U",
+                                        "id": 999,
+                                        "name": "Unsupported Market",
                                         "values": [
                                             {"value": "Over 4.5", "odd": "1.70"},
                                             {"value": "Under 4.5", "odd": "2.20"},

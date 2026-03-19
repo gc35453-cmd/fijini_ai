@@ -17,7 +17,7 @@ if _PROJECT_ROOT not in sys.path:
 
 
 def _default_test_db_path() -> Path:
-    return Path(tempfile.gettempdir()) / "fijini_pytest_default.db"
+    return Path(tempfile.gettempdir()) / "avenor_pytest_default.db"
 
 
 def _resolve_sqlite_target(database_value) -> Path | None:
@@ -54,14 +54,14 @@ def pytest_configure():
 
 @pytest.fixture(autouse=True)
 def guard_repo_database_access(monkeypatch):
-    repo_db = (Path(_PROJECT_ROOT) / "database" / "fijini.db").resolve()
+    repo_db = (Path(_PROJECT_ROOT) / "database" / "avenor.db").resolve()
     original_connect = sqlite3.connect
 
     def _guarded_connect(database_value, *args, **kwargs):
         target = _resolve_sqlite_target(database_value)
         if target is not None and target == repo_db:
             raise AssertionError(
-                "Tests must not access repository DB file database/fijini.db"
+                "Tests must not access repository DB file database/avenor.db"
             )
         return original_connect(database_value, *args, **kwargs)
 
@@ -73,7 +73,7 @@ def guard_repo_database_access(monkeypatch):
 def isolated_database(tmp_path, monkeypatch):
     from backend import database
 
-    db_path = tmp_path / "fijini_test.db"
+    db_path = tmp_path / "avenor_test.db"
     db_url = f"sqlite:///{db_path}"
 
     monkeypatch.setenv("DATABASE_PATH", str(db_path))

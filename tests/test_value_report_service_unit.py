@@ -33,7 +33,7 @@ def _insert_snapshot(
 ) -> None:
     conn.execute(
         """
-        INSERT INTO odds_snapshots (
+        INSERT OR REPLACE INTO odds_snapshots (
             fixture_id,
             market_id,
             market_key,
@@ -241,7 +241,7 @@ def test_skips_market_line_when_no_complete_set_and_emits_typed_warning() -> Non
     assert warning["reason"] == WarningReason.INCOMPLETE_MARKET_LINE
     assert WarningReason.INCOMPLETE_MARKET_LINE.value == "incomplete market-line (no complete selection set)"
     assert warning["required_selection_count"] == 2
-    assert warning["closing_selection_count"] == 1
+    assert warning["closing_selection_count"] == 0
     assert warning["non_closing_selection_count"] == 1
 
 
@@ -459,10 +459,10 @@ def test_value_report_filters_non_target_bookmaker_and_market_ids_at_query_level
         is_closing=0,
     )
 
-    # Out-of-scope market rows (market 80) -> should be excluded.
+    # Out-of-scope market rows (market 99) -> should be excluded.
     conn.execute(
         """
-        INSERT INTO odds_snapshots (
+        INSERT OR REPLACE INTO odds_snapshots (
             fixture_id,
             market_id,
             market_key,
@@ -480,8 +480,8 @@ def test_value_report_filters_non_target_bookmaker_and_market_ids_at_query_level
         """,
         (
             fixture_id,
-            80,
-            "cards_ou",
+            99,
+            "unsupported_market",
             4.5,
             "over",
             "Over 4.5",
@@ -496,7 +496,7 @@ def test_value_report_filters_non_target_bookmaker_and_market_ids_at_query_level
     )
     conn.execute(
         """
-        INSERT INTO odds_snapshots (
+        INSERT OR REPLACE INTO odds_snapshots (
             fixture_id,
             market_id,
             market_key,
@@ -514,8 +514,8 @@ def test_value_report_filters_non_target_bookmaker_and_market_ids_at_query_level
         """,
         (
             fixture_id,
-            80,
-            "cards_ou",
+            99,
+            "unsupported_market",
             4.5,
             "under",
             "Under 4.5",

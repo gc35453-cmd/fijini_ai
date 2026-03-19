@@ -4,8 +4,8 @@ from pathlib import Path
 TESTS_DIR = Path(__file__).resolve().parent
 THIS_FILE = Path(__file__).name
 PROHIBITED_PATH_TOKENS = (
-    "database/fijini.db",
-    "database\\fijini.db",
+    "database/avenor.db",
+    "database\\avenor.db",
 )
 
 

@@ -66,7 +66,7 @@ def _insert_snapshot(
 ) -> None:
     conn.execute(
         """
-        INSERT INTO odds_snapshots (
+        INSERT OR REPLACE INTO odds_snapshots (
             fixture_id,
             market_id,
             market_key,

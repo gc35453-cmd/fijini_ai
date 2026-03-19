@@ -18,10 +18,12 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
     sys.path.append(str(BASE_DIR))
 
+import fakeredis
+
 from backend import database, schemas  # noqa: E402
 from backend.main import app  # noqa: E402
 from backend.routers import usuarios  # noqa: E402
-from backend.services import api_football_service  # noqa: E402
+from backend.services import api_cache_redis, api_football_service  # noqa: E402
 from scripts.papertrade_value_signals import (  # noqa: E402
     ensure_fixtures_results_integrity,
     ensure_paper_bets_schema,
@@ -351,6 +353,9 @@ async def test_sync_results_uses_cache_for_same_fixture_ids(monkeypatch, tmp_pat
 
     monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
 
+    fake_redis_client = fakeredis.FakeRedis(decode_responses=True)
+    api_cache_redis.set_redis_client(fake_redis_client)
+
     network_calls = {"count": 0}
 
     def fake_get(url, headers=None, params=None, timeout=None):
@@ -380,6 +385,8 @@ async def test_sync_results_uses_cache_for_same_fixture_ids(monkeypatch, tmp_pat
     assert second.status_code == 200, second.text
     assert second.json()["api_calls"] == 0
     assert network_calls["count"] == 1
+
+    api_cache_redis.reset_redis_client()
 
 
 @pytest.mark.anyio
@@ -524,6 +531,9 @@ async def test_sync_results_batches_more_than_20_fixture_ids(monkeypatch, tmp_pa
 
     monkeypatch.setattr(api_football_service.requests, "get", fake_get, raising=False)
 
+    fake_redis = fakeredis.FakeRedis(decode_responses=True)
+    api_cache_redis.set_redis_client(fake_redis)
+
     sync_response = await api_client.post(
         "/papertrade/sync-results",
         json={"fixture_ids": fixture_ids},
@@ -540,16 +550,10 @@ async def test_sync_results_batches_more_than_20_fixture_ids(monkeypatch, tmp_pa
     assert len(ids_params_seen[0].split("-")) == 20
     assert len(ids_params_seen[1].split("-")) == 5
 
-    with sqlite3.connect(db_path) as conn:
-        cached_rows = conn.execute(
-            """
-            SELECT COUNT(*)
-            FROM api_cache
-            WHERE provider = ? AND path = 'fixtures'
-            """,
-            ("api_football",),
-        ).fetchone()[0]
-    assert int(cached_rows) == 2
+    cached_keys = list(fake_redis.scan_iter(match="apicache:*"))
+    assert len(cached_keys) == 2
+
+    api_cache_redis.reset_redis_client()
 
 
 @pytest.mark.anyio
