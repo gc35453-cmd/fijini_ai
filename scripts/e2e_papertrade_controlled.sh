@@ -3,8 +3,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-DB_SRC="${DB_SRC:-database/fijini.db}"
-DB_COPY="${DB_COPY:-/tmp/fijini_e2e.db}"
+DB_SRC="${DB_SRC:-database/avenor.db}"
+DB_COPY="${DB_COPY:-/tmp/avenor_e2e.db}"
 PORT="${PORT:-8001}"
 SNAPSHOT_DATE="${SNAPSHOT_DATE:-2026-02-18}"
 EMAIL="${EMAIL:-dev@local.com}"

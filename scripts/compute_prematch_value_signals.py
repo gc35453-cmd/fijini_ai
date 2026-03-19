@@ -25,6 +25,7 @@ from backend.services.value_report_service import (
 )
 
 from backend.config import DATA_SOURCE_MODE
+from backend.devig import power_devig, proportional_devig
 
 EXEC_BOOKMAKER_ID = 11
 EXEC_BOOKMAKER_NAME = "1xBet"
@@ -41,9 +42,12 @@ MARKET_NAME_BY_ID: Dict[int, str] = {
     1: "Match Winner",
     5: "Goals Over/Under",
     8: "Both Teams Score",
+    10: "Double Chance",
+    31: "Asian Handicap",
     45: "Corners Over/Under",
+    80: "Cards Over/Under",
 }
-MARKET_IDS_REQUIRING_REF_NOVIG: Tuple[int, ...] = (1, 5, 8)
+MARKET_IDS_REQUIRING_REF_NOVIG: Tuple[int, ...] = (1, 5, 8, 10, 31, 80)
 
 
 def utc_now_z() -> str:
@@ -110,6 +114,9 @@ def _snapshot_prefix(value: str) -> str:
     return normalized[:10]
 
 
+MAX_SNAPSHOT_AGE_DAYS = 3  # 72h tolerance window for prematch async ops
+
+
 def _validate_operational_snapshot_date(
     snapshot_date: str,
     *,
@@ -119,15 +126,28 @@ def _validate_operational_snapshot_date(
     if not snapshot_prefix:
         raise SystemExit("Missing snapshot_date. Expected YYYY-MM-DD.")
     try:
-        datetime.strptime(snapshot_prefix, "%Y-%m-%d")
+        snap_date = datetime.strptime(snapshot_prefix, "%Y-%m-%d").date()
     except ValueError as exc:
         raise SystemExit(f"Invalid snapshot_date: {snapshot_date!r}. Expected YYYY-MM-DD.") from exc
 
-    today_utc = now_utc.date().isoformat() if now_utc is not None else utc_today_iso()
-    if snapshot_prefix != today_utc:
+    today = now_utc.date() if now_utc is not None else datetime.now(timezone.utc).date()
+    age_days = (today - snap_date).days
+
+    if age_days < 0:
         raise SystemExit(
-            f"Invalid snapshot_date: {snapshot_prefix!r}. For operational runs it must match UTC today {today_utc}."
+            f"Invalid snapshot_date: {snapshot_prefix!r} is in the future (today={today.isoformat()})."
         )
+    if age_days > MAX_SNAPSHOT_AGE_DAYS:
+        raise SystemExit(
+            f"Stale snapshot_date: {snapshot_prefix!r} is {age_days} days old "
+            f"(max allowed={MAX_SNAPSHOT_AGE_DAYS}). Aborting to avoid stale odds."
+        )
+
+    if age_days > 0:
+        print(f"[WARN] Using odds from {snapshot_prefix} ({age_days}d old). Today is {today.isoformat()}.")
+    else:
+        print(f"[INFO] Snapshot date {snapshot_prefix} matches today. Odds age: 0d.")
+
     return snapshot_prefix
 
 
@@ -374,16 +394,16 @@ def load_pinnacle_devigged_probs(
         if len(odds_by_sel) != len(required_sels):
             continue  # Incomplete market — skip
 
-        # Devig: divide implied prob by overround
-        implied_sum = sum(1.0 / o for o in odds_by_sel.values())
-        if implied_sum <= 0:
+        # Devig via Power Method (corrects for favourite-longshot bias).
+        implied_by_sel = {sel: 1.0 / odds for sel, odds in odds_by_sel.items()}
+        if sum(implied_by_sel.values()) <= 0:
             continue
+
+        devig_probs = power_devig(implied_by_sel)
 
         market_result: Dict[str, Dict[str, Optional[float]]] = {}
         for sel, odds_val in odds_by_sel.items():
-            raw_implied = 1.0 / odds_val
-            devigged = raw_implied / implied_sum
-            market_result[sel] = {"prob": devigged, "odds": odds_val}
+            market_result[sel] = {"prob": devig_probs[sel], "odds": odds_val}
         result[mid] = market_result
 
     return result
@@ -772,7 +792,7 @@ def compute_and_upsert(
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default=os.getenv("DATABASE_PATH", "database/fijini.db"))
+    ap.add_argument("--db", default=os.getenv("DATABASE_PATH", "database/avenor.db"))
     ap.add_argument(
         "--snapshot-date",
         default=None,

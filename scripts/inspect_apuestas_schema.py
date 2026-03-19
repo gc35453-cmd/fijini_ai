@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-DB = Path(__file__).resolve().parents[1] / "database" / "fijini.db"
+DB = Path(__file__).resolve().parents[1] / "database" / "avenor.db"
 
 con = sqlite3.connect(str(DB))
 cur = con.cursor()

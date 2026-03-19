@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend import database
 from backend.config import is_scheduler_enabled, parse_allowed_origins, validate_runtime_config
 from backend.routers import (
+    agents,
     analisis,
     apuestas,
     market,
@@ -87,8 +88,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Fijini.ai API",
-    description="Backend principal de Fijini.ai - motor de predicción y gestión de apuestas",
+    title="Avenor.ai API",
+    description="Backend principal de Avenor.ai - motor de predicción y gestión de apuestas",
     version="2.0.0",
     lifespan=lifespan,
 )
@@ -105,6 +106,7 @@ app.add_middleware(
 )
 
 # Registrar routers principales
+app.include_router(agents.router)
 app.include_router(usuarios.router)
 app.include_router(partidos.router)
 app.include_router(apuestas.router)
@@ -122,7 +124,7 @@ app.include_router(system.router)
 def root():
     return {
         "status": "ok",
-        "message": "Bienvenido a Fijini.ai API 🚀",
+        "message": "Bienvenido a Avenor.ai API 🚀",
         "version": "2.0.0",
     }
 

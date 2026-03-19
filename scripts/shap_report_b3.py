@@ -2,7 +2,7 @@
 """Generate SHAP feature importance report for trained B3 models.
 
 Usage:
-    .venv/bin/python scripts/shap_report_b3.py --db-path database/fijini.db
+    .venv/bin/python scripts/shap_report_b3.py --db-path database/avenor.db
     .venv/bin/python scripts/shap_report_b3.py --output-dir ml_model/shap_reports/
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from backend.services.papertrade_b2_model_registry import clear_registry_cache, 
 
 def _parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Generate SHAP feature importance report for B3 models")
-    ap.add_argument("--db-path", default=os.getenv("DATABASE_PATH", "database/fijini.db"))
+    ap.add_argument("--db-path", default=os.getenv("DATABASE_PATH", "database/avenor.db"))
     ap.add_argument("--output-dir", default="ml_model/shap_reports")
     ap.add_argument("--max-samples", type=int, default=500)
     return ap.parse_args()

@@ -293,7 +293,7 @@ def _send_slack_alert(payload: Dict[str, Any]) -> bool:
 
     latest_run = payload.get("latest_run") or {}
     text = (
-        "[Fijini Pipeline Alert] "
+        "[Avenor Pipeline Alert] "
         f"operating_day_utc={payload.get('operating_day_utc')} "
         f"alerts={','.join(payload.get('alerts', []))} "
         f"run_id={latest_run.get('id')} "
@@ -331,7 +331,7 @@ def _send_email_alert(payload: Dict[str, Any]) -> bool:
     latest_run = payload.get("latest_run") or {}
     msg = EmailMessage()
     msg["Subject"] = (
-        "[Fijini] Pipeline alert "
+        "[Avenor] Pipeline alert "
         f"({','.join(payload.get('alerts', []))}) "
         f"- {payload.get('operating_day_utc')}"
     )

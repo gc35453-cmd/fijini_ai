@@ -460,12 +460,14 @@ def _process_claimed_run(run: Dict[str, Any]) -> None:
         steps.append(_execute_step("ingest_fixtures_results", lambda: _step_ingest_fixtures_results(operating_day_utc, dry_run)))
         steps.append(_execute_step("sync_partidos_table", _step_sync_partidos))
         steps.append(_execute_step("sync_odds_snapshots", lambda: _step_sync_odds(operating_day_utc, dry_run)))
+        steps.append(_execute_step("prefetch_upcoming_odds", lambda: _step_prefetch_upcoming_odds(operating_day_utc, dry_run)))
         steps.append(_execute_step("compute_value_signals", lambda: _step_compute_signals(operating_day_utc, dry_run)))
         steps.append(_execute_step("pick_paper_bets", lambda: _step_pick_paper_bets(operating_day_utc, dry_run)))
         steps.append(_execute_step("sync_results_dry_run", _step_sync_results_dry_run))
         steps.append(_execute_step("sync_results_commit", lambda: _step_sync_results_commit(dry_run)))
         steps.append(_execute_step("ingest_fixture_statistics", lambda: _step_ingest_fixture_statistics(dry_run)))
         steps.append(_execute_step("settle_paper_bets", lambda: _step_settle_paper_bets(dry_run)))
+        steps.append(_execute_step("capture_clv", lambda: _step_capture_clv(dry_run)))
         steps.append(_execute_step("check_calibration", lambda: _step_check_calibration(dry_run)))
         steps.append(_execute_step("cleanup_old_data", lambda: ("success", cleanup_old_data())))
     except Exception as exc:
@@ -668,6 +670,103 @@ def _step_sync_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[st
     }
 
 
+PREFETCH_UPCOMING_DAYS = 7  # Capture odds for fixtures up to N days ahead
+
+
+def _step_prefetch_upcoming_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[str, Any]]:
+    """Prefetch odds for upcoming fixtures (next N days) to build historical odds data.
+
+    Unlike sync_odds which only targets the operating day, this step captures
+    pre-match odds for all scheduled fixtures in the upcoming window so we
+    accumulate closing-line data for future model training and CLV analysis.
+    """
+    if dry_run:
+        return "skipped", {"reason": "dry_run_no_prefetch_odds"}
+
+    from backend.config import get_pipeline_league_ids
+
+    op_date = date.fromisoformat(_normalize_date_iso(operating_day_utc))
+    # Start from day after operating day (operating day already handled by sync_odds)
+    start_date = op_date + timedelta(days=1)
+    end_date = op_date + timedelta(days=PREFETCH_UPCOMING_DAYS)
+    league_ids = get_pipeline_league_ids()
+
+    with _connect_db() as conn:
+        ensure_pipeline_runs_schema(conn)
+        try:
+            conn.execute("SELECT 1 FROM fixtures_results LIMIT 1")
+        except sqlite3.OperationalError:
+            return "skipped", {"reason": "fixtures_results_missing"}
+
+        # Fetch all scheduled fixtures in the upcoming window across configured leagues
+        league_placeholders = ",".join("?" * len(league_ids))
+        rows = conn.execute(
+            f"""
+            SELECT fixture_id, home_team, away_team, status
+            FROM fixtures_results
+            WHERE kickoff_utc >= ? AND kickoff_utc < ?
+              AND league_id IN ({league_placeholders})
+              AND UPPER(COALESCE(status, '')) IN ('NS', 'TBD', 'SCHED')
+            ORDER BY kickoff_utc ASC
+            """,
+            [
+                start_date.isoformat(),
+                (end_date + timedelta(days=1)).isoformat(),
+                *league_ids,
+            ],
+        ).fetchall()
+
+    if not rows:
+        return "skipped", {
+            "reason": "no_upcoming_fixtures",
+            "window": f"{start_date.isoformat()} to {end_date.isoformat()}",
+        }
+
+    fixture_ids = [int(r["fixture_id"]) for r in rows]
+    fixture_teams = {
+        int(r["fixture_id"]): (
+            str(r["home_team"]).strip() if r["home_team"] else None,
+            str(r["away_team"]).strip() if r["away_team"] else None,
+        )
+        for r in rows
+    }
+
+    captured_at_utc = _utc_now_z()
+    allowed_market_ids = tuple(int(m) for m in TARGET_MARKET_IDS)
+    combined_result: Dict[str, Any] = {}
+
+    for bk_id in ALLOWED_SYNC_BOOKMAKER_IDS:
+        try:
+            with _connect_db() as conn:
+                odds_snapshots_service.ensure_odds_snapshots_schema(conn)
+                result = odds_snapshots_service.sync_odds_for_fixture_ids(
+                    conn=conn,
+                    fixture_ids=fixture_ids,
+                    fetch_fixture_odds=lambda fixture_id, _bk=bk_id: unified_data_source.get_prematch_odds(
+                        int(fixture_id),
+                        bookmaker_id=int(_bk),
+                    ),
+                    source=compute_signals.SOURCE_ACTIVE,
+                    captured_at_utc=captured_at_utc,
+                    is_closing=False,
+                    fixture_teams_by_id=fixture_teams,
+                    allowed_bookmaker_ids=(int(bk_id),),
+                    allowed_market_ids=allowed_market_ids,
+                )
+                conn.commit()
+            combined_result[f"bookmaker_{bk_id}"] = {"status": "ok", **result}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Prefetch odds bookmaker %d failed (non-fatal): %s", bk_id, exc)
+            combined_result[f"bookmaker_{bk_id}"] = {"status": "warn", "error": str(exc)}
+
+    return "success", {
+        "fixture_ids_count": len(fixture_ids),
+        "window": f"{start_date.isoformat()} to {end_date.isoformat()}",
+        "captured_at_utc": captured_at_utc,
+        **combined_result,
+    }
+
+
 def _step_compute_signals(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     if dry_run:
         return "skipped", {"reason": "dry_run_no_signal_compute"}
@@ -706,14 +805,14 @@ def _step_pick_paper_bets(operating_day_utc: str, dry_run: bool) -> Tuple[str, D
         summary = pick_paper_bets(
             conn=conn,
             snapshot_date=_normalize_date_iso(operating_day_utc),
-            market_id=1,           # Market 1 only (best calibrated model)
+            market_id=None,        # All active markets (1, 5, 8); corners excluded via PICK_EXCLUDED_MARKET_IDS
             min_edge=0.03,         # 3% edge minimum
             min_ev=0.02,           # 2% EV minimum
             only_complete_baseline=True,
             include_incomplete=False,
-            limit=10,              # Max 10 picks per day (was 20)
-            min_odds=1.40,         # Avoid low-margin favorites (was 1.10)
-            max_odds=5.0,          # Avoid long-shots (was 8.0)
+            limit=15,              # Max 15 picks per day (was 10, increased for 3 markets)
+            min_odds=1.40,         # Avoid low-margin favorites
+            max_odds=5.0,          # Avoid long-shots
             max_bets_per_fixture=1,
         )
     return "success", summary
@@ -810,6 +909,23 @@ def _step_settle_paper_bets(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
 
     summary = papertrade_router.papertrade_settle()
     return "success", summary
+
+
+def _step_capture_clv(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
+    """Post-settle CLV backfill: captures closing odds for any bet still missing them."""
+    if dry_run:
+        return "skipped", {"reason": "dry_run_skip_clv"}
+    db_path = normalize_sqlite_path(
+        os.getenv("DATABASE_PATH", database.DATABASE_PATH)
+    )
+    with sqlite3.connect(db_path, check_same_thread=False) as conn:
+        from scripts.papertrade_value_signals import (
+            capture_closing_odds,
+            ensure_paper_bets_schema,
+        )
+        ensure_paper_bets_schema(conn)
+        updated = capture_closing_odds(conn)
+    return "success", {"clv_backfilled": int(updated)}
 
 
 def _step_check_calibration(dry_run: bool) -> Tuple[str, Dict[str, Any]]:

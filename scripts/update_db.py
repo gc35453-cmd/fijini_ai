@@ -19,7 +19,7 @@ if ENV_DATABASE_URL:
         raw_path = os.path.join(str(ROOT_DIR), raw_path)
     DATABASE_PATH = os.path.abspath(raw_path)
 else:
-    DATABASE_PATH = os.path.join(str(ROOT_DIR), "database", "fijini.db")
+    DATABASE_PATH = os.path.join(str(ROOT_DIR), "database", "avenor.db")
 
 if not os.path.exists(DATABASE_PATH):
     print("❌ No se encontró la base de datos.")

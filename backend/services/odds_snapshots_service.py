@@ -1,17 +1,32 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import re
 import sqlite3
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 MARKET_KEYS_BY_ID: Dict[int, str] = {
     1: "match_1x2",
     5: "ou_2_5",
     8: "btts",
+    10: "double_chance",
+    31: "asian_handicap",
     45: "corners_ou",
     80: "cards_ou",
 }
+
+def compute_odds_hash(odds: float) -> str:
+    """SHA-256[:16] of the decimal odds value.
+
+    Used to detect line movement — if the hash matches the stored value,
+    the odds haven't changed and the row can be skipped or just refreshed.
+    """
+    return hashlib.sha256(f"{odds:.4f}".encode()).hexdigest()[:16]
+
 
 _OU_LINE_PATTERN = re.compile(r"^(over|under)\s+([0-9]+(?:[.,][0-9]+)?)\b", re.IGNORECASE)
 _HOME_SELECTION_TOKENS = {"1", "home", "local", "team1"}
@@ -20,11 +35,78 @@ _AWAY_SELECTION_TOKENS = {"2", "away", "visitor", "visitante", "team2"}
 _YES_TOKENS = {"yes", "y", "si", "sí"}
 _NO_TOKENS = {"no", "n"}
 
+# Double Chance selection mapping (API-Football: "Home/Draw", "Home/Away", "Draw/Away")
+_DOUBLE_CHANCE_MAP = {
+    "home/draw": "home_draw",
+    "1x": "home_draw",
+    "home or draw": "home_draw",
+    "home/away": "home_away",
+    "12": "home_away",
+    "home or away": "home_away",
+    "draw/away": "draw_away",
+    "x2": "draw_away",
+    "draw or away": "draw_away",
+}
 
-def ensure_odds_snapshots_schema(conn: sqlite3.Connection) -> None:
+# Asian Handicap selection parsing
+_AH_LINE_PATTERN = re.compile(
+    r"^(home|away|1|2)\s+([+-]?[0-9]+(?:[.,][0-9]+)?)\b",
+    re.IGNORECASE,
+)
+
+
+_NEW_TABLE_DDL = """
+CREATE TABLE IF NOT EXISTS odds_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fixture_id INTEGER NOT NULL,
+    market_id INTEGER NOT NULL,
+    market_key TEXT NOT NULL,
+    line REAL,
+    selection_key TEXT NOT NULL,
+    provider_selection TEXT NOT NULL,
+    bookmaker_id INTEGER NOT NULL,
+    bookmaker_name TEXT,
+    odds REAL NOT NULL,
+    odds_hash TEXT,
+    captured_at_utc TEXT NOT NULL,
+    is_closing INTEGER NOT NULL DEFAULT 0 CHECK(is_closing IN (0, 1)),
+    source TEXT NOT NULL,
+    raw_json TEXT NOT NULL,
+    UNIQUE(
+        fixture_id,
+        market_id,
+        line,
+        selection_key,
+        provider_selection,
+        bookmaker_id,
+        source
+    )
+)
+"""
+
+
+def _needs_migration(conn: sqlite3.Connection) -> bool:
+    """Check if the old schema (captured_at_utc in UNIQUE) is in use."""
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='odds_snapshots'"
+    ).fetchone()
+    if not row:
+        return False  # Table doesn't exist yet — will be created fresh.
+
+    # Check if 'odds_hash' column exists — if not, the old schema is in use.
+    cols = {
+        info[1]
+        for info in conn.execute("PRAGMA table_info(odds_snapshots)").fetchall()
+    }
+    return "odds_hash" not in cols
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Migrate from old schema (captured_at_utc in UNIQUE) to new schema."""
+    logger.info("odds_snapshots: migrating schema — removing captured_at_utc from UNIQUE, adding odds_hash")
     conn.execute(
         """
-        CREATE TABLE IF NOT EXISTS odds_snapshots (
+        CREATE TABLE odds_snapshots_new (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             fixture_id INTEGER NOT NULL,
             market_id INTEGER NOT NULL,
@@ -35,6 +117,7 @@ def ensure_odds_snapshots_schema(conn: sqlite3.Connection) -> None:
             bookmaker_id INTEGER NOT NULL,
             bookmaker_name TEXT,
             odds REAL NOT NULL,
+            odds_hash TEXT,
             captured_at_utc TEXT NOT NULL,
             is_closing INTEGER NOT NULL DEFAULT 0 CHECK(is_closing IN (0, 1)),
             source TEXT NOT NULL,
@@ -46,12 +129,55 @@ def ensure_odds_snapshots_schema(conn: sqlite3.Connection) -> None:
                 selection_key,
                 provider_selection,
                 bookmaker_id,
-                captured_at_utc,
                 source
             )
         )
         """
     )
+    # Deduplicate: keep the row with MAX(captured_at_utc) per unique key.
+    conn.execute(
+        """
+        INSERT INTO odds_snapshots_new (
+            fixture_id, market_id, market_key, line, selection_key,
+            provider_selection, bookmaker_id, bookmaker_name, odds,
+            captured_at_utc, is_closing, source, raw_json
+        )
+        SELECT fixture_id, market_id, market_key, line, selection_key,
+               provider_selection, bookmaker_id, bookmaker_name, odds,
+               captured_at_utc, is_closing, source, raw_json
+        FROM (
+            SELECT *, ROW_NUMBER() OVER (
+                PARTITION BY fixture_id, market_id, line, selection_key,
+                             provider_selection, bookmaker_id, source
+                ORDER BY captured_at_utc DESC, id DESC
+            ) AS rn
+            FROM odds_snapshots
+        )
+        WHERE rn = 1
+        """
+    )
+    conn.execute("DROP TABLE odds_snapshots")
+    conn.execute("ALTER TABLE odds_snapshots_new RENAME TO odds_snapshots")
+
+    # Backfill odds_hash for migrated rows.
+    rows = conn.execute("SELECT id, odds FROM odds_snapshots WHERE odds_hash IS NULL").fetchall()
+    for row_id, odds in rows:
+        conn.execute(
+            "UPDATE odds_snapshots SET odds_hash = ? WHERE id = ?",
+            (compute_odds_hash(float(odds)), row_id),
+        )
+    logger.info("odds_snapshots: migration complete — %d rows migrated, odds_hash backfilled", len(rows))
+
+
+def ensure_odds_snapshots_schema(conn: sqlite3.Connection) -> None:
+    # One-time cleanup: drop orphaned odds_prematch table.
+    conn.execute("DROP TABLE IF EXISTS odds_prematch")
+
+    if _needs_migration(conn):
+        _migrate_schema(conn)
+    else:
+        conn.execute(_NEW_TABLE_DDL)
+
     conn.execute(
         """
         CREATE INDEX IF NOT EXISTS idx_odds_snapshots_fixture_id
@@ -173,10 +299,67 @@ def _map_1x2_selection(
     return "unmapped"
 
 
+_GOALS_OU_LINES = {1.5, 2.5, 3.5}
+
+
+def _is_accepted_goals_line(line: Optional[float]) -> bool:
+    if line is None:
+        return False
+    return any(abs(float(line) - target) < 1e-9 for target in _GOALS_OU_LINES)
+
+
 def _line_equals_2_5(line: Optional[float]) -> bool:
     if line is None:
         return False
     return abs(float(line) - 2.5) < 1e-9
+
+
+def _map_double_chance_selection(provider_selection: str) -> Optional[str]:
+    normalized = _normalize_text(provider_selection)
+    if not normalized:
+        return None
+    return _DOUBLE_CHANCE_MAP.get(normalized)
+
+
+def _map_asian_handicap_selection(
+    provider_selection: str,
+    home_team: Optional[str],
+    away_team: Optional[str],
+) -> Tuple[Optional[str], Optional[float]]:
+    """Parse Asian Handicap selection like 'Home -1.5' or 'Away +0.5'."""
+    match = _AH_LINE_PATTERN.match(provider_selection.strip())
+    if match:
+        side_raw = match.group(1).strip().lower()
+        line_text = match.group(2).replace(",", ".")
+        try:
+            line = float(line_text)
+        except (TypeError, ValueError):
+            return None, None
+        if side_raw in ("home", "1"):
+            return "home_cover", line
+        if side_raw in ("away", "2"):
+            return "away_cover", line
+        return None, None
+
+    # Fallback: try matching team names
+    normalized = _normalize_text(provider_selection)
+    if not normalized:
+        return None, None
+    # Try to extract a numeric handicap from the end
+    parts = normalized.rsplit(" ", 1)
+    if len(parts) == 2:
+        team_part, line_part = parts
+        try:
+            line = float(line_part.replace(",", "."))
+        except (TypeError, ValueError):
+            return None, None
+        normalized_home = _normalize_text(home_team)
+        normalized_away = _normalize_text(away_team)
+        if normalized_home and team_part == normalized_home:
+            return "home_cover", line
+        if normalized_away and team_part == normalized_away:
+            return "away_cover", line
+    return None, None
 
 
 def _line_sort_value(line: Optional[float]) -> Tuple[int, float]:
@@ -302,12 +485,21 @@ def normalize_odds_payload(
                         )
                     elif market_id == 5:
                         selection_key, line = _parse_over_under_line(provider_selection)
-                        if selection_key is None or not _line_equals_2_5(line):
+                        if selection_key is None or not _is_accepted_goals_line(line):
                             continue
-                        line = 2.5
                     elif market_id == 8:
                         selection_key = _map_yes_no_selection(provider_selection)
                         if selection_key is None:
+                            continue
+                    elif market_id == 10:
+                        selection_key = _map_double_chance_selection(provider_selection)
+                        if selection_key is None:
+                            continue
+                    elif market_id == 31:
+                        selection_key, line = _map_asian_handicap_selection(
+                            provider_selection, home_team, away_team,
+                        )
+                        if selection_key is None or line is None:
                             continue
                     elif market_id in (45, 80):
                         selection_key, line = _parse_over_under_line(provider_selection)
@@ -370,6 +562,7 @@ def persist_odds_snapshots(
     savepoint_name = "odds_snapshots_persist"
     inserted = 0
     updated = 0
+    refreshed = 0
     skipped = 0
     prepared_rows: List[Dict[str, Any]] = []
 
@@ -425,6 +618,7 @@ def persist_odds_snapshots(
         return {
             "inserted": 0,
             "updated": 0,
+            "refreshed": 0,
             "skipped": skipped,
             "total": 0,
         }
@@ -449,6 +643,7 @@ def persist_odds_snapshots(
                 )
 
         for row in deduped_rows:
+            new_hash = compute_odds_hash(row["odds"])
             key_payload = {
                 "fixture_id": row["fixture_id"],
                 "market_id": row["market_id"],
@@ -456,12 +651,11 @@ def persist_odds_snapshots(
                 "selection_key": row["selection_key"],
                 "provider_selection": row["provider_selection"],
                 "bookmaker_id": row["bookmaker_id"],
-                "captured_at_utc": captured_at_utc,
                 "source": row["source"],
             }
             existing = conn.execute(
                 """
-                SELECT id
+                SELECT id, odds_hash
                 FROM odds_snapshots
                 WHERE fixture_id = :fixture_id
                   AND market_id = :market_id
@@ -469,7 +663,6 @@ def persist_odds_snapshots(
                   AND selection_key = :selection_key
                   AND provider_selection = :provider_selection
                   AND bookmaker_id = :bookmaker_id
-                  AND captured_at_utc = :captured_at_utc
                   AND source = :source
                 LIMIT 1
                 """,
@@ -478,31 +671,55 @@ def persist_odds_snapshots(
 
             payload = {
                 **row,
+                "odds_hash": new_hash,
                 "captured_at_utc": captured_at_utc,
                 "is_closing": 1 if is_closing else 0,
             }
             if existing:
-                conn.execute(
-                    """
-                    UPDATE odds_snapshots
-                    SET
-                        market_key = :market_key,
-                        odds = :odds,
-                        raw_json = :raw_json,
-                        is_closing = :is_closing,
-                        bookmaker_name = :bookmaker_name
-                    WHERE id = :row_id
-                    """,
-                    {
-                        "market_key": payload["market_key"],
-                        "odds": payload["odds"],
-                        "raw_json": payload["raw_json"],
-                        "is_closing": payload["is_closing"],
-                        "bookmaker_name": payload["bookmaker_name"],
-                        "row_id": int(existing[0]),
-                    },
-                )
-                updated += 1
+                existing_id, existing_hash = int(existing[0]), existing[1]
+                if existing_hash == new_hash:
+                    # Same odds — just refresh the timestamp.
+                    conn.execute(
+                        """
+                        UPDATE odds_snapshots
+                        SET captured_at_utc = :captured_at_utc,
+                            is_closing = :is_closing
+                        WHERE id = :row_id
+                        """,
+                        {
+                            "captured_at_utc": captured_at_utc,
+                            "is_closing": payload["is_closing"],
+                            "row_id": existing_id,
+                        },
+                    )
+                    refreshed += 1
+                else:
+                    # Line movement — full update.
+                    conn.execute(
+                        """
+                        UPDATE odds_snapshots
+                        SET
+                            market_key = :market_key,
+                            odds = :odds,
+                            odds_hash = :odds_hash,
+                            raw_json = :raw_json,
+                            captured_at_utc = :captured_at_utc,
+                            is_closing = :is_closing,
+                            bookmaker_name = :bookmaker_name
+                        WHERE id = :row_id
+                        """,
+                        {
+                            "market_key": payload["market_key"],
+                            "odds": payload["odds"],
+                            "odds_hash": new_hash,
+                            "raw_json": payload["raw_json"],
+                            "captured_at_utc": captured_at_utc,
+                            "is_closing": payload["is_closing"],
+                            "bookmaker_name": payload["bookmaker_name"],
+                            "row_id": existing_id,
+                        },
+                    )
+                    updated += 1
             else:
                 conn.execute(
                     """
@@ -516,6 +733,7 @@ def persist_odds_snapshots(
                         bookmaker_id,
                         bookmaker_name,
                         odds,
+                        odds_hash,
                         captured_at_utc,
                         is_closing,
                         source,
@@ -531,6 +749,7 @@ def persist_odds_snapshots(
                         :bookmaker_id,
                         :bookmaker_name,
                         :odds,
+                        :odds_hash,
                         :captured_at_utc,
                         :is_closing,
                         :source,
@@ -550,6 +769,7 @@ def persist_odds_snapshots(
     return {
         "inserted": inserted,
         "updated": updated,
+        "refreshed": refreshed,
         "skipped": skipped,
         "total": len(deduped_rows),
     }

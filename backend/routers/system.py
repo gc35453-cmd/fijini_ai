@@ -119,7 +119,7 @@ def system_info(db: Session = Depends(get_db)):
             }
         
         return {
-            "sistema": "Fijini.ai",
+            "sistema": "Avenor.ai",
             "version": "2.0.0",
             "descripcion": "IA predictiva para análisis deportivo",
             "estadisticas": {

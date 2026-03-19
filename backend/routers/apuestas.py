@@ -141,7 +141,7 @@ async def historial_apuestas_endpoint(
     "/recomendar",
     response_model=List[ApuestaRecomendada],
     summary="Recomendación de apuestas",
-    description="Devuelve una lista de apuestas recomendadas generadas por el motor de Fijini.ai.",
+    description="Devuelve una lista de apuestas recomendadas generadas por el motor de Avenor.ai.",
     response_description="Lista de apuestas recomendadas.",
 )
 async def recomendar_apuestas(
