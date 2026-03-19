@@ -1,7 +1,7 @@
 """CLI for hyperparameter tuning of B3 models using Optuna.
 
 Usage:
-    .venv/bin/python -m backend.ml.tune_b3_models --db-path database/fijini.db
+    .venv/bin/python -m backend.ml.tune_b3_models --db-path database/avenor.db
     .venv/bin/python -m backend.ml.tune_b3_models --n-trials 50 --market 1
     .venv/bin/python -m backend.ml.tune_b3_models --retrain  # tune + retrain with best params
 """
@@ -89,7 +89,7 @@ def tune(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Tune B3 model hyperparameters with Optuna.")
-    parser.add_argument("--db-path", default=os.getenv("DATABASE_PATH", "database/fijini.db"))
+    parser.add_argument("--db-path", default=os.getenv("DATABASE_PATH", "database/avenor.db"))
     parser.add_argument("--market", type=int, default=None, help="Single market ID to tune (default: all)")
     parser.add_argument("--n-trials", type=int, default=100, help="Number of Optuna trials per market")
     parser.add_argument("--seed", type=int, default=42)

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sqlite3
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.ml.b3.constants import DEFAULT_WINDOWS, TRAINING_LEAGUE_IDS
@@ -129,6 +131,7 @@ def run_hybrid_training(
     use_ensemble: bool = False,
     ensemble_method: str = "weighted_average",
     hyperparams: Optional[Dict[str, Any]] = None,
+    per_market_hyperparams: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Train a base model on all leagues combined, then fine-tune per league.
 
@@ -151,6 +154,7 @@ def run_hybrid_training(
         use_ensemble=use_ensemble,
         ensemble_method=ensemble_method,
         hyperparams=hyperparams,
+        per_market_hyperparams=per_market_hyperparams,
     )
 
     # Phase 2: Fine-tune per league
@@ -171,6 +175,7 @@ def run_hybrid_training(
                 use_ensemble=use_ensemble,
                 ensemble_method=ensemble_method,
                 hyperparams=hyperparams,
+                per_market_hyperparams=per_market_hyperparams,
             )
             per_league[lid] = league_out
         except Exception as exc:
@@ -185,7 +190,7 @@ def run_hybrid_training(
 
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Train calibrated B3 models from local fixtures_results data.")
-    parser.add_argument("--db-path", default=os.getenv("DATABASE_PATH", "database/fijini.db"))
+    parser.add_argument("--db-path", default=os.getenv("DATABASE_PATH", "database/avenor.db"))
     parser.add_argument(
         "--artifact-dir",
         default=os.getenv("PAPERTRADE_B3_ARTIFACT_DIR", DEFAULT_ARTIFACT_DIR),
@@ -219,6 +224,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--leagues",
         default=None,
         help="Comma-separated league IDs for hybrid training (e.g. '78,39,140,135')",
+    )
+    parser.add_argument(
+        "--use-tuned-params",
+        action="store_true",
+        help="Load per-market hyperparams from ml_model/tuned_params/best_params_market_*.json",
     )
     return parser
 
@@ -257,6 +267,20 @@ def main() -> None:
     args = parser.parse_args()
     windows = _parse_windows(args.windows)
 
+    # Load Optuna-tuned per-market hyperparams if requested.
+    per_market_hp: Optional[Dict[int, Dict[str, Any]]] = None
+    if args.use_tuned_params:
+        params_dir = Path("ml_model/tuned_params")
+        per_market_hp = {}
+        for mid in (1, 5, 8):
+            p = params_dir / f"best_params_market_{mid}.json"
+            if p.exists():
+                with open(p) as f:
+                    per_market_hp[mid] = json.load(f)
+                print(f"  Loaded tuned params for market {mid}: {p}")
+            else:
+                print(f"  [WARN] No tuned params for market {mid} at {p}")
+
     if args.hybrid:
         if args.leagues:
             league_ids = [int(x.strip()) for x in args.leagues.split(",") if x.strip()]
@@ -274,6 +298,7 @@ def main() -> None:
             seed=int(args.seed),
             use_ensemble=bool(args.ensemble),
             ensemble_method=str(args.ensemble_method),
+            per_market_hyperparams=per_market_hp,
         )
         print(f"=== Base model (all leagues) ===")
         _print_training_summary(result["base"])
@@ -294,6 +319,7 @@ def main() -> None:
             seed=int(args.seed),
             use_ensemble=bool(args.ensemble),
             ensemble_method=str(args.ensemble_method),
+            per_market_hyperparams=per_market_hp,
         )
         _print_training_summary(out)
 
