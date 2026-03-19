@@ -72,7 +72,7 @@ services:
     ports:
       - "5173:5173"
     environment:
-      - VITE_API_URL=http://localhost:8000
+      - VITE_API_URL=http://192.168.1.11:8000
     volumes:
       # Sincronización de código en tiempo real para desarrollo
       - ./frontend:/app
