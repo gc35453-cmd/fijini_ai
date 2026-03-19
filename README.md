@@ -1,4 +1,4 @@
-# Fijini.ai (v2.0.0)
+# Avenor.ai (v2.0.0)
 
 [![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](#)
 [![Python](https://img.shields.io/badge/python-3.12-green.svg)](https://www.python.org/)
@@ -19,7 +19,7 @@ Backend + frontend para análisis deportivo, señales de valor (prematch), paper
 ## Arquitectura
 
 ```text
-Fijini_ai_web/
+Avenor_ai_web/
 ├── backend/
 │   ├── main.py
 │   ├── database.py

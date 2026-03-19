@@ -1,4 +1,4 @@
-# 📝 Changelog - Fijini.ai
+# 📝 Changelog - Avenor.ai
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
@@ -11,7 +11,7 @@ y este proyecto adhiere a [Versionado Semántico](https://semver.org/lang/es/).
 
 ### 🎉 Lanzamiento Inicial - v1.0 Estable
 
-Primera versión estable de producción de Fijini.ai.
+Primera versión estable de producción de Avenor.ai.
 
 ### ✨ Agregado
 
@@ -158,9 +158,9 @@ Primera versión estable de producción de Fijini.ai.
 
 ## Links
 
-- [Repositorio GitHub](https://github.com/tu-usuario/fijini-ai)
+- [Repositorio GitHub](https://github.com/tu-usuario/avenor-ai)
 - [Documentación](http://localhost:8000/docs)
-- [Issues](https://github.com/tu-usuario/fijini-ai/issues)
+- [Issues](https://github.com/tu-usuario/avenor-ai/issues)
 
 ---
 

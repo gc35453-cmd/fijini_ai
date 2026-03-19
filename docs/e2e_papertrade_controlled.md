@@ -11,10 +11,11 @@ It never mutates your real DB file.
 From repo root:
 
 ```bash
-DB_SRC=database/fijini.db \
-DB_COPY=/tmp/fijini_e2e.db \
+export SNAPSHOT_DATE="$(sqlite3 database/avenor.db 'select max(snapshot_date) from prematch_value_signals;')"
+
+DB_SRC=database/avenor.db \
+DB_COPY=/tmp/avenor_e2e.db \
 PORT=8001 \
-SNAPSHOT_DATE=2026-02-18 \
 EMAIL=dev@local.com \
 PASS=devpass123 \
 scripts/e2e_papertrade_controlled.sh
