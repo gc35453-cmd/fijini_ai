@@ -1,9 +1,9 @@
 #!/bin/bash
 
 # =============================================================================
-# 🚀 Fijini.ai - Script de Instalación Automática
+# 🚀 Avenor.ai - Script de Instalación Automática
 # =============================================================================
-# Este script configura el entorno completo de Fijini.ai
+# Este script configura el entorno completo de Avenor.ai
 # Uso: bash setup.sh [opciones]
 # Opciones:
 #   --dev       : Configuración para desarrollo
@@ -166,8 +166,8 @@ if [ ! -f ".env" ] && [ "$MODE" != "test" ]; then
     log_info "Creando archivo .env..."
     
     cat > .env << EOF
-# Fijini.ai - Configuración
-DATABASE_URL=sqlite:///./database/fijini.db
+# Avenor.ai - Configuración
+DATABASE_URL=sqlite:///./database/avenor.db
 SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_hex(32))")
 DEBUG=$([ "$MODE" == "dev" ] && echo "True" || echo "False")
 API_FOOTBALL_KEY=your_api_key_here
@@ -266,7 +266,7 @@ if [ "$MODE" == "dev" ]; then
     echo ""
 fi
 
-echo -e "${GREEN}🎉 ¡Fijini.ai está listo!${NC}"
+echo -e "${GREEN}🎉 ¡Avenor.ai está listo!${NC}"
 echo ""
 
 # =============================================================================

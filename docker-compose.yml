@@ -2,17 +2,17 @@ version: '3.8'
 
 services:
   # =============================================================================
-  # Servicio Principal: Fijini.ai API
+  # Servicio Principal: Avenor.ai API
   # =============================================================================
-  fijini-api:
+  avenor-api:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: fijini-ai
+    container_name: avenor-ai
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=sqlite:///./database/fijini.db
+      - DATABASE_URL=sqlite:///./database/avenor.db
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set}
       - DEBUG=${DEBUG:-False}
       - API_FOOTBALL_KEY=${API_FOOTBALL_KEY:-your_api_key}
@@ -29,7 +29,7 @@ services:
       # - ./backend:/app/backend
     restart: unless-stopped
     networks:
-      - fijini-network
+      - avenor-network
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/system/health"]
       interval: 30s
@@ -42,7 +42,7 @@ services:
   # =============================================================================
   nginx:
     image: nginx:alpine
-    container_name: fijini-nginx
+    container_name: avenor-nginx
     ports:
       - "80:80"
       - "443:443"
@@ -50,10 +50,10 @@ services:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx/ssl:/etc/nginx/ssl:ro
     depends_on:
-      - fijini-api
+      - avenor-api
     restart: unless-stopped
     networks:
-      - fijini-network
+      - avenor-network
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/system/health"]
       interval: 30s
@@ -66,10 +66,10 @@ services:
   # =============================================================================
   # postgres:
   #   image: postgres:15-alpine
-  #   container_name: fijini-db
+  #   container_name: avenor-db
   #   environment:
-  #     - POSTGRES_DB=fijini
-  #     - POSTGRES_USER=fijini_user
+  #     - POSTGRES_DB=avenor
+  #     - POSTGRES_USER=avenor_user
   #     - POSTGRES_PASSWORD=${DB_PASSWORD}
   #   volumes:
   #     - postgres_data:/var/lib/postgresql/data
@@ -77,28 +77,28 @@ services:
   #     - "5432:5432"
   #   restart: unless-stopped
   #   networks:
-  #     - fijini-network
+  #     - avenor-network
 
   # =============================================================================
   # Servicio Opcional: Redis (para caché y colas)
   # =============================================================================
   # redis:
   #   image: redis:7-alpine
-  #   container_name: fijini-redis
+  #   container_name: avenor-redis
   #   ports:
   #     - "6379:6379"
   #   volumes:
   #     - redis_data:/data
   #   restart: unless-stopped
   #   networks:
-  #     - fijini-network
+  #     - avenor-network
 
   # =============================================================================
   # Servicio Opcional: Prometheus (monitoreo)
   # =============================================================================
   # prometheus:
   #   image: prom/prometheus:latest
-  #   container_name: fijini-prometheus
+  #   container_name: avenor-prometheus
   #   ports:
   #     - "9090:9090"
   #   volumes:
@@ -109,14 +109,14 @@ services:
   #     - '--storage.tsdb.path=/prometheus'
   #   restart: unless-stopped
   #   networks:
-  #     - fijini-network
+  #     - avenor-network
 
   # =============================================================================
   # Servicio Opcional: Grafana (visualización)
   # =============================================================================
   # grafana:
   #   image: grafana/grafana:latest
-  #   container_name: fijini-grafana
+  #   container_name: avenor-grafana
   #   ports:
   #     - "3000:3000"
   #   environment:
@@ -127,10 +127,10 @@ services:
   #     - prometheus
   #   restart: unless-stopped
   #   networks:
-  #     - fijini-network
+  #     - avenor-network
 
 networks:
-  fijini-network:
+  avenor-network:
     driver: bridge
 
 volumes:
@@ -148,7 +148,7 @@ volumes:
 #
 # Ver logs:
 #   docker-compose logs -f
-#   docker-compose logs -f fijini-api
+#   docker-compose logs -f avenor-api
 #
 # Detener servicios:
 #   docker-compose down
@@ -161,11 +161,11 @@ volumes:
 #   docker-compose up -d --build
 #
 # Escalar servicios:
-#   docker-compose up -d --scale fijini-api=3
+#   docker-compose up -d --scale avenor-api=3
 #
 # Verificar estado:
 #   docker-compose ps
 #
 # Ejecutar comando en contenedor:
-#   docker-compose exec fijini-api bash
-#   docker-compose exec fijini-api python scripts/init_db.py
+#   docker-compose exec avenor-api bash
+#   docker-compose exec avenor-api python scripts/init_db.py
