@@ -21,7 +21,7 @@ from backend.services.sqlite_path import normalize_sqlite_path
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_DB_PATH = os.getenv("DATABASE_PATH", "database/fijini.db")
+DEFAULT_DB_PATH = os.getenv("DATABASE_PATH", "database/avenor.db")
 DEFAULT_MAX_API_CALLS = 100
 # Rate-limit delay between API calls (seconds).
 API_CALL_DELAY_SECONDS = 1.0
@@ -157,7 +157,7 @@ def main() -> None:
     parser.add_argument(
         "--db-path",
         default=DEFAULT_DB_PATH,
-        help="Path to SQLite database (default: DATABASE_PATH env or database/fijini.db)",
+        help="Path to SQLite database (default: DATABASE_PATH env or database/avenor.db)",
     )
     parser.add_argument(
         "--max-api-calls",

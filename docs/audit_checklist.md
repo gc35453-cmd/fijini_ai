@@ -1,4 +1,4 @@
-# Checklist Ejecutable de Auditoria (Fijini.ai)
+# Checklist Ejecutable de Auditoria (Avenor.ai)
 
 ## 0) Preparacion
 
@@ -12,7 +12,7 @@ pwd
 - [ ] Definir ruta DB (si aplica):
 
 ```bash
-export DB_PATH=database/fijini.db
+export DB_PATH=database/avenor.db
 ```
 
 - [ ] Generar snapshot de metricas base:
@@ -60,10 +60,12 @@ Objetivo: confirmar edge + calibracion en historico.
 - [ ] Correr backtest reproducible:
 
 ```bash
+AUDIT_END_DATE="$(sqlite3 "${DB_PATH}" 'select max(snapshot_date) from prematch_value_signals;')"
+
 ./.venv/bin/python scripts/backtest.py \
   --db "${DB_PATH}" \
   --start-date 2026-02-07 \
-  --end-date 2026-02-18 \
+  --end-date "${AUDIT_END_DATE}" \
   --output docs/audit_artifacts/backtest_latest.json
 ```
 
@@ -108,10 +110,11 @@ curl -sS -X POST "http://localhost:8000/papertrade/settle" \
 - [ ] Ejecutar E2E controlado en copia de DB (opcional, recomendado para integridad):
 
 ```bash
-DB_SRC=database/fijini.db \
-DB_COPY=/tmp/fijini_e2e.db \
+export SNAPSHOT_DATE="$(sqlite3 "${DB_PATH}" 'select max(snapshot_date) from prematch_value_signals;')"
+
+DB_SRC=database/avenor.db \
+DB_COPY=/tmp/avenor_e2e.db \
 PORT=8001 \
-SNAPSHOT_DATE=2026-02-18 \
 EMAIL=dev@local.com \
 PASS=devpass123 \
 bash scripts/e2e_papertrade_controlled.sh
@@ -161,7 +164,7 @@ Objetivo: validar operacion en tiempo real sin riesgo financiero.
 - [ ] Programar muestreo continuo (cron):
 
 ```bash
-* * * * * cd /home/gaston/projects/Fijini_ai_web && ./.venv/bin/python scripts/collect_system_health.py --url http://localhost:8000/health --output docs/audit_artifacts/health_checks.csv >> /tmp/fijini_health.log 2>&1
+* * * * * cd /home/gaston/projects/Avenor_ai_web && ./.venv/bin/python scripts/collect_system_health.py --url http://localhost:8000/health --output docs/audit_artifacts/health_checks.csv >> /tmp/avenor_health.log 2>&1
 ```
 
 - [ ] Implementar fuente shadow dedicada (placeholder actual):
@@ -229,4 +232,3 @@ Objetivo: habilitar capital minimo bajo hard-limits.
 - [ ] `NO APTO` si cualquier fase activa queda en `NO-GO` o con metricas hard pendientes.
 - [ ] `APTO CON RESTRICCIONES` si Fases 1-3 estan en `GO` y fase 4 esta en cierre controlado sin breaches.
 - [ ] `APTO` solo si Fases 1-5 estan en `GO`.
-

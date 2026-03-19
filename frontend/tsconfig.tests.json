@@ -12,6 +12,8 @@
     "sourceMap": false
   },
   "include": [
+    "src/lib/apiClient.ts",
+    "src/store/authStore.ts",
     "src/api/pipeline.ts",
     "src/types/index.ts",
     "src/features/partidos/viewModels.ts",

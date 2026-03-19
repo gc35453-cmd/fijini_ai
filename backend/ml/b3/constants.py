@@ -7,13 +7,13 @@ B3_V1_SCHEMA_VERSION = "b3_v1"
 DEFAULT_WINDOWS: Tuple[int, ...] = (5, 10)
 NO_HISTORY_DAYS_SINCE_LAST_MATCH = 999.0
 
-TARGET_MARKET_IDS: Tuple[int, ...] = (1, 5, 8)
+TARGET_MARKET_IDS: Tuple[int, ...] = (1, 5, 8, 10, 45, 80, 31)
 
 # Supported league IDs for one-hot encoding (order matters for feature positions).
 SUPPORTED_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88)
 
-# Leagues used for training (excludes leagues with insufficient fixture statistics).
-TRAINING_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135)
+# Leagues used for training.
+TRAINING_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88)
 
 # ---------------------------------------------------------------------------
 # Stat names produced by build_team_window_features (suffix = _last_{N}).
@@ -148,5 +148,25 @@ MARKET_CLASS_CONTRACTS: Dict[int, Dict[str, object]] = {
         "class_order": ["yes", "no"],
         "label_to_int": {"yes": 0, "no": 1},
         "int_to_label": {"0": "yes", "1": "no"},
+    },
+    10: {
+        "class_order": ["home_draw", "home_away", "draw_away"],
+        "label_to_int": {"home_draw": 0, "home_away": 1, "draw_away": 2},
+        "int_to_label": {"0": "home_draw", "1": "home_away", "2": "draw_away"},
+    },
+    45: {
+        "class_order": ["over", "under"],
+        "label_to_int": {"over": 0, "under": 1},
+        "int_to_label": {"0": "over", "1": "under"},
+    },
+    80: {
+        "class_order": ["over", "under"],
+        "label_to_int": {"over": 0, "under": 1},
+        "int_to_label": {"0": "over", "1": "under"},
+    },
+    31: {
+        "class_order": ["home_cover", "away_cover"],
+        "label_to_int": {"home_cover": 0, "away_cover": 1},
+        "int_to_label": {"0": "home_cover", "1": "away_cover"},
     },
 }

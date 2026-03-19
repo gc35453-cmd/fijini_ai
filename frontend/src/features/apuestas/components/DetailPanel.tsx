@@ -66,7 +66,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
 
   const handleShare = async () => {
     const url = window.location.href;
-    const title = `Fijini.ai - ${opportunity.homeTeam.name} vs ${opportunity.awayTeam.name}`;
+    const title = `Avenor.ai - ${opportunity.homeTeam.name} vs ${opportunity.awayTeam.name}`;
     const text = `${opportunity.pick} (${opportunity.league})`;
 
     const tryClipboard = async () => {

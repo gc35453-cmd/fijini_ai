@@ -85,7 +85,7 @@ def test_system_info_ok(client):
         assert "detalle" in data
         return
 
-    assert data.get("sistema") == "Fijini.ai"
+    assert data.get("sistema") == "Avenor.ai"
     assert data.get("version") == "2.0.0"
     assert "descripcion" in data
 

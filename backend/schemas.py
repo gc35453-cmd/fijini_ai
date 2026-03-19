@@ -92,9 +92,10 @@ class UsuarioBase(BaseModel):
     @field_validator("email")
     @classmethod
     def validate_email(cls, value: str) -> str:
-        if not EMAIL_REGEX.match(value):
+        normalized = str(value).strip().lower()
+        if not EMAIL_REGEX.match(normalized):
             raise ValueError("Formato de email inválido")
-        return value
+        return normalized
 
 
 class UsuarioCreate(UsuarioBase):

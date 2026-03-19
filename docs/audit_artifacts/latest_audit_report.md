@@ -1,6 +1,6 @@
 # Estado de Auditoria Tecnica + Cuantitativa
 
-- Ventana analizada: `2026-02-07 -> 2026-02-18`
+- Ventana analizada: `2026-02-07 -> 2026-03-16`
 - Recomendacion final: **NO APTO**
 
 ## Fases (Go/No-Go)
@@ -15,10 +15,10 @@
 
 | Fase | Metrica | Valor actual | Umbral | Estado |
 | --- | --- | --- | --- | --- |
-| Fase 1 - Calidad de Datos | Senales disponibles | 359 | >= 1000 | FAIL |
-| Fase 1 - Calidad de Datos | Cobertura de datos completos | 10.31% | >= 98.50% | FAIL |
-| Fase 1 - Calidad de Datos | Tasa global de nulos | 16.53% | <= 1.00% | FAIL |
-| Fase 1 - Calidad de Datos | Freshness de senales (horas) | 53.71 h | <= 24.00 h | FAIL |
+| Fase 1 - Calidad de Datos | Senales disponibles | 1926 | >= 1000 | OK |
+| Fase 1 - Calidad de Datos | Cobertura de datos completos | 4.83% | >= 98.50% | FAIL |
+| Fase 1 - Calidad de Datos | Tasa global de nulos | 16.16% | <= 1.00% | FAIL |
+| Fase 1 - Calidad de Datos | Freshness de senales (horas) | 31.43 h | <= 24.00 h | FAIL |
 | Fase 2 - Validacion Offline/Backtest | Muestra de apuestas backtest | 3 | >= 500 | FAIL |
 | Fase 2 - Validacion Offline/Backtest | ROI neto offline | 60.67% | >= 3.00% | OK |
 | Fase 2 - Validacion Offline/Backtest | Hit rate offline | 33.33% | >= 50.00% | FAIL |
@@ -26,14 +26,14 @@
 | Fase 2 - Validacion Offline/Backtest | Max drawdown offline | 1.93% | <= 15.00% | OK |
 | Fase 2 - Validacion Offline/Backtest | Brier score offline | 0.324042 | <= 0.220000 | FAIL |
 | Fase 2 - Validacion Offline/Backtest | ECE offline | 0.549045 | <= 0.040000 | FAIL |
-| Fase 3 - Paper Trading Controlado | Apuestas liquidadas paper | 13 | >= 150 | FAIL |
-| Fase 3 - Paper Trading Controlado | ROI neto paper | -6.15% | >= 2.00% | FAIL |
-| Fase 3 - Paper Trading Controlado | Hit rate paper | 46.15% | >= 50.00% | FAIL |
-| Fase 3 - Paper Trading Controlado | CLV medio paper | pendiente | >= 0.30% | PENDIENTE |
-| Fase 3 - Paper Trading Controlado | Beat close rate paper | pendiente | >= 53.00% | PENDIENTE |
+| Fase 3 - Paper Trading Controlado | Apuestas liquidadas paper | 42 | >= 150 | FAIL |
+| Fase 3 - Paper Trading Controlado | ROI neto paper | -11.16% | >= 2.00% | FAIL |
+| Fase 3 - Paper Trading Controlado | Hit rate paper | 33.33% | >= 50.00% | FAIL |
+| Fase 3 - Paper Trading Controlado | CLV medio paper | 0.27% | >= 0.30% | FAIL |
+| Fase 3 - Paper Trading Controlado | Beat close rate paper | 13.33% | >= 53.00% | FAIL |
 | Fase 3 - Paper Trading Controlado | Max drawdown paper | 5.19% | <= 12.00% | OK |
-| Fase 3 - Paper Trading Controlado | Brier score paper | 0.283418 | <= 0.210000 | FAIL |
-| Fase 3 - Paper Trading Controlado | ECE paper | 0.348577 | <= 0.035000 | FAIL |
+| Fase 3 - Paper Trading Controlado | Brier score paper | 0.236659 | <= 0.210000 | FAIL |
+| Fase 3 - Paper Trading Controlado | ECE paper | 0.192522 | <= 0.035000 | FAIL |
 | Fase 3 - Paper Trading Controlado | Disponibilidad operacional | pendiente | >= 99.00% | PENDIENTE |
 | Fase 3 - Paper Trading Controlado | Tasa de errores operativos | pendiente | <= 2.00% | PENDIENTE |
 | Fase 4 - Shadow-Live (sin dinero) | Apuestas shadow liquidadas | pendiente | >= 120 | PENDIENTE |

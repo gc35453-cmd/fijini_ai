@@ -17,9 +17,11 @@ function confidenceBadge(edge: number): { label: string; color: string } {
 
 interface PickCardProps {
   bet: PapertradeBetRow;
+  onClick?: () => void;
+  isSelected?: boolean;
 }
 
-export const PickCard: React.FC<PickCardProps> = ({ bet }) => {
+export const PickCard: React.FC<PickCardProps> = ({ bet, onClick, isSelected }) => {
   const matchName = bet.home_team && bet.away_team
     ? `${bet.home_team} vs ${bet.away_team}`
     : `Fixture #${bet.fixture_id}`;
@@ -31,7 +33,17 @@ export const PickCard: React.FC<PickCardProps> = ({ bet }) => {
   const badge = edgePct != null ? confidenceBadge(parseFloat(edgePct)) : null;
 
   return (
-    <div className="bg-card rounded-xl border border-border shadow-xl p-5 space-y-4 card-hover">
+    <div 
+      onClick={onClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onClick?.(); }}
+      className={`rounded-xl border shadow-xl p-5 space-y-4 transition-all cursor-pointer ${
+        isSelected 
+          ? "border-primary/50 bg-primary/5 shadow-[0_0_20px_hsl(var(--primary)/0.15)] ring-1 ring-primary/30" 
+          : "border-border bg-card hover:border-primary/30 hover:bg-white/5"
+      }`}
+    >
       {/* Header: match + league */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">

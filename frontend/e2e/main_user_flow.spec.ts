@@ -60,6 +60,24 @@ async function bootstrapAuth(page: Page) {
   });
 }
 
+async function expectLegacyStorageMigration(page: Page) {
+  await expect
+    .poll(async () =>
+      page.evaluate(() => ({
+        newSettings: window.localStorage.getItem("avenor.settings.v1"),
+        oldSettings: window.localStorage.getItem("fijini.settings.v1"),
+        newBankroll: window.localStorage.getItem("avenor.bankroll"),
+        oldBankroll: window.localStorage.getItem("fijini.bankroll"),
+      })),
+    )
+    .toEqual({
+      newSettings: JSON.stringify(SETTINGS),
+      oldSettings: null,
+      newBankroll: "1000",
+      oldBankroll: null,
+    });
+}
+
 test.use({
   viewport: { width: 1600, height: 1000 },
 });
@@ -313,6 +331,7 @@ test("flujo principal: Partidos -> Oportunidades -> Mis Apuestas -> Analisis IA"
   });
 
   await page.goto("/partidos");
+  await expectLegacyStorageMigration(page);
 
   await expect(page.getByRole("button", { name: "Próximos" })).toBeVisible();
   await expect(page.getByText(`Día operativo UTC: ${todayUtc}.`)).toBeVisible();

@@ -108,7 +108,7 @@ def exportar_analisis(
             ])
 
         output.seek(0)
-        filename = f"fijini_analisis_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.csv"
+        filename = f"avenor_analisis_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.csv"
 
         return StreamingResponse(
             iter([output.getvalue()]),

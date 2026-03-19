@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline backtest framework for Fijini.ai signal evaluation.
+"""Offline backtest framework for Avenor.ai signal evaluation.
 
 Simulates the full papertrade loop on historical data:
   1. For each matchday, build features using only prior data.
@@ -11,7 +11,7 @@ Simulates the full papertrade loop on historical data:
 
 Usage::
 
-    python scripts/backtest.py --db database/fijini.db \\
+    python scripts/backtest.py --db database/avenor.db \\
         --start-date 2025-08-01 --end-date 2026-01-31 \\
         --min-edge 0.03 --min-ev 0.02 --kelly-fraction 0.25
 """
@@ -56,8 +56,8 @@ SELECTION_LABELS = {
 
 
 def _parse_args() -> argparse.Namespace:
-    ap = argparse.ArgumentParser(description="Offline backtest for Fijini.ai signals")
-    ap.add_argument("--db", default=os.getenv("DATABASE_PATH", "database/fijini.db"))
+    ap = argparse.ArgumentParser(description="Offline backtest for Avenor.ai signals")
+    ap.add_argument("--db", default=os.getenv("DATABASE_PATH", "database/avenor.db"))
     ap.add_argument("--start-date", required=True, help="YYYY-MM-DD")
     ap.add_argument("--end-date", required=True, help="YYYY-MM-DD")
     ap.add_argument("--min-edge", type=float, default=DEFAULT_MIN_EDGE)

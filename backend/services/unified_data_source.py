@@ -1,5 +1,5 @@
 """
-Unified Data Source Proxy for Fijini.ai
+Unified Data Source Proxy for Avenor.ai
 
 This module acts as a proxy for all data ingestion across the platform.
 It interrogates the global config `DATA_SOURCE_MODE` and routes calls either

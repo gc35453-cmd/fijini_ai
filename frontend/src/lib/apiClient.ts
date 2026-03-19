@@ -19,10 +19,37 @@ export class ApiError extends Error {
   }
 }
 
-const rawBaseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined;
-const API_BASE_URL = rawBaseUrl && rawBaseUrl.trim().length > 0
-  ? rawBaseUrl.replace(/\/+$/, "")
-  : "http://localhost:8000";
+type BrowserLocationLike = Pick<Location, "hostname" | "origin" | "protocol">;
+
+export const resolveApiBaseUrl = (
+  rawBaseUrl: string | undefined,
+  location?: BrowserLocationLike,
+): string => {
+  const trimmed = rawBaseUrl?.trim();
+  if (trimmed) {
+    return trimmed.replace(/\/+$/, "");
+  }
+
+  if (location) {
+    const hostname = location.hostname.trim().toLowerCase();
+    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") {
+      return `${location.protocol}//${location.hostname}:8000`;
+    }
+    return location.origin.replace(/\/+$/, "");
+  }
+
+  return "http://localhost:8000";
+};
+
+const rawBaseUrl = (
+  import.meta as ImportMeta & {
+    env?: Record<string, string | undefined>;
+  }
+).env?.VITE_API_BASE_URL;
+const API_BASE_URL = resolveApiBaseUrl(
+  rawBaseUrl,
+  typeof window !== "undefined" ? window.location : undefined,
+);
 
 let authHandlers: AuthHandlers = {
   getToken: () => null,

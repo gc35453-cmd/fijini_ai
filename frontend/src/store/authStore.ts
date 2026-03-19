@@ -1,4 +1,4 @@
-import { apiClient, configureApiClient } from "../lib/apiClient";
+import { apiClient, configureApiClient } from "../lib/apiClient.js";
 import type { TokenResponse, Usuario } from "../types";
 
 export type AuthState = {
@@ -170,22 +170,29 @@ export const login = async (credentials: {
     params.set("client_secret", credentials.client_secret ?? "");
   }
 
-  const { data } = await apiClient.post<TokenResponse>(
-    "/usuarios/login",
-    params,
-    {
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    }
-  );
+  try {
+    const { data } = await apiClient.post<TokenResponse>(
+      "/usuarios/login",
+      params,
+      {
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      }
+    );
 
-  persistToken(data.access_token);
-  setState({ token: data.access_token });
-  const me = await refreshMe();
-  if (!me) {
-    logout();
-    throw new Error("Failed to refresh user after login.");
+    persistToken(data.access_token);
+    setState({ token: data.access_token });
+    const me = await refreshMe();
+    if (!me) {
+      logout();
+      throw new Error("Failed to refresh user after login.");
+    }
+    return data;
+  } catch (error) {
+    if (state.isLoading) {
+      setState({ isLoading: false });
+    }
+    throw error;
   }
-  return data;
 };
 
 export const authStore = {

@@ -442,7 +442,7 @@ def run_training(
 
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Train calibrated B2 models from local fixtures_results data.")
-    parser.add_argument("--db-path", default=os.getenv("DATABASE_PATH", "database/fijini.db"))
+    parser.add_argument("--db-path", default=os.getenv("DATABASE_PATH", "database/avenor.db"))
     parser.add_argument(
         "--artifact-dir",
         default=os.getenv("PAPERTRADE_B2_ARTIFACT_DIR", DEFAULT_ARTIFACT_DIR),

@@ -22,7 +22,7 @@ from typing import Dict
 
 log = logging.getLogger(__name__)
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
 
@@ -51,11 +51,29 @@ if ENV_DATABASE_URL:
 else:
     DB_FOLDER = os.path.join(BASE_DIR, "database")
     os.makedirs(DB_FOLDER, exist_ok=True)  # crea la carpeta si falta
-    DATABASE_PATH = os.path.join(DB_FOLDER, "fijini.db")
+    DATABASE_PATH = os.path.join(DB_FOLDER, "avenor.db")
     DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
 
 # === CONFIGURACIÓN DE SQLALCHEMY ===
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False, "timeout": 20},
+)
+
+
+@event.listens_for(engine, "connect")
+def _set_sqlite_pragmas(dbapi_conn, connection_record):
+    """Enable WAL journal mode and relaxed synchronous for concurrency.
+
+    WAL allows concurrent readers + one writer without blocking.
+    NORMAL synchronous is safe with WAL and reduces fsync overhead.
+    """
+    cursor = dbapi_conn.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL;")
+    cursor.execute("PRAGMA synchronous=NORMAL;")
+    cursor.close()
+
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
@@ -75,7 +93,7 @@ def _ensure_columns(cursor: sqlite3.Cursor, table: str, required: Dict[str, str]
 
 
 def init_db() -> None:
-    """Inicializa todas las tablas necesarias en fijini.db
+    """Inicializa todas las tablas necesarias en avenor.db
 
     Note: prematch_value_signals and fixtures_results tables are created
     by pipeline scripts (e.g. compute_prematch_value_signals.py,

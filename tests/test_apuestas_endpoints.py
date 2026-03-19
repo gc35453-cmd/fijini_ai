@@ -14,8 +14,8 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 
 if (BASE_DIR / "backend").exists():
     sys.path.insert(0, str(BASE_DIR))
-elif (BASE_DIR / "fijini_ai" / "backend").exists():
-    sys.path.insert(0, str(BASE_DIR / "fijini_ai"))
+elif (BASE_DIR / "avenor_ai" / "backend").exists():
+    sys.path.insert(0, str(BASE_DIR / "avenor_ai"))
 
 
 def _nuevo_email(sufijo: str) -> str:

@@ -21,9 +21,10 @@ from typing import Any, Dict, Iterable, List, Optional
 log = logging.getLogger(__name__)
 
 FINAL_STATUSES: set[str] = {"FT", "AET", "PEN"}
-# Stage-B safety switch: corners (45) stays computed in prematch_value_signals
-# but is excluded from pick candidates until dedicated baseline support lands.
-PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = (45,)
+# Safety switch: corners (45) and cards (80) excluded from picks until
+# dedicated ML models are trained. They use Pinnacle baseline devig only.
+# Markets 10 (DC) and 31 (AH) derive from Market 1 model — safe for picks.
+PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = (45, 80)
 
 # --- Risk thresholds ---
 # Picks with marginal edge (<3%) historically show negative ROI.
@@ -291,9 +292,11 @@ def pick_paper_bets(
     skipped_incomplete = 0
     skipped_correlated = 0
 
-    # Deduplicate by fixture_id: candidates are sorted by EV DESC, so the
-    # first candidate per fixture is already the best one.
-    fixture_bet_counts: Dict[int, int] = {}
+    # Deduplicate by (fixture_id, market_id): candidates are sorted by EV DESC,
+    # so the first candidate per fixture+market is already the best selection.
+    # This allows independent markets (e.g. Match Winner + O/U 2.5) on the same
+    # fixture while preventing duplicate selections within a single market.
+    fixture_market_bet_counts: Dict[tuple[int, int], int] = {}
 
     for r in candidates:
         # Min-edge/min-ev filters are numeric. If a candidate has NULL edge/ev,
@@ -303,8 +306,9 @@ def pick_paper_bets(
             continue
 
         fid = int(r["fixture_id"])
+        mid = int(r["market_id"])
         if max_bets_per_fixture > 0:
-            current_count = fixture_bet_counts.get(fid, 0)
+            current_count = fixture_market_bet_counts.get((fid, mid), 0)
             if current_count >= max_bets_per_fixture:
                 skipped_correlated += 1
                 continue
@@ -361,7 +365,7 @@ def pick_paper_bets(
         actually_inserted = int(cur.rowcount or 0)
         inserted += actually_inserted
         if actually_inserted > 0:
-            fixture_bet_counts[fid] = fixture_bet_counts.get(fid, 0) + 1
+            fixture_market_bet_counts[(fid, mid)] = fixture_market_bet_counts.get((fid, mid), 0) + 1
 
     skipped_existing = max(0, len(candidates) - skipped_incomplete - skipped_correlated - inserted)
 
@@ -492,10 +496,11 @@ def _selection_key_for_paper_bet(market_id: int, selection: str) -> str:
 
 
 def capture_closing_odds(conn: sqlite3.Connection) -> int:
-    """Populate closing_odds and CLV for pending bets that lack them.
+    """Populate closing_odds and CLV for bets that lack them.
 
     Uses the latest odds_snapshot for the bet's fixture/market/selection/bookmaker
-    as the closing line proxy.
+    as the closing line proxy.  Processes both unsettled and already-settled bets
+    so that historically settled bets can be backfilled with CLV.
     """
     conn.row_factory = sqlite3.Row
 
@@ -506,7 +511,6 @@ def capture_closing_odds(conn: sqlite3.Connection) -> int:
             SELECT id, fixture_id, market_id, selection, bookmaker_exec_id, odd_exec
             FROM paper_bets
             WHERE closing_odds IS NULL
-              AND result IS NULL
             ORDER BY id ASC
             """
         ).fetchall()
@@ -671,7 +675,7 @@ def fetch_breakdown(conn: sqlite3.Connection, limit: int = 10) -> List[sqlite3.R
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default=os.getenv("DATABASE_PATH", "database/fijini.db"))
+    ap.add_argument("--db", default=os.getenv("DATABASE_PATH", "database/avenor.db"))
     ap.add_argument("--snapshot-date", default=None)
     ap.add_argument("--market-id", type=int, default=None)
     ap.add_argument("--min-edge", type=float, default=DEFAULT_MIN_EDGE)

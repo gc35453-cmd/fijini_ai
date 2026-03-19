@@ -1,7 +1,7 @@
-# Plan de Auditoria Tecnica + Cuantitativa (Fijini.ai)
+# Plan de Auditoria Tecnica + Cuantitativa (Avenor.ai)
 
-Fecha de corte: **2026-02-22**  
-Ventana de datos evaluada: **2026-02-07 a 2026-02-18**  
+Fecha de corte: **2026-03-18**  
+Ventana de datos evaluada: **2026-02-07 a 2026-03-16**  
 Fuente de evidencia actual: `docs/audit_artifacts/latest_audit_report.json` (generado con `scripts/audit_metrics.py`).
 
 ## Resumen Ejecutivo (1 pagina)
@@ -9,10 +9,10 @@ Fuente de evidencia actual: `docs/audit_artifacts/latest_audit_report.json` (gen
 Estado actual de habilitacion a dinero real: **NO APTO**.
 
 Motivos de bloqueo (Go/No-Go):
-- Fase 1 (Calidad de datos): `NO-GO` por cobertura baja (10.31%), nulos altos (16.53%), y freshness >24h.
+- Fase 1 (Calidad de datos): `NO-GO` por cobertura baja (4.83%), nulos altos (16.16%), y freshness >24h (31.43h).
 - Fase 2 (Offline/backtest): `NO-GO` por muestra insuficiente (3 apuestas) y mala calibracion (Brier/ECE fuera de umbral).
-- Fase 3 (Paper controlado): `NO-GO` por ROI negativo, hit rate bajo, calibracion fuera de umbral y CLV aun sin evidencia.
-- Fase 4 (Shadow-live) y Fase 5 (Real limitado): `NO-GO` por falta de dataset operativo dedicado y ausencia de series historicas requeridas.
+- Fase 3 (Paper controlado): `NO-GO` por ROI negativo (-11.16%), hit rate bajo (33.33%), calibracion fuera de umbral y CLV/beat-close medidos pero aun por debajo del gate (0.27% y 13.33%).
+- Fase 4 (Shadow-live) y Fase 5 (Real limitado): `NO-GO` por ausencia de `shadow_bets`, health checks persistidos y series historicas reales requeridas.
 
 Decision de riesgo:
 - No se recomienda mover capital real hasta cerrar brechas de calidad de datos, calibracion y observabilidad operativa.
@@ -178,7 +178,7 @@ Comando principal (calcula todas las metricas requeridas y Go/No-Go):
 
 ```bash
 ./.venv/bin/python scripts/audit_metrics.py \
-  --db database/fijini.db \
+  --db database/avenor.db \
   --output-json docs/audit_artifacts/latest_audit_report.json \
   --output-md docs/audit_artifacts/latest_audit_report.md
 ```
@@ -186,11 +186,13 @@ Comando principal (calcula todas las metricas requeridas y Go/No-Go):
 Backtest offline reproducible (evidencia adicional):
 
 ```bash
+AUDIT_END_DATE="$(sqlite3 database/avenor.db 'select max(snapshot_date) from prematch_value_signals;')"
+
 ./.venv/bin/python scripts/backtest.py \
-  --db database/fijini.db \
+  --db database/avenor.db \
   --start-date 2026-02-07 \
-  --end-date 2026-02-18 \
-  --output docs/audit_artifacts/backtest_2026-02-22.json
+  --end-date "${AUDIT_END_DATE}" \
+  --output docs/audit_artifacts/backtest_latest.json
 ```
 
 Recoleccion de disponibilidad/errores operativos:
@@ -204,15 +206,15 @@ Recoleccion de disponibilidad/errores operativos:
 Ejemplo cron (cada minuto):
 
 ```bash
-* * * * * cd /home/gaston/projects/Fijini_ai_web && ./.venv/bin/python scripts/collect_system_health.py --url http://localhost:8000/health --output docs/audit_artifacts/health_checks.csv >> /tmp/fijini_health.log 2>&1
+* * * * * cd /home/gaston/projects/Avenor_ai_web && ./.venv/bin/python scripts/collect_system_health.py --url http://localhost:8000/health --output docs/audit_artifacts/health_checks.csv >> /tmp/avenor_health.log 2>&1
 ```
 
 ---
 
 ## Placeholders de Datos Faltantes y Como Recolectarlos
 
-- `paper_avg_clv`, `paper_beat_close_rate`: **pendiente** por falta de `clv` poblado.
-  - Recoleccion: ejecutar settling diario para capturar closing odds antes de liquidar (`/papertrade/settle`) y validar que `paper_bets.clv` deje de estar nulo.
+- `paper_avg_clv`, `paper_beat_close_rate`: **ya medidos**, pero aun debajo de umbral (`0.27%` y `13.33%` con `30` muestras de CLV).
+  - Recoleccion: seguir capturando closing odds en cada settling diario (`/papertrade/settle`) para aumentar muestra y monitorear la serie rolling.
 - `availability`, `operational_error_rate`, `health_latency_p95_ms`: **pendiente** por ausencia de `docs/audit_artifacts/health_checks.csv`.
   - Recoleccion: activar `scripts/collect_system_health.py` via cron/systemd.
 - `shadow_*`: **pendiente** por ausencia de tabla `shadow_bets`.
@@ -224,14 +226,14 @@ Ejemplo cron (cada minuto):
 
 ## Tabla Unica: Metrica / Valor Actual / Umbral / Estado
 
-Fuente: `docs/audit_artifacts/latest_audit_report.md` generado el **2026-02-22T01:01Z**.
+Fuente: `docs/audit_artifacts/latest_audit_report.md` generado el **2026-03-18T03:26Z**.
 
 | Fase | Metrica | Valor actual | Umbral | Estado |
 | --- | --- | --- | --- | --- |
-| Fase 1 - Calidad de Datos | Senales disponibles | 359 | >= 1000 | FAIL |
-| Fase 1 - Calidad de Datos | Cobertura de datos completos | 10.31% | >= 98.50% | FAIL |
-| Fase 1 - Calidad de Datos | Tasa global de nulos | 16.53% | <= 1.00% | FAIL |
-| Fase 1 - Calidad de Datos | Freshness de senales (horas) | 53.67 h | <= 24.00 h | FAIL |
+| Fase 1 - Calidad de Datos | Senales disponibles | 1926 | >= 1000 | OK |
+| Fase 1 - Calidad de Datos | Cobertura de datos completos | 4.83% | >= 98.50% | FAIL |
+| Fase 1 - Calidad de Datos | Tasa global de nulos | 16.16% | <= 1.00% | FAIL |
+| Fase 1 - Calidad de Datos | Freshness de senales (horas) | 31.43 h | <= 24.00 h | FAIL |
 | Fase 2 - Validacion Offline/Backtest | Muestra de apuestas backtest | 3 | >= 500 | FAIL |
 | Fase 2 - Validacion Offline/Backtest | ROI neto offline | 60.67% | >= 3.00% | OK |
 | Fase 2 - Validacion Offline/Backtest | Hit rate offline | 33.33% | >= 50.00% | FAIL |
@@ -239,14 +241,14 @@ Fuente: `docs/audit_artifacts/latest_audit_report.md` generado el **2026-02-22T0
 | Fase 2 - Validacion Offline/Backtest | Max drawdown offline | 1.93% | <= 15.00% | OK |
 | Fase 2 - Validacion Offline/Backtest | Brier score offline | 0.324042 | <= 0.220000 | FAIL |
 | Fase 2 - Validacion Offline/Backtest | ECE offline | 0.549045 | <= 0.040000 | FAIL |
-| Fase 3 - Paper Trading Controlado | Apuestas liquidadas paper | 13 | >= 150 | FAIL |
-| Fase 3 - Paper Trading Controlado | ROI neto paper | -6.15% | >= 2.00% | FAIL |
-| Fase 3 - Paper Trading Controlado | Hit rate paper | 46.15% | >= 50.00% | FAIL |
-| Fase 3 - Paper Trading Controlado | CLV medio paper | pendiente | >= 0.30% | PENDIENTE |
-| Fase 3 - Paper Trading Controlado | Beat close rate paper | pendiente | >= 53.00% | PENDIENTE |
+| Fase 3 - Paper Trading Controlado | Apuestas liquidadas paper | 42 | >= 150 | FAIL |
+| Fase 3 - Paper Trading Controlado | ROI neto paper | -11.16% | >= 2.00% | FAIL |
+| Fase 3 - Paper Trading Controlado | Hit rate paper | 33.33% | >= 50.00% | FAIL |
+| Fase 3 - Paper Trading Controlado | CLV medio paper | 0.27% | >= 0.30% | FAIL |
+| Fase 3 - Paper Trading Controlado | Beat close rate paper | 13.33% | >= 53.00% | FAIL |
 | Fase 3 - Paper Trading Controlado | Max drawdown paper | 5.19% | <= 12.00% | OK |
-| Fase 3 - Paper Trading Controlado | Brier score paper | 0.283418 | <= 0.210000 | FAIL |
-| Fase 3 - Paper Trading Controlado | ECE paper | 0.348577 | <= 0.035000 | FAIL |
+| Fase 3 - Paper Trading Controlado | Brier score paper | 0.236659 | <= 0.210000 | FAIL |
+| Fase 3 - Paper Trading Controlado | ECE paper | 0.192522 | <= 0.035000 | FAIL |
 | Fase 3 - Paper Trading Controlado | Disponibilidad operacional | pendiente | >= 99.00% | PENDIENTE |
 | Fase 3 - Paper Trading Controlado | Tasa de errores operativos | pendiente | <= 2.00% | PENDIENTE |
 | Fase 4 - Shadow-Live (sin dinero) | Apuestas shadow liquidadas | pendiente | >= 120 | PENDIENTE |
@@ -278,4 +280,3 @@ Fuente: `docs/audit_artifacts/latest_audit_report.md` generado el **2026-02-22T0
 Justificacion ejecutiva:
 - Fases 1, 2 y 3 estan en `NO-GO` con fallas duras de calidad de datos, muestra minima, calibracion y performance paper.
 - Fases 4 y 5 no tienen evidencia operativa suficiente para evaluacion de riesgo real.
-

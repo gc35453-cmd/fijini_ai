@@ -1,4 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { readStorageWithLegacy, writeStorageAndClearLegacy } from "../lib/storage";
+import {
+  LEGACY_SETTINGS_KEYS,
+  LEGACY_THEME_KEYS,
+  SETTINGS_KEY,
+  THEME_KEY,
+} from "../lib/storageKeys";
 
 type Theme = "light" | "dark" | "system";
 
@@ -8,9 +15,6 @@ interface ThemeContextValue {
   /** The resolved theme after applying system preference */
   resolvedTheme: "light" | "dark";
 }
-
-const STORAGE_KEY = "fijini.theme";
-const LEGACY_SETTINGS_KEY = "fijini.settings.v1";
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
@@ -24,19 +28,19 @@ function getSystemTheme(): "light" | "dark" {
 function readStoredTheme(defaultTheme: Theme): Theme {
   if (typeof window === "undefined") return defaultTheme;
 
-  const stored = localStorage.getItem(STORAGE_KEY);
+  const stored = readStorageWithLegacy(window.localStorage, THEME_KEY, LEGACY_THEME_KEYS);
   if (stored === "light" || stored === "dark" || stored === "system") {
     return stored;
   }
 
-  // Migrate legacy settings.darkMode → fijini.theme
+  // Migrate legacy settings.darkMode -> avenor.theme
   try {
-    const legacy = localStorage.getItem(LEGACY_SETTINGS_KEY);
+    const legacy = readStorageWithLegacy(window.localStorage, SETTINGS_KEY, LEGACY_SETTINGS_KEYS);
     if (legacy) {
       const parsed = JSON.parse(legacy);
       if (typeof parsed.darkMode === "boolean") {
         const migrated: Theme = parsed.darkMode ? "dark" : "light";
-        localStorage.setItem(STORAGE_KEY, migrated);
+        writeStorageAndClearLegacy(window.localStorage, THEME_KEY, migrated, LEGACY_THEME_KEYS);
         return migrated;
       }
     }
@@ -74,7 +78,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
   });
 
   const setTheme = (newTheme: Theme) => {
-    localStorage.setItem(STORAGE_KEY, newTheme);
+    writeStorageAndClearLegacy(window.localStorage, THEME_KEY, newTheme, LEGACY_THEME_KEYS);
     setThemeState(newTheme);
   };
 

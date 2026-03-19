@@ -81,7 +81,7 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
                 Apariencia &amp; UX
               </h3>
               <p className="text-xs text-muted-foreground mt-1">
-                Ajustes visuales que afectan a toda la interfaz de Fijini.ai.
+                Ajustes visuales que afectan a toda la interfaz de Avenor.ai.
               </p>
             </div>
             <span className="px-2 py-1 rounded-full bg-secondary text-[11px] text-muted-foreground border border-border">
@@ -181,7 +181,7 @@ const SettingsGeneralSection: React.FC<SettingsGeneralSectionProps> = ({
               Comportamiento de la app
             </h3>
             <p className="text-xs text-muted-foreground mt-1">
-              Define cómo responde Fijini.ai cuando entras al sistema.
+              Define cómo responde Avenor.ai cuando entras al sistema.
             </p>
           </div>
 
@@ -554,7 +554,7 @@ export const SettingsPage: React.FC = () => {
                   Settings &amp; Admin
                 </h2>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Ajusta el comportamiento de Fijini.ai y administra el motor
+                  Ajusta el comportamiento de Avenor.ai y administra el motor
                   de Machine Learning.
                 </p>
               </div>

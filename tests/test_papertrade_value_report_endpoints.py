@@ -42,7 +42,7 @@ def _insert_snapshot(
 ) -> None:
     conn.execute(
         """
-        INSERT INTO odds_snapshots (
+        INSERT OR REPLACE INTO odds_snapshots (
             fixture_id,
             market_id,
             market_key,
@@ -52,11 +52,12 @@ def _insert_snapshot(
             bookmaker_id,
             bookmaker_name,
             odds,
+            odds_hash,
             captured_at_utc,
             is_closing,
             source,
             raw_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             fixture_id,
@@ -73,6 +74,7 @@ def _insert_snapshot(
             bookmaker_id,
             "1xBet",
             odds,
+            None,
             captured_at_utc,
             is_closing,
             source,
@@ -469,7 +471,7 @@ async def test_value_report_ignores_rows_outside_stage_b_scope(monkeypatch, tmp_
         )
         conn.execute(
             """
-            INSERT INTO odds_snapshots (
+            INSERT OR REPLACE INTO odds_snapshots (
                 fixture_id,
                 market_id,
                 market_key,
@@ -487,8 +489,8 @@ async def test_value_report_ignores_rows_outside_stage_b_scope(monkeypatch, tmp_
             """,
             (
                 fixture_id,
-                80,
-                "cards_ou",
+                99,
+                "unsupported_market",
                 4.5,
                 "over",
                 "Over 4.5",
@@ -503,7 +505,7 @@ async def test_value_report_ignores_rows_outside_stage_b_scope(monkeypatch, tmp_
         )
         conn.execute(
             """
-            INSERT INTO odds_snapshots (
+            INSERT OR REPLACE INTO odds_snapshots (
                 fixture_id,
                 market_id,
                 market_key,
@@ -521,8 +523,8 @@ async def test_value_report_ignores_rows_outside_stage_b_scope(monkeypatch, tmp_
             """,
             (
                 fixture_id,
-                80,
-                "cards_ou",
+                99,
+                "unsupported_market",
                 4.5,
                 "under",
                 "Under 4.5",

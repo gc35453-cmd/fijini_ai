@@ -95,6 +95,8 @@ def _create_papertrade_schema(conn: sqlite3.Connection) -> None:
             kickoff_utc TEXT NOT NULL,
             home_team TEXT NOT NULL,
             away_team TEXT NOT NULL,
+            home_team_logo TEXT,
+            away_team_logo TEXT,
             status TEXT NOT NULL,
             goals_home INTEGER,
             goals_away INTEGER,

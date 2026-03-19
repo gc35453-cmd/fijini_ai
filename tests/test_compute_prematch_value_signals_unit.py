@@ -21,10 +21,32 @@ def test_validate_operational_snapshot_date_accepts_utc_today() -> None:
     )
 
 
+def test_validate_operational_snapshot_date_accepts_1_day_old() -> None:
+    now_utc = datetime(2026, 2, 23, 10, 0, tzinfo=timezone.utc)
+    assert (
+        compute_signals._validate_operational_snapshot_date("2026-02-22", now_utc=now_utc)
+        == "2026-02-22"
+    )
+
+
+def test_validate_operational_snapshot_date_accepts_3_day_old() -> None:
+    now_utc = datetime(2026, 2, 25, 10, 0, tzinfo=timezone.utc)
+    assert (
+        compute_signals._validate_operational_snapshot_date("2026-02-22", now_utc=now_utc)
+        == "2026-02-22"
+    )
+
+
 def test_validate_operational_snapshot_date_rejects_stale_snapshot() -> None:
+    now_utc = datetime(2026, 2, 26, 10, 0, tzinfo=timezone.utc)
+    with pytest.raises(SystemExit, match=r"Stale snapshot_date.*4 days old"):
+        compute_signals._validate_operational_snapshot_date("2026-02-22", now_utc=now_utc)
+
+
+def test_validate_operational_snapshot_date_rejects_future_snapshot() -> None:
     now_utc = datetime(2026, 2, 22, 10, 0, tzinfo=timezone.utc)
-    with pytest.raises(SystemExit, match=r"must match UTC today 2026-02-22"):
-        compute_signals._validate_operational_snapshot_date("2026-02-21", now_utc=now_utc)
+    with pytest.raises(SystemExit, match=r"in the future"):
+        compute_signals._validate_operational_snapshot_date("2026-02-23", now_utc=now_utc)
 
 
 def test_validate_operational_snapshot_date_rejects_invalid_format() -> None:
@@ -68,7 +90,7 @@ def _insert_snapshot(
 ) -> None:
     conn.execute(
         """
-        INSERT INTO odds_snapshots (
+        INSERT OR REPLACE INTO odds_snapshots (
             fixture_id,
             market_id,
             market_key,
@@ -218,18 +240,18 @@ def test_get_latest_snapshot_date_reads_odds_snapshots_with_stage_b_filters() ->
         captured_at_utc="2026-02-19T02:00:00Z",
         source="other_source",
     )
-    # Ignored by market filter.
+    # Ignored by market filter (market 99 is not a target market).
     conn.execute(
         """
-        INSERT INTO odds_snapshots (
+        INSERT OR REPLACE INTO odds_snapshots (
             fixture_id, market_id, market_key, line, selection_key, provider_selection,
             bookmaker_id, bookmaker_name, odds, captured_at_utc, is_closing, source, raw_json
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             9004,
-            80,
-            "cards_ou",
+            99,
+            "unknown_market",
             4.5,
             "over",
             "Over 4.5",

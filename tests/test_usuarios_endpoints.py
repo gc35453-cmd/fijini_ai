@@ -138,6 +138,43 @@ def test_login_password_incorrecta(client):
     assert "Credenciales inválidas" in data["detail"]
 
 
+def test_login_email_case_insensitive(client):
+    """Login must accept the same email regardless of casing."""
+    email = _nuevo_email("login_casefold")
+    password = "PassCaseFold123"
+
+    resp_reg = _registrar_usuario(client, email.upper(), password)
+    assert resp_reg.status_code == 200, resp_reg.text
+
+    resp_login = _login_usuario(client, email.lower(), password)
+    assert resp_login.status_code == 200, resp_login.text
+
+
+def test_login_password_trim_matches_registration(client):
+    """Login trims surrounding password whitespace to match registration semantics."""
+    email = _nuevo_email("login_trimmed_password")
+    password = "PassTrim123"
+
+    resp_reg = _registrar_usuario(client, email, f"  {password}  ")
+    assert resp_reg.status_code == 200, resp_reg.text
+
+    resp_login = _login_usuario(client, email, f"  {password}  ")
+    assert resp_login.status_code == 200, resp_login.text
+
+
+def test_registro_email_duplicado_case_insensitive(client):
+    """Registration must reject the same email with different casing."""
+    email = _nuevo_email("registro_casefold")
+
+    resp1 = _registrar_usuario(client, email.upper())
+    assert resp1.status_code == 200, resp1.text
+
+    resp2 = _registrar_usuario(client, email.lower())
+    assert resp2.status_code == 400, resp2.text
+    data2 = resp2.json()
+    assert "ya está registrado" in data2["detail"]
+
+
 # -------------------------------------------------------------------
 # TESTS: /usuarios/me
 # -------------------------------------------------------------------

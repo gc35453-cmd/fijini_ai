@@ -18,6 +18,7 @@ from backend.papertrade_scope import TARGET_MARKET_IDS
 from backend.schemas import WarningReason
 from backend.services.papertrade_b2_model_registry import get_market_bundle
 from backend.services import recommendation_guardrails_metrics
+from backend.devig import power_devig
 from backend.utils import _to_utc_datetime
 
 _logger = logging.getLogger(__name__)
@@ -55,21 +56,35 @@ REQUIRED_SELECTIONS_BY_MARKET: Dict[int, Tuple[str, ...]] = {
     1: ("home", "draw", "away"),
     5: ("over", "under"),
     8: ("yes", "no"),
+    10: ("home_draw", "home_away", "draw_away"),
+    31: ("home_cover", "away_cover"),
     45: ("over", "under"),
+    80: ("over", "under"),
 }
 SELECTION_ORDER_BY_MARKET: Dict[int, Dict[str, int]] = {
     1: {"home": 0, "draw": 1, "away": 2},
     5: {"over": 0, "under": 1},
     8: {"yes": 0, "no": 1},
+    10: {"home_draw": 0, "home_away": 1, "draw_away": 2},
+    31: {"home_cover": 0, "away_cover": 1},
     45: {"over": 0, "under": 1},
+    80: {"over": 0, "under": 1},
 }
 MODEL_ADJUSTMENTS: Dict[int, Dict[str, float]] = {
     1: {"home": 0.02, "draw": -0.01, "away": -0.01},
     5: {"over": 0.015, "under": -0.015},
     8: {"yes": 0.01, "no": -0.01},
+    10: {"home_draw": 0.01, "home_away": 0.0, "draw_away": -0.01},
+    31: {"home_cover": 0.01, "away_cover": -0.01},
     45: {"over": 0.01, "under": -0.01},
+    80: {"over": 0.01, "under": -0.01},
 }
+# Markets that have dedicated B2/B3 ML models.
 B2_MODEL_MARKET_IDS: Tuple[int, ...] = (1, 5, 8)
+# Markets derived mathematically from Market 1 probabilities (no dedicated model).
+DERIVED_FROM_MARKET_1: Tuple[int, ...] = (10,)
+# Markets that use baseline bookmaker devig (like Market 45).
+BASELINE_DEVIG_MARKET_IDS: Tuple[int, ...] = (45, 80, 31)
 MARKET_45_BASELINE_BOOKMAKER_ID = 4  # Pinnacle
 MARKET_45_FALLBACK_REASON = "HEURISTIC_ONLY_MARKET_45"
 DEFAULT_MAX_SNAPSHOT_AGE_MINUTES: int = 240
@@ -168,6 +183,55 @@ def _compute_heuristic_model_probs(market_id: int, devig_probs: Dict[str, float]
     for selection_key, prob in devig_probs.items():
         adjusted[selection_key] = float(prob) + float(adjustments.get(selection_key, 0.0))
     return _normalize_probabilities(adjusted)
+
+
+def _derive_double_chance_probs(match_winner_probs: Dict[str, float]) -> Dict[str, float]:
+    """Derive Double Chance probabilities from Match Winner (Market 1) model output.
+
+    P(home_draw) = P(home) + P(draw)
+    P(home_away) = P(home) + P(away)
+    P(draw_away) = P(draw) + P(away)
+    """
+    p_home = float(match_winner_probs.get("home", 0.0))
+    p_draw = float(match_winner_probs.get("draw", 0.0))
+    p_away = float(match_winner_probs.get("away", 0.0))
+    return _normalize_probabilities({
+        "home_draw": p_home + p_draw,
+        "home_away": p_home + p_away,
+        "draw_away": p_draw + p_away,
+    })
+
+
+def _derive_asian_handicap_probs(
+    match_winner_probs: Dict[str, float],
+    line: Optional[float],
+) -> Dict[str, float]:
+    """Derive Asian Handicap probabilities from Match Winner model output.
+
+    Uses exp_decay_goal_diff-inspired approach: the model's home/away
+    probabilities encode expected goal superiority. The handicap line
+    shifts this expectation.
+    """
+    p_home = float(match_winner_probs.get("home", 0.0))
+    p_draw = float(match_winner_probs.get("draw", 0.0))
+    p_away = float(match_winner_probs.get("away", 0.0))
+
+    if line is None:
+        return {"home_cover": 0.5, "away_cover": 0.5}
+
+    # Home strength proxy: P(home) - P(away) maps to expected goal diff
+    strength_diff = p_home - p_away
+    # Negative line means home is favored (must win by >line), positive means underdog
+    # Adjust home cover probability based on line
+    # At line=0, home_cover ~ P(home) + 0.5*P(draw)
+    base_home_cover = p_home + 0.5 * p_draw
+    # Each 0.5 goal of handicap shifts probability ~12-15%
+    line_adjustment = float(line) * 0.13
+    home_cover_prob = max(0.01, min(0.99, base_home_cover + line_adjustment))
+    return _normalize_probabilities({
+        "home_cover": home_cover_prob,
+        "away_cover": 1.0 - home_cover_prob,
+    })
 
 
 def _reason_with_provenance(reason: str, *, model_source: str, fallback_reason: Optional[str] = None) -> str:
@@ -585,12 +649,7 @@ def build_value_report(
 
         devig_by_selection: Dict[str, float] = {}
         if overround is not None and overround > 0:
-            for row in market_line_rows:
-                sel = str(row["selection_key"])
-                implied = implied_by_selection.get(sel)
-                if implied is None:
-                    continue
-                devig_by_selection[sel] = implied / overround
+            devig_by_selection = power_devig(implied_by_selection)
 
         market_id = int(key[1])
         heuristic_probs = _compute_heuristic_model_probs(market_id, devig_by_selection) if devig_by_selection else {}
@@ -598,18 +657,7 @@ def build_value_report(
         model_source = "heuristic_fallback"
         fallback_reason = "B2_MODEL_NOT_FOUND"
 
-        if market_id == 45:
-            baseline_provider = market_45_baseline_provider or _predict_market_45_probs_from_baseline
-            baseline_probs, baseline_error = baseline_provider(conn, int(key[0]), key[2], str(key[4]))
-            if baseline_probs:
-                model_probs = _normalize_probabilities(dict(baseline_probs))
-                model_source = "baseline_bookmaker_4"
-                fallback_reason = None
-            else:
-                model_probs = heuristic_probs
-                model_source = "heuristic_fallback"
-                fallback_reason = str(baseline_error or MARKET_45_FALLBACK_REASON)
-        elif market_id in B2_MODEL_MARKET_IDS:
+        if market_id in B2_MODEL_MARKET_IDS:
             predicted_probs, prediction_error = predict_b2_market_probs(
                 conn,
                 fixture_id=int(key[0]),
@@ -629,6 +677,52 @@ def build_value_report(
                 _sv = str((_bundle or {}).get("metadata", {}).get("schema_version", ""))
                 model_source = "calibrated_b3" if _sv in (B3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION) else "calibrated_b2"
                 fallback_reason = None
+        elif market_id in DERIVED_FROM_MARKET_1:
+            # Double Chance: derive from Market 1 model probabilities.
+            m1_probs, m1_error = predict_b2_market_probs(
+                conn, fixture_id=int(key[0]), market_id=1,
+            )
+            if m1_error is not None:
+                model_probs = heuristic_probs
+                model_source = "heuristic_fallback"
+                fallback_reason = f"MARKET_1_UNAVAILABLE: {m1_error}"
+            else:
+                _fix_league_id = _resolve_fixture_league_id(conn, int(key[0]))
+                m1_calibrated = _try_apply_recalibrator(
+                    dict(m1_probs or {}), market_id=1, league_id=_fix_league_id,
+                )
+                model_probs = _derive_double_chance_probs(m1_calibrated)
+                model_source = "derived_from_market_1"
+                fallback_reason = None
+        elif market_id == 31:
+            # Asian Handicap: derive from Market 1 + handicap line.
+            m1_probs, m1_error = predict_b2_market_probs(
+                conn, fixture_id=int(key[0]), market_id=1,
+            )
+            if m1_error is not None:
+                model_probs = heuristic_probs
+                model_source = "heuristic_fallback"
+                fallback_reason = f"MARKET_1_UNAVAILABLE: {m1_error}"
+            else:
+                _fix_league_id = _resolve_fixture_league_id(conn, int(key[0]))
+                m1_calibrated = _try_apply_recalibrator(
+                    dict(m1_probs or {}), market_id=1, league_id=_fix_league_id,
+                )
+                model_probs = _derive_asian_handicap_probs(m1_calibrated, key[2])
+                model_source = "derived_from_market_1"
+                fallback_reason = None
+        elif market_id in BASELINE_DEVIG_MARKET_IDS:
+            # Corners (45), Cards (80): use Pinnacle baseline devig.
+            baseline_provider = market_45_baseline_provider or _predict_market_45_probs_from_baseline
+            baseline_probs, baseline_error = baseline_provider(conn, int(key[0]), key[2], str(key[4]))
+            if baseline_probs:
+                model_probs = _normalize_probabilities(dict(baseline_probs))
+                model_source = "baseline_bookmaker_4"
+                fallback_reason = None
+            else:
+                model_probs = heuristic_probs
+                model_source = "heuristic_fallback"
+                fallback_reason = str(baseline_error or MARKET_45_FALLBACK_REASON)
         else:
             model_probs = heuristic_probs
             model_source = "heuristic_fallback"

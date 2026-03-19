@@ -124,3 +124,18 @@ run_manual_test.sh
 # SHAP reports (generated)
 ml_model/shap_reports/
 .claude/
+
+# ============================
+# 🤖 ARCHIVOS DE LA IA Y LOCALES
+# ============================
+.cocoindex_code/
+.mcp.json
+=1.0.0a16
+coco_wrapper.sh
+database/
+GEMINI.md
+Implementation_Plan.md
+docs/implementation_plan.md
+docs/AUDITORIA_TECNICA.md
+docs/FRONTEND_REDESIGN_PLAN.md
+

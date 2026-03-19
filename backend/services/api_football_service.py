@@ -7,7 +7,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import requests
 from fastapi import HTTPException, status
 
-from backend.services import api_cache_sqlite as api_cache
+from backend.services import api_cache_redis as api_cache
 from backend.utils import get_cached_data, set_cached_data
 from scripts.papertrade_value_signals import is_final_status
 

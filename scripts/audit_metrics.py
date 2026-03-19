@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compute technical + quantitative audit metrics for Fijini.ai.
+"""Compute technical + quantitative audit metrics for Avenor.ai.
 
 This script is read-only over the SQLite DB and produces:
 - JSON summary with current metrics
@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-DEFAULT_DB_PATH = "database/fijini.db"
+DEFAULT_DB_PATH = "database/avenor.db"
 DEFAULT_HEALTH_LOG = "docs/audit_artifacts/health_checks.csv"
 EPSILON = 1e-15
 

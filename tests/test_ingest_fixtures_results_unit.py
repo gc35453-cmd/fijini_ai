@@ -26,6 +26,8 @@ def test_create_fixtures_results_table_schema_smoke():
         "kickoff_utc",
         "home_team",
         "away_team",
+        "home_team_logo",
+        "away_team_logo",
         "status",
         "goals_home",
         "goals_away",

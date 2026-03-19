@@ -8,6 +8,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from backend.services.odds_snapshots_service import (  # noqa: E402
     canonicalize_provider_selection,
+    compute_odds_hash,
     ensure_odds_snapshots_schema,
     normalize_odds_payload,
     persist_odds_snapshots,
@@ -93,7 +94,7 @@ def test_normalize_odds_payload_maps_supported_bet_ids_and_keeps_only_ou_25():
         away_team="Borussia Dortmund",
     )
 
-    assert len(rows) == 11
+    assert len(rows) == 12
     by_market = {}
     for row in rows:
         by_market.setdefault(int(row["market_id"]), []).append(row)
@@ -102,7 +103,7 @@ def test_normalize_odds_payload_maps_supported_bet_ids_and_keeps_only_ou_25():
 
     assert set(by_market.keys()) == {1, 5, 8, 45, 80}
     assert {row["selection_key"] for row in by_market[1]} == {"home", "draw", "away"}
-    assert {row["line"] for row in by_market[5]} == {2.5}
+    assert {row["line"] for row in by_market[5]} == {2.5, 3.5}
     assert {row["selection_key"] for row in by_market[5]} == {"over", "under"}
     assert {row["selection_key"] for row in by_market[8]} == {"yes", "no"}
     assert {row["line"] for row in by_market[45]} == {9.5}
@@ -366,3 +367,184 @@ def test_sync_odds_for_fixture_ids_with_mocked_provider():
 
     count = conn.execute("SELECT COUNT(*) FROM odds_snapshots WHERE fixture_id = 5001").fetchone()[0]
     assert count == 3
+
+
+# ---------------------------------------------------------------------------
+# odds_hash tests
+# ---------------------------------------------------------------------------
+
+def test_compute_odds_hash_deterministic():
+    """Same odds value always produces the same hash."""
+    h1 = compute_odds_hash(1.95)
+    h2 = compute_odds_hash(1.95)
+    assert h1 == h2
+    assert len(h1) == 16
+
+
+def test_compute_odds_hash_different_for_different_odds():
+    assert compute_odds_hash(1.95) != compute_odds_hash(1.96)
+
+
+def _make_row(**overrides):
+    base = {
+        "fixture_id": 6001,
+        "market_id": 1,
+        "market_key": "match_1x2",
+        "line": None,
+        "selection_key": "home",
+        "provider_selection": "Home",
+        "bookmaker_id": 11,
+        "bookmaker_name": "1xBet",
+        "odds": 2.10,
+        "source": "api_football",
+        "raw_json": '{"test":true}',
+    }
+    base.update(overrides)
+    return base
+
+
+def test_persist_skips_when_odds_unchanged():
+    """Same odds at different timestamps → refreshed (not a new row)."""
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+
+    row = _make_row()
+    out_1 = persist_odds_snapshots(conn=conn, rows=[row], captured_at_utc="2026-03-01T10:00:00Z", is_closing=False)
+    out_2 = persist_odds_snapshots(conn=conn, rows=[row], captured_at_utc="2026-03-01T11:00:00Z", is_closing=False)
+    conn.commit()
+
+    assert out_1["inserted"] == 1
+    assert out_2["refreshed"] == 1
+    assert out_2["updated"] == 0
+    assert out_2["inserted"] == 0
+
+    count = conn.execute("SELECT COUNT(*) FROM odds_snapshots WHERE fixture_id = 6001").fetchone()[0]
+    assert count == 1  # No duplicate rows
+
+
+def test_persist_updates_when_odds_change():
+    """Different odds → updated (line movement detected)."""
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+
+    row_1 = _make_row(odds=2.10)
+    row_2 = _make_row(odds=2.25)
+
+    out_1 = persist_odds_snapshots(conn=conn, rows=[row_1], captured_at_utc="2026-03-01T10:00:00Z", is_closing=False)
+    out_2 = persist_odds_snapshots(conn=conn, rows=[row_2], captured_at_utc="2026-03-01T11:00:00Z", is_closing=False)
+    conn.commit()
+
+    assert out_1["inserted"] == 1
+    assert out_2["updated"] == 1
+    assert out_2["refreshed"] == 0
+
+    row = conn.execute("SELECT odds, odds_hash FROM odds_snapshots WHERE fixture_id = 6001").fetchone()
+    assert row[0] == 2.25
+    assert row[1] == compute_odds_hash(2.25)
+
+
+def test_persist_refreshes_timestamp_on_same_hash():
+    """captured_at_utc is updated even when odds haven't changed."""
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+
+    row = _make_row()
+    persist_odds_snapshots(conn=conn, rows=[row], captured_at_utc="2026-03-01T10:00:00Z", is_closing=False)
+    persist_odds_snapshots(conn=conn, rows=[row], captured_at_utc="2026-03-01T12:00:00Z", is_closing=False)
+    conn.commit()
+
+    ts = conn.execute("SELECT captured_at_utc FROM odds_snapshots WHERE fixture_id = 6001").fetchone()[0]
+    assert ts == "2026-03-01T12:00:00Z"
+
+
+def test_migration_deduplicates_existing_rows():
+    """Old-schema table with duplicates → single row per key after migration."""
+    conn = sqlite3.connect(":memory:")
+    # Create old schema (with captured_at_utc in UNIQUE, no odds_hash column).
+    conn.execute(
+        """
+        CREATE TABLE odds_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fixture_id INTEGER NOT NULL,
+            market_id INTEGER NOT NULL,
+            market_key TEXT NOT NULL,
+            line REAL,
+            selection_key TEXT NOT NULL,
+            provider_selection TEXT NOT NULL,
+            bookmaker_id INTEGER NOT NULL,
+            bookmaker_name TEXT,
+            odds REAL NOT NULL,
+            captured_at_utc TEXT NOT NULL,
+            is_closing INTEGER NOT NULL DEFAULT 0,
+            source TEXT NOT NULL,
+            raw_json TEXT NOT NULL,
+            UNIQUE(fixture_id, market_id, line, selection_key, provider_selection,
+                   bookmaker_id, captured_at_utc, source)
+        )
+        """
+    )
+    # Insert two rows with same key but different captured_at_utc (old schema allows this).
+    for ts in ("2026-03-01T10:00:00Z", "2026-03-01T11:00:00Z"):
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (
+                fixture_id, market_id, market_key, line, selection_key,
+                provider_selection, bookmaker_id, bookmaker_name, odds,
+                captured_at_utc, is_closing, source, raw_json
+            ) VALUES (7001, 1, 'match_1x2', NULL, 'home', 'Home', 11, '1xBet',
+                      1.95, ?, 0, 'api_football', '{}')
+            """,
+            (ts,),
+        )
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM odds_snapshots").fetchone()[0] == 2
+
+    # Run migration via ensure_odds_snapshots_schema.
+    ensure_odds_snapshots_schema(conn)
+    conn.commit()
+
+    # Should deduplicate to 1 row, keeping the latest timestamp.
+    count = conn.execute("SELECT COUNT(*) FROM odds_snapshots").fetchone()[0]
+    assert count == 1
+    row = conn.execute("SELECT captured_at_utc, odds_hash FROM odds_snapshots").fetchone()
+    assert row[0] == "2026-03-01T11:00:00Z"
+    assert row[1] == compute_odds_hash(1.95)
+
+
+def test_migration_idempotent():
+    """Running ensure_odds_snapshots_schema twice doesn't break anything."""
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+    ensure_odds_snapshots_schema(conn)  # Should be a no-op the second time.
+
+    # Verify the table works.
+    row = _make_row()
+    out = persist_odds_snapshots(conn=conn, rows=[row], captured_at_utc="2026-03-01T10:00:00Z", is_closing=False)
+    conn.commit()
+    assert out["inserted"] == 1
+
+
+def test_new_unique_constraint_no_captured_at():
+    """Same key, different captured_at_utc → single row (not two)."""
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+
+    row = _make_row()
+    persist_odds_snapshots(conn=conn, rows=[row], captured_at_utc="2026-03-01T10:00:00Z", is_closing=False)
+    persist_odds_snapshots(conn=conn, rows=[row], captured_at_utc="2026-03-01T11:00:00Z", is_closing=False)
+    conn.commit()
+
+    count = conn.execute("SELECT COUNT(*) FROM odds_snapshots WHERE fixture_id = 6001").fetchone()[0]
+    assert count == 1
+
+
+def test_drops_odds_prematch_table():
+    """ensure_odds_snapshots_schema drops the orphaned odds_prematch table."""
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE odds_prematch (id INTEGER PRIMARY KEY)")
+    conn.commit()
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name='odds_prematch'").fetchone()
+
+    ensure_odds_snapshots_schema(conn)
+
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name='odds_prematch'").fetchone() is None

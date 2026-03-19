@@ -15,12 +15,10 @@ export const ApuestasHistorialPage = () => {
   const [draftEstado, setDraftEstado] = useState<EstadoApuesta | "ALL">("ALL");
   const [draftFechaDesde, setDraftFechaDesde] = useState<string>("");
   const [draftFechaHasta, setDraftFechaHasta] = useState<string>("");
-  const [draftPartidoId, setDraftPartidoId] = useState<string>("");
 
   const [estado, setEstado] = useState<EstadoApuesta | "ALL">("ALL");
   const [fechaDesde, setFechaDesde] = useState<string>("");
   const [fechaHasta, setFechaHasta] = useState<string>("");
-  const [partidoId, setPartidoId] = useState<number | undefined>(undefined);
 
   const load = async (currentPage: number) => {
     setLoading(true);
@@ -32,7 +30,6 @@ export const ApuestasHistorialPage = () => {
         estado: estado === "ALL" ? undefined : estado,
         fecha_desde: fechaDesde || undefined,
         fecha_hasta: fechaHasta || undefined,
-        partido_id: partidoId,
       });
       setApuestas(res.apuestas ?? []);
       setTotal(res.total ?? 0);
@@ -48,14 +45,12 @@ export const ApuestasHistorialPage = () => {
   useEffect(() => {
     void load(page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, estado, fechaDesde, fechaHasta, partidoId]);
+  }, [page, estado, fechaDesde, fechaHasta]);
 
   const applyFilters = () => {
-    const parsedPartidoId = Number(draftPartidoId);
     setEstado(draftEstado);
     setFechaDesde(draftFechaDesde);
     setFechaHasta(draftFechaHasta);
-    setPartidoId(Number.isFinite(parsedPartidoId) && parsedPartidoId > 0 ? parsedPartidoId : undefined);
     setPage(1);
   };
 
@@ -63,11 +58,9 @@ export const ApuestasHistorialPage = () => {
     setDraftEstado("ALL");
     setDraftFechaDesde("");
     setDraftFechaHasta("");
-    setDraftPartidoId("");
     setEstado("ALL");
     setFechaDesde("");
     setFechaHasta("");
-    setPartidoId(undefined);
     setPage(1);
   };
 
@@ -101,16 +94,24 @@ export const ApuestasHistorialPage = () => {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Mis Apuestas</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Seguimiento de apuestas registradas y su estado real.
-        </p>
-      </div>
+    <div className="space-y-8 px-6 py-8 lg:px-8">
+      <section className="rounded-[32px] border border-border bg-card p-8 shadow-[0_18px_80px_rgba(0,0,0,0.08)]">
+        <div className="max-w-3xl">
+          <div className="text-xs font-semibold uppercase tracking-[0.24em] text-primary">
+            Historial
+          </div>
+          <h1 className="mt-4 text-4xl font-semibold tracking-[-0.03em] text-foreground">
+            Seguimiento simple de picks registrados.
+          </h1>
+          <p className="mt-3 text-sm leading-7 text-muted-foreground">
+            Esta vista prioriza filtros comprensibles y un historial limpio. Sale del camino
+            todo lo que huela a identificador interno o panel de administración.
+          </p>
+        </div>
+      </section>
 
       <Card>
-        <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-4">
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Estado
             <select
@@ -142,18 +143,6 @@ export const ApuestasHistorialPage = () => {
               type="date"
               value={draftFechaHasta}
               onChange={(e) => setDraftFechaHasta(e.target.value)}
-              className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-            Partido ID
-            <input
-              type="number"
-              min={1}
-              value={draftPartidoId}
-              onChange={(e) => setDraftPartidoId(e.target.value)}
-              placeholder="Ej: 123"
               className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground"
             />
           </label>
@@ -200,7 +189,7 @@ export const ApuestasHistorialPage = () => {
       <Card>
         <table className="w-full text-left">
             <thead>
-                <tr className="bg-muted border-b border-border">
+                <tr className="bg-muted border-b border-border text-sm">
                     <th className="p-3">ID</th>
                     <th className="p-3">Partido</th>
                     <th className="p-3">Tipo</th>
@@ -219,7 +208,7 @@ export const ApuestasHistorialPage = () => {
                 {!loading && apuestas.map(a => (
                     <tr key={a.id} className="border-b border-border">
                         <td className="p-3">#{a.id}</td>
-                        <td className="p-3">#{a.partido_id}</td>
+                        <td className="p-3">Partido #{a.partido_id}</td>
                         <td className="p-3">{a.tipo}</td>
                         <td className="p-3 font-mono">${a.monto}</td>
                         <td className="p-3">

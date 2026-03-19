@@ -23,6 +23,7 @@ from scripts.papertrade_value_signals import (
     capture_closing_odds,
     ensure_fixtures_results_integrity,
     ensure_paper_bets_schema,
+    fetch_overall_metrics,
     get_latest_snapshot_date,
     is_final_status,
     pick_paper_bets,
@@ -1258,7 +1259,8 @@ def papertrade_bets(
                         pb.status_at_pick, pb.picked_at_utc, pb.settled_at_utc,
                         pb.result, pb.roi, pb.note, pb.stake, pb.closing_odds,
                         pb.clv, pb.closing_captured_at_utc,
-                        fr.home_team, fr.away_team, fr.league_id
+                        fr.home_team, fr.away_team, fr.league_id,
+                        fr.home_team_logo, fr.away_team_logo
                     FROM paper_bets pb
                     LEFT JOIN fixtures_results fr ON pb.fixture_id = fr.fixture_id
                     {where_sql}
@@ -1270,7 +1272,7 @@ def papertrade_bets(
             else:
                 rows = conn.execute(
                     f"""
-                    SELECT *, NULL AS home_team, NULL AS away_team, NULL AS league_id
+                    SELECT *, NULL AS home_team, NULL AS away_team, NULL AS league_id, NULL AS home_team_logo, NULL AS away_team_logo
                     FROM paper_bets
                     {where_sql}
                     ORDER BY picked_at_utc DESC, id DESC
@@ -1289,6 +1291,85 @@ def papertrade_bets(
     return {
         "count": len(items),
         "items": items,
+    }
+
+
+@router.get("/performance")
+def papertrade_performance(
+    market_id: Optional[int] = Query(default=None, ge=1),
+) -> Dict[str, Any]:
+    """Performance metrics: ROI, win rate, CLV, beat-the-close rate.
+
+    Returns overall metrics and per-market breakdown with CLV tracking.
+    CLV (Closing Line Value) = ln(closing_odds / pick_odds).
+    Positive CLV means we consistently beat the closing line — the #1
+    indicator of long-term profitability in sports betting.
+    """
+    db_path = _get_database_path()
+    try:
+        with sqlite3.connect(db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            ensure_paper_bets_schema(conn)
+
+            overall = fetch_overall_metrics(conn)
+
+            # Per-market CLV breakdown
+            market_filter = ""
+            params: List[Any] = []
+            if market_id is not None:
+                market_filter = "WHERE market_id = ?"
+                params.append(int(market_id))
+
+            per_market_rows = conn.execute(
+                f"""
+                SELECT
+                    market_id,
+                    market_name,
+                    COUNT(*) AS total_bets,
+                    SUM(CASE WHEN result IS NOT NULL THEN 1 ELSE 0 END) AS settled,
+                    SUM(CASE WHEN result = 1 THEN 1 ELSE 0 END) AS wins,
+                    AVG(CASE WHEN result IS NOT NULL THEN CAST(result AS REAL) END) AS winrate,
+                    SUM(roi) AS roi_sum,
+                    AVG(roi) AS roi_avg,
+                    AVG(clv) AS avg_clv,
+                    SUM(CASE WHEN clv > 0 THEN 1 ELSE 0 END) AS beat_close_count,
+                    SUM(CASE WHEN clv IS NOT NULL THEN 1 ELSE 0 END) AS clv_count,
+                    AVG(edge) AS avg_edge,
+                    AVG(stake) AS avg_stake
+                FROM paper_bets
+                {market_filter}
+                GROUP BY market_id, market_name
+                ORDER BY settled DESC
+                """,
+                params,
+            ).fetchall()
+
+            per_market = []
+            for row in per_market_rows:
+                clv_count = float(row["clv_count"] or 0)
+                per_market.append({
+                    "market_id": int(row["market_id"]),
+                    "market_name": str(row["market_name"]),
+                    "total_bets": int(row["total_bets"]),
+                    "settled": int(row["settled"] or 0),
+                    "wins": int(row["wins"] or 0),
+                    "winrate": float(row["winrate"]) if row["winrate"] is not None else None,
+                    "roi_sum": float(row["roi_sum"] or 0),
+                    "roi_avg": float(row["roi_avg"]) if row["roi_avg"] is not None else None,
+                    "avg_clv": float(row["avg_clv"]) if row["avg_clv"] is not None else None,
+                    "beat_close_rate": float(row["beat_close_count"] or 0) / clv_count if clv_count > 0 else None,
+                    "clv_sample_size": int(clv_count),
+                    "avg_edge": float(row["avg_edge"]) if row["avg_edge"] is not None else None,
+                    "avg_stake": float(row["avg_stake"]) if row["avg_stake"] is not None else None,
+                })
+
+    except sqlite3.OperationalError as exc:
+        logger.exception("Database error in performance metrics")
+        raise HTTPException(status_code=500, detail="Database error in performance metrics") from exc
+
+    return {
+        "overall": overall,
+        "by_market": per_market,
     }
 
 

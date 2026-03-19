@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { readStorageWithLegacy, writeStorageAndClearLegacy } from "../lib/storage";
 
 type LocalStorageOptions<T> = {
   serialize?: (value: T) => string;
   deserialize?: (value: string) => T;
+  legacyKeys?: string | string[];
 };
 
 export function useLocalStorageState<T>(
@@ -10,12 +12,12 @@ export function useLocalStorageState<T>(
   initialValue: T,
   options: LocalStorageOptions<T> = {},
 ) {
-  const { serialize = JSON.stringify, deserialize = JSON.parse } = options;
+  const { serialize = JSON.stringify, deserialize = JSON.parse, legacyKeys } = options;
 
   const [state, setState] = useState<T>(() => {
     if (typeof window === "undefined") return initialValue;
     try {
-      const stored = window.localStorage.getItem(key);
+      const stored = readStorageWithLegacy(window.localStorage, key, legacyKeys);
       if (stored === null) return initialValue;
       return deserialize(stored);
     } catch {
@@ -26,11 +28,11 @@ export function useLocalStorageState<T>(
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      window.localStorage.setItem(key, serialize(state));
+      writeStorageAndClearLegacy(window.localStorage, key, serialize(state), legacyKeys);
     } catch {
       // ignore write errors (quota/private mode)
     }
-  }, [key, serialize, state]);
+  }, [key, legacyKeys, serialize, state]);
 
   return [state, setState] as const;
 }
