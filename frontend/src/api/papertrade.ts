@@ -158,9 +158,23 @@ export interface PerformanceOverall {
   beat_close_rate: number;
 }
 
+export interface PerformanceLeagueBreakdown {
+  league_id: number;
+  total_bets: number;
+  settled: number;
+  wins: number;
+  winrate: number | null;
+  roi_sum: number;
+  roi_avg: number | null;
+  avg_clv: number | null;
+  beat_close_rate: number | null;
+  clv_sample_size: number;
+}
+
 export interface PapertradePerformanceResponse {
   overall: PerformanceOverall;
   by_market: PerformanceMarketBreakdown[];
+  by_league: PerformanceLeagueBreakdown[];
 }
 
 export async function papertradePerformance(
@@ -234,8 +248,13 @@ export interface ValueReportItem {
 }
 
 export interface ValueReportWarning {
-  code: string;
-  message: string;
+  fixture_id: number;
+  market_id: number;
+  line: string | null;
+  reason: string;
+  required_selection_count?: number;
+  closing_selection_count?: number;
+  non_closing_selection_count?: number;
 }
 
 export interface ValueReportResponse {

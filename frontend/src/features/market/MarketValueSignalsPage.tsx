@@ -14,8 +14,13 @@ type FilterState = {
 };
 
 const MARKET_OPTIONS: Array<{ id: number; label: string }> = [
+  { id: 1, label: "1X2" },
   { id: 5, label: "Goles Over/Under" },
   { id: 8, label: "Ambos anotan" },
+  { id: 10, label: "Doble Chance" },
+  { id: 31, label: "Asian Handicap" },
+  { id: 45, label: "Corners" },
+  { id: 80, label: "Tarjetas" },
 ];
 
 const BALANCED_PRESET: FilterState = {

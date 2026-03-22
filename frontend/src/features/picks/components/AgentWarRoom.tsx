@@ -231,7 +231,7 @@ export const AgentWarRoom: React.FC<AgentWarRoomProps> = ({
                 Context Agent
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                {cr.context_insight.summary}
+                {cr.context_insight.rationale}
               </p>
               {cr.context_insight.sources.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1">
