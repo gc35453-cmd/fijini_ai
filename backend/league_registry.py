@@ -39,6 +39,20 @@ LEAGUES: Dict[int, Dict[str, Any]] = {
         "fbref_key": "NED-Eredivisie",
         "fdo_code": "DED",
     },
+    61: {
+        "name": "Ligue 1",
+        "country": "France",
+        "sport_key": "soccer_france_ligue_one",
+        "fbref_key": "FRA-Ligue 1",
+        "fdo_code": "FL1",
+    },
+    71: {
+        "name": "Brasileirão",
+        "country": "Brazil",
+        "sport_key": "soccer_brazil_serie_a",
+        "fbref_key": "BRA-Série A",
+        "fdo_code": None,
+    },
 }
 
 DEFAULT_LEAGUE_ID = 78

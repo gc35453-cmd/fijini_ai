@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 
 import pytest
@@ -73,10 +74,12 @@ class TestBuildH2HFeatures:
         assert result["h2h_home_wins"] == 1.0
         assert result["h2h_draws"] == 0.0
         assert result["h2h_away_wins"] == 0.0
-        assert result["h2h_home_win_rate"] == 1.0
-        assert result["h2h_avg_total_goals"] == 4.0
-        assert result["h2h_home_avg_goals"] == 3.0
-        assert result["h2h_away_avg_goals"] == 1.0
+        # Rate features scaled by sqrt(n)/sqrt(last_n) confidence (n=1, last_n=5).
+        c1 = math.sqrt(1) / math.sqrt(5)
+        assert result["h2h_home_win_rate"] == pytest.approx(1.0 * c1)
+        assert result["h2h_avg_total_goals"] == pytest.approx(4.0 * c1)
+        assert result["h2h_home_avg_goals"] == pytest.approx(3.0 * c1)
+        assert result["h2h_away_avg_goals"] == pytest.approx(1.0 * c1)
 
     def test_venue_swap_perspective(self):
         """When the historical match had reversed venue, goals are flipped."""
@@ -92,8 +95,9 @@ class TestBuildH2HFeatures:
         assert result["h2h_matches_played"] == 1.0
         assert result["h2h_home_wins"] == 0.0  # team_a lost
         assert result["h2h_away_wins"] == 1.0  # team_b won
-        assert result["h2h_home_avg_goals"] == 0.0
-        assert result["h2h_away_avg_goals"] == 2.0
+        c1 = math.sqrt(1) / math.sqrt(5)
+        assert result["h2h_home_avg_goals"] == pytest.approx(0.0 * c1)
+        assert result["h2h_away_avg_goals"] == pytest.approx(2.0 * c1)
 
     def test_draw(self):
         history = [_record("team_a", "team_b", 1, 1, _dt(2025, 1, 1))]
@@ -156,13 +160,15 @@ class TestBuildH2HFeatures:
         assert result["h2h_home_wins"] == 1.0
         assert result["h2h_draws"] == 1.0
         assert result["h2h_away_wins"] == 1.0
-        assert result["h2h_home_win_rate"] == pytest.approx(1 / 3)
+        # Rate features scaled by sqrt(n)/sqrt(last_n) (n=3, last_n=5).
+        c3 = math.sqrt(3) / math.sqrt(5)
+        assert result["h2h_home_win_rate"] == pytest.approx(1 / 3 * c3)
         # Total goals: (2+1) + (0+3) + (1+1) = 8, avg = 8/3
-        assert result["h2h_avg_total_goals"] == pytest.approx(8 / 3)
+        assert result["h2h_avg_total_goals"] == pytest.approx(8 / 3 * c3)
         # Home (team_a) goals: 2 + 0 + 1 = 3, avg = 1.0
-        assert result["h2h_home_avg_goals"] == pytest.approx(1.0)
+        assert result["h2h_home_avg_goals"] == pytest.approx(1.0 * c3)
         # Away (team_b) goals: 1 + 3 + 1 = 5, avg = 5/3
-        assert result["h2h_away_avg_goals"] == pytest.approx(5 / 3)
+        assert result["h2h_away_avg_goals"] == pytest.approx(5 / 3 * c3)
 
     def test_returns_all_eight_keys(self):
         result = build_h2h_features(
@@ -192,8 +198,8 @@ class TestH2HConstants:
     """Tests for H2H-related constants."""
 
     def test_feature_count_v2(self):
-        # 119 = 102 base + 8 H2H + 5 league one-hot + 4 league-normalized goals
-        assert len(FEATURE_NAMES) == 119
+        # 135 = 102 base + 6 corner/card + 4 corner/card diffs + 8 H2H + 7 league one-hot + 4 league-normalized goals + 2 referee + 2 congestion
+        assert len(FEATURE_NAMES) == 135
 
     def test_feature_count_v1(self):
         # V1 excludes H2H, league one-hot, and league-normalized features (119 - 17 = 102)
@@ -207,5 +213,5 @@ class TestH2HConstants:
         h2h_names = [n for n in FEATURE_NAMES if n.startswith("h2h_")]
         assert len(h2h_names) == 8
 
-    def test_schema_version_is_v2(self):
-        assert SCHEMA_VERSION == "b3_v3"
+    def test_schema_version_is_v6(self):
+        assert SCHEMA_VERSION == "b3_v6"

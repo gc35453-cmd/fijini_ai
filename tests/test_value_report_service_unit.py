@@ -350,7 +350,7 @@ def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypa
     )
     conn.commit()
 
-    def fake_get_market_bundle(market_id: int, league_id=None):
+    def fake_get_market_bundle(market_id: int, league_id=None, line=None):
         if int(market_id) != 8:
             return None, "B2_MODEL_NOT_FOUND"
         return (
@@ -385,7 +385,7 @@ def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypa
     assert probs_by_sel["no"] == pytest.approx(0.3)
     assert all(item["reason"].endswith("[model_source=calibrated_b2]") for item in out_model["items"])
 
-    monkeypatch.setattr(value_report_service, "get_market_bundle", lambda market_id, league_id=None: (None, "B2_MODEL_NOT_FOUND"))
+    monkeypatch.setattr(value_report_service, "get_market_bundle", lambda market_id, league_id=None, line=None: (None, "B2_MODEL_NOT_FOUND"))
 
     out_fallback = build_value_report(
         conn,

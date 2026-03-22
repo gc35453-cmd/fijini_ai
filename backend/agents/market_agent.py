@@ -26,6 +26,8 @@ LEAGUE_BASELINE_PROBS: Dict[int, Dict[str, float]] = {
     140: {"home": 0.47, "draw": 0.25, "away": 0.28},  # La Liga
     135: {"home": 0.45, "draw": 0.27, "away": 0.28},  # Serie A
     88:  {"home": 0.43, "draw": 0.25, "away": 0.32},  # Eredivisie
+    61:  {"home": 0.46, "draw": 0.24, "away": 0.30},  # Ligue 1
+    71:  {"home": 0.48, "draw": 0.24, "away": 0.28},  # Brasileirão
 }
 
 # Default for unknown leagues.

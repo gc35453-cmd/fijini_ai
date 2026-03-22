@@ -18,8 +18,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Start dev server
 .venv/bin/python -m uvicorn backend.main:app --reload
 
-# Install dependencies
+# Install dependencies (production)
 .venv/bin/pip install -r requirements.txt
+
+# Install dependencies (development — includes pytest, black, isort, etc.)
+.venv/bin/pip install -r requirements-dev.txt
 ```
 
 ### Frontend
@@ -29,6 +32,25 @@ npm run dev          # Vite dev server (localhost:5173)
 npm run build        # tsc + vite build
 npm run test         # logic tests (tsc + node --test)
 npm run test:e2e     # Playwright E2E
+```
+
+### Docker
+```bash
+# Production (Caddy + API + Redis — single command)
+cp .env.example .env && nano .env   # Set SECRET_KEY, API_FOOTBALL_KEY
+docker compose up -d                # Serves on ports 80/443 via Caddy
+
+# Development (hot-reload + Vite dev server)
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+# Mac Mini with external SSD
+DATA_DIR=/Volumes/SSD/avenor docker compose up -d
+
+# Run pipeline inside container
+docker compose exec avenor-api python scripts/daily_pipeline.py --snapshot-date 2026-03-20
+
+# Rebuild after code changes
+docker compose build && docker compose up -d
 ```
 
 ### ML Training & Scripts
@@ -49,9 +71,23 @@ npm run test:e2e     # Playwright E2E
 .venv/bin/python scripts/ingest_fixtures_results.py --season 2024 --league-id 39
 .venv/bin/python scripts/ingest_fixture_statistics.py --season 2024 --league-id 78
 
-# Historical odds backfill (from API-Football)
+# Historical odds backfill (from API-Football — upcoming fixtures only)
 .venv/bin/python scripts/fetch_historical_odds.py --league-id 78 --season 2024 --dry-run
 .venv/bin/python scripts/fetch_historical_odds.py --all-leagues --season 2025
+
+# Historical Pinnacle odds (from football-data.co.uk — played fixtures)
+.venv/bin/python scripts/ingest_historical_odds_fdc.py --all --dry-run
+.venv/bin/python scripts/ingest_historical_odds_fdc.py --all
+.venv/bin/python scripts/ingest_historical_odds_fdc.py --league-id 39 --season 2024
+
+# Historical backtest (M1 + M5 + M31 with Pinnacle odds)
+.venv/bin/python scripts/backtest_historical.py
+.venv/bin/python scripts/backtest_historical.py --min-season 2023 --max-season 2024
+.venv/bin/python scripts/backtest_historical.py --simulate-xbet  # simulate 1xBet execution odds
+
+# OOS backtest (train on 2020-2022, test on 2023-2024)
+.venv/bin/python -m backend.ml.train_b3_models --artifact-dir ml_model/artifacts/b3_oos_v6 --max-season 2022 --use-shap-features --use-tuned-params
+PAPERTRADE_B3_ARTIFACT_DIR=ml_model/artifacts/b3_oos_v6 .venv/bin/python scripts/backtest_historical.py --min-season 2023
 
 # Agent consensus optimization (Optuna)
 .venv/bin/python scripts/optimize_consensus.py --n-trials 50
@@ -65,7 +101,13 @@ npm run test:e2e     # Playwright E2E
 # Retrain with Optuna-tuned per-market hyperparams
 .venv/bin/python -m backend.ml.train_b3_models --hybrid --leagues 78,39,140,135,88 --use-tuned-params
 
-# SHAP feature importance report
+# Retrain with SHAP pruning + tuned params (recommended default)
+.venv/bin/python -m backend.ml.train_b3_models --use-shap-features --use-tuned-params
+
+# Train on subset of seasons (for OOS evaluation)
+.venv/bin/python -m backend.ml.train_b3_models --max-season 2022 --artifact-dir ml_model/artifacts/b3_oos
+
+# SHAP feature importance report (generates ml_model/shap_reports/)
 .venv/bin/python scripts/shap_report_b3.py
 ```
 
@@ -116,25 +158,36 @@ The core value-betting pipeline runs 13 steps in order:
 
 Orchestrated by `scripts/daily_pipeline.py` (API-driven) or `backend/services/pipeline_runs_service.py` (scheduled via APScheduler).
 Markets supported: 1 (Match Winner), 5 (Goals O/U 1.5/2.5/3.5), 8 (BTTS), 10 (Double Chance), 31 (Asian Handicap), 45 (Corners O/U), 80 (Cards O/U).
-Active for picks: 1, 5, 8, 10, 31. Excluded from picks: 45, 80 (via `PICK_EXCLUDED_MARKET_IDS` — Pinnacle baseline devig only).
-Market 10 and 31 derive probabilities from Market 1 model (no dedicated model). Market 5 accepts lines 1.5, 2.5, 3.5.
+Active for picks: 1, 5, 8, 10, 31, 45, 80 (all markets).
+Market 10 and 31 derive probabilities from Market 1 model (no dedicated model). Market 5 has per-line ML models for 1.5, 2.5, and 3.5 lines — `get_market_bundle(5, line=1.5)` loads line-specific model, falls back to 2.5 anchor model.
+Markets 45 (Corners) and 80 (Cards) use dedicated ML models trained on anchor lines (9.5 corners, 4.5 yellow cards). Non-anchor lines fall back to Pinnacle baseline devig. Market 80 requires 5% min edge (vs 3% global) due to sparse odds data.
+CLV (Closing Line Value): `ln(closing_odds / pick_odds)` — positive = beat the closing line. `capture_closing_odds()` backfills closing odds during settle. `GET /papertrade/performance` returns CLV metrics overall, per-market, and per-league (`by_league` breakdown).
+CLV capture is **line-aware**: `_line_for_paper_bet()` extracts the numeric line from the selection string (e.g., "Over 2.5" → 2.5) and the closing odds query filters by `(fixture_id, market_id, selection_key, line, bookmaker_id)`. Without the `line` filter, markets with multiple lines (M5, M31, M45, M80) would match the wrong closing odds.
 Scope constants live in `backend/papertrade_scope.py`.
 
 ### Multi-League Support
 Configured via `PIPELINE_LEAGUE_IDS` env var (comma-separated, default: `78`).
-Supported leagues: Bundesliga (78), Premier League (39), La Liga (140), Serie A (135), Eredivisie (88).
+Supported leagues: Bundesliga (78), Premier League (39), La Liga (140), Serie A (135), Eredivisie (88), Ligue 1 (61), Brasileirão (71).
 Registry: `backend/league_registry.py` — maps league IDs to name, country, sport_key, fbref_key.
 All ingestion scripts accept `--league-id` CLI arg. Pipeline loops over configured leagues for ingest, compute, and calibration steps.
 
 ### ML Models
 - **B2** (`backend/ml/b2/`) — XGBoost, 28 features, CalibratedClassifierCV, multi-league aware (league_id feature).
-- **B3** (`backend/ml/b3/`) — Enhanced model, 119 features (dual windows 5/10, venue form, streaks, exp-decay, match stats, H2H, league one-hot, league-normalized goals). Schema `b3_v3`. Supports XGBoost + LightGBM ensemble via `backend/ml/b3/ensemble.py`. Per-market feature selection via `feature_subset` param.
+- **B3** (`backend/ml/b3/`) — Enhanced model, 135 features (dual windows 5/10, venue form, streaks, exp-decay, match stats, corner/card-specific stats, H2H, league one-hot for 7 leagues, league-normalized goals, fixture congestion, referee profiles). Schema `b3_v6`. Supports XGBoost + LightGBM ensemble via `backend/ml/b3/ensemble.py`. Per-market feature selection via `feature_subset` param.
+- **Corner/card features** (b3_v4+) — `build_corner_card_features()` in `features.py` computes conceded averages and dominance ratios from opponent stats: `avg_corners_conceded`, `corner_dominance`, `avg_cards_conceded` per team + differentials. Opponent stats populated in `_to_team_view_match()` via `stats_lookup`.
+- **Fixture congestion** (b3_v5) — `compute_matches_last_n_days()` counts matches in last 14 days per team. Captures fatigue/fixture pile-up effect.
+- **Referee profiles** (b3_v5) — `_build_referee_profiles()` in `dataset.py` aggregates avg yellow cards and avg fouls per referee from historical `fixture_statistics` joined with `fixtures_results.referee_name`. Defaults to 0.0 for unknown referees.
 - **Hybrid training** — `--hybrid` flag: base model on all leagues + fine-tune per league. CLI: `python -m backend.ml.train_b3_models --hybrid --leagues 78,39,140,135,88`.
-- **Feature selection** (`backend/ml/b3/feature_selection.py`) — SHAP-based feature importance and selection.
-- **Model registry** (`backend/services/papertrade_b2_model_registry.py`) — tries league-specific → b3_v3 → b3_v1 → b2_v1 in priority order. `get_market_bundle(market_id, league_id=None)`.
-- **Calibration** — Platt scaling (sigmoid) or isotonic, both supported. Optuna tunes calibration method. Online recalibration: `backend/ml/b3/recalibration.py`.
-- **Value report** (`backend/services/value_report_service.py`) — schema-aware dispatch (b2/b3 feature vectors).
-- Trained artifacts stored in `ml_model/` directory.
+- **SHAP feature pruning** — `--use-shap-features` flag loads per-market feature subsets from `ml_model/shap_reports/` (top 90% cumulative SHAP importance). Models trained with pruned features: M1=67, M5=66, M8=66, M45=28, M80=37. Registry validates features as subset of schema.
+- **Per-line M5 models** — `train_all_markets()` trains dedicated O/U models for lines 1.5 and 3.5 in addition to the 2.5 anchor. Artifacts: `market_5_line_15_bundle.joblib`, `market_5_line_35_bundle.joblib`. Label function: `_label_market_5_line(goals_home, goals_away, line)`.
+- **Model registry** (`backend/services/papertrade_b2_model_registry.py`) — tries line-specific → league-specific → b3_v6 → b3_v5 → b3_v4 → b3_v3 → b3_v1 → b2_v1 in priority order. `get_market_bundle(market_id, league_id=None, line=None)`. Validates feature subset membership (not strict equality) for SHAP-pruned models.
+- **Calibration** — Platt scaling (sigmoid) or isotonic, both supported. Optuna tunes calibration method. Online recalibration: `backend/ml/b3/recalibration.py`. Auto-triggered by `pipeline_runs_service.py` when drift detected — persists recalibrators with joblib; loaded by `_try_apply_recalibrator()` in `value_report_service.py`.
+- **Value report** (`backend/services/value_report_service.py`) — schema-aware dispatch (b2/b3 feature vectors). Schema check includes all B3 versions: `(B3_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION)`.
+- **CLV guard** — `_build_clv_reduction_map()` in `scripts/papertrade_value_signals.py` reduces Kelly fraction by 50% for markets with `avg_clv < -0.05` over 50+ settled bets.
+- **H2H confidence scaling** — `build_h2h_features()` scales rate-based H2H features by `min(1, √n/√last_n)` so that 1 meeting gets ~45% weight vs 5 meetings at 100%. This prevents thin H2H data from having disproportionate influence.
+- **Recalibrator cache** — `_RECALIBRATOR_CACHE` and `_RECALIBRATOR_MISSING` in `value_report_service.py` cache loaded recalibrators in-memory. `clear_recalibrator_cache()` must be called after saving new recalibrators (done automatically in `pipeline_runs_service.py`).
+- **Settlement idempotency** — `settle_pending_bets()` uses `WHERE id = ? AND result IS NULL` + `SELECT changes()` to prevent race conditions with concurrent settlement processes.
+- Trained artifacts stored in `ml_model/` directory. After hybrid training, copy base bundles: `cp ml_model/artifacts/b3/b3_base/market_*_bundle.joblib ml_model/artifacts/b3/`.
 
 ### Frontend
 React 18 + TypeScript + Vite + Tailwind CSS + TanStack React Query + Zustand. Located in `frontend/`.
@@ -167,6 +220,18 @@ Located in `backend/agents/`. A hierarchical debate system where multiple agents
 - **Schemas** (`schemas.py`): Pydantic v2 with `strict=True`. Key types: `AgentAnalysis`, `ConsensusResult`, `NoBetSignal`, `EscalationDecision`, `ContextInsight`, `DebateSession`.
 - **Endpoints**: `GET /agents/predict/{match_id}?market_id=1&decimal_odds=2.10` (live debate, auth required), `GET /agents/log/{fixture_id}` (historical predictions from `agent_predictions_log` table, auth required)
 
+### Docker Deployment
+Three-service architecture via `docker-compose.yml`: `avenor-api` (FastAPI + Gunicorn), `redis` (agent/API cache), `caddy` (reverse proxy + SPA + auto-TLS).
+- **Caddy** replaces Nginx. Serves frontend static files + reverse-proxies API paths to backend on the same origin. TLS behavior controlled by `SITE_ADDRESS` env var: domain name → Let's Encrypt, `localhost` → self-signed, `:80` → HTTP only.
+- **Frontend production build**: `frontend/Dockerfile.prod` — multi-stage Node build → Caddy serves `/srv/frontend`. API routes matched via `@api` Caddy matcher in `frontend/Caddyfile`.
+- **Same-origin architecture**: `VITE_API_URL` is not needed in production. `resolveApiBaseUrl()` in `frontend/src/lib/apiClient.ts` defaults to `location.origin`. For local dev without Docker, set `VITE_API_URL=http://localhost:8000` in `frontend/.env.local`.
+- **Backend**: Gunicorn with 1 UvicornWorker (SQLite single-writer constraint). `--timeout 120` for ML inference. Non-root `appuser` in container.
+- **Redis**: 128MB max, LRU eviction, persists every 60s. Shared by agent debate cache (`debate:` prefix) and API response cache (`apicache:` prefix).
+- **Data persistence**: `${DATA_DIR:-./data}/database` bind-mounted to `/app/database`. SQLite WAL files (`-wal`, `-shm`) must be on same filesystem as `.db`.
+- **Dev override**: `docker-compose.dev.yml` adds Vite dev server + uvicorn with `--reload` + source bind mounts.
+- **Multi-arch**: Images work on ARM64 (Mac Mini M1/M2, RPi) and AMD64 (VPS, Linux). `libgomp1` installed for XGBoost/LightGBM ARM64 support.
+- **API port not exposed**: Only Caddy's ports (80/443) are published to host. Backend is on internal Docker network only.
+
 ### Database Concurrency
 SQLite configured with WAL journal mode and `synchronous=NORMAL` via SQLAlchemy event listener (`backend/database.py`). `connect_args` includes `timeout=20` for concurrent agent queries. Orchestrator uses `asyncio.Lock` to serialize write operations from parallel agents.
 
@@ -196,8 +261,29 @@ Papertrade tables (paper_bets, prematch_value_signals, fixtures_results, odds_sn
 - API cache tests: inject `fakeredis.FakeRedis(decode_responses=True)` via `api_cache_redis.set_redis_client()`, reset with `reset_redis_client()` in teardown
 - `odds_snapshots` test inserts must use `INSERT OR REPLACE` (new UNIQUE constraint without `captured_at_utc` means same-key inserts conflict)
 - Kelly fraction comparisons need `abs(k - expected) < 1e-9` due to float precision
-- CLV (Closing Line Value): `ln(closing_odds / pick_odds)` — positive = beat the closing line. `capture_closing_odds()` in `scripts/papertrade_value_signals.py` backfills closing odds for all bets with `closing_odds IS NULL` (no result filter). `GET /papertrade/performance` returns CLV metrics.
+- B3 schema versions: `b3_v6` (135 features, current — 7 leagues), `b3_v5` (133 features — 5 leagues), `b3_v4` (129 features), `b3_v3` (119 features), `b3_v1` (102 features). Adding features requires bumping schema version, adding `B3_V{old}_FEATURE_NAMES` backwards compat list, and updating `_SCHEMA_CONFIGS` in model registry + all schema dispatch checks (`form_agent.py`, `value_report_service.py`).
+- SHAP-pruned models store a feature subset in metadata. The registry validates subset membership (not exact match). Tests mocking `get_market_bundle` must accept `line=None` keyword argument.
+- Per-line M5 artifacts: `market_5_line_15_bundle.joblib`, `market_5_line_35_bundle.joblib`. Label keys: `label_market_5_line_15`, `label_market_5_line_35`. Training uses `MARKET_5_LINES` constant from `constants.py`.
+- CLV guard: `_build_clv_reduction_map()` in `scripts/papertrade_value_signals.py` — markets with `avg_clv < -0.05` over 50+ settled bets get Kelly reduced by 50%. Constants: `CLV_NEGATIVE_THRESHOLD`, `CLV_MIN_SAMPLE_SIZE`, `CLV_KELLY_REDUCTION_FACTOR`.
+- CLV capture for line-based markets (M5, M31, M45, M80): `capture_closing_odds()` uses `_line_for_paper_bet()` to extract the numeric line and filters `odds_snapshots` by `(fixture_id, market_id, selection_key, line, bookmaker_id)`. Without the `line` filter, it matches the wrong closing odds (e.g., Over 1.5 instead of Over 2.5).
+- H2H features are confidence-scaled: `build_h2h_features()` multiplies rate features (win_rate, avg_goals) by `min(1, √n/√last_n)`. Tests must account for this scaling factor.
 - Frontend routes: login redirects to `/app/dashboard`. `/app/historial` redirects to `/app/rendimiento`. Legacy routes (`/apuestas`, `/analisis`, etc.) redirect via `RoleRedirect` in router.tsx.
+- `load_ft_fixture_rows` accepts `max_season: Optional[int]` for OOS training (filters `season <= max_season`). Propagated through `build_b3_feature_dataset` and `train_b3_models.py` CLI (`--max-season`).
+- Historical Pinnacle odds sources: `pinnacle_fdc` (opening) and `pinnacle_fdc_close` (closing). Two-source storage avoids UNIQUE constraint conflict (constraint doesn't include `is_closing`).
+- `ingest_historical_odds_fdc.py` team matching: static `_FDC_TO_APIFOOTBALL` dict + fuzzy `_normalize_team_name()` (strips prefixes, normalizes umlauts, substring containment). Match by date ±1 day.
+- Backtest M31 settlement: `line` in `odds_snapshots` is the home handicap. For away selections, negate the line before passing to `_ah_single_line()`. Quarter-line AH (e.g., -0.25) splits into two half-lines.
+- Backtest `--simulate-xbet` uses empirical per-market spreads: M1 +1.95%, M5 -1.61%. Edge calculation always uses Pinnacle fair (devig), execution odds adjusted by spread.
+- OOS model artifacts live in `ml_model/artifacts/b3_oos_v6/`. Point backtest via `PAPERTRADE_B3_ARTIFACT_DIR=ml_model/artifacts/b3_oos_v6`.
+
+## Data Backfill & Odds Limitations
+
+- **Fixtures and statistics**: Backfilled for seasons 2020-2025 across 7 leagues (~19,500 fixtures). Stats coverage: Ligue 1 + Brasileirão 100%, PL/La Liga ~95%, Bundesliga ~92%, Serie A ~88%, Eredivisie ~70% (API-Football max). ~17,577 training rows.
+- **Historical Pinnacle odds** (from football-data.co.uk): ~168K rows for M1, M5, M31 across 6 European leagues (PL, Bundesliga, La Liga, Serie A, Eredivisie, Ligue 1). Source: `pinnacle_fdc` (opening) and `pinnacle_fdc_close` (closing). Ingested via `scripts/ingest_historical_odds_fdc.py`. Bookmaker ID = 4 (Pinnacle). Brasileirão has no FDC coverage — odds accumulate going-forward via daily pipeline only.
+- **Historical odds gap**: API-Football does NOT serve odds for already-played fixtures (`status=FT`). `fetch_historical_odds.py` only works for upcoming/scheduled matches. football-data.co.uk fills this gap for Pinnacle M1/M5/M31 only. No free source exists for historical BTTS (M8), Corners (M45), or Cards (M80) odds.
+- **B3 training does NOT require odds** — the model uses form/stats/H2H features only. Odds are used at runtime for edge calculation (model prob vs implied prob), not for training.
+- **OOS backtest results** (as of 2026-03-22, b3_v6, train 2020-2022, test 2023-2024, 6 leagues with FDC odds): Overall CLV +0.61% (9,711 bets). M1 CLV +0.83%, M5 CLV +0.95%, M31 CLV -0.02%. Per-league CLV: Eredivisie (+1.34%), La Liga (+0.87%), Ligue 1 (+0.72%), Serie A (+0.59%), PL (+0.33%), Bundesliga (-0.12%).
+- **Empirical 1xBet vs Pinnacle spread** (1,484 matched pairs): M1 +1.95% (1xBet softer), M5 -1.61% (Pinnacle better for O/U). Implication: execute M1 on 1xBet, M5 on exchanges.
+- **Live paper trading** (~42 settled bets): too few for definitive conclusions — need 200+ settled bets per market.
 
 ## Environment Variables
 
@@ -216,8 +302,12 @@ Papertrade tables (paper_bets, prematch_value_signals, fixtures_results, odds_sn
 | `SEASON` | Default season for scripts | `2025` |
 | `PAPERTRADE_B2_ARTIFACT_DIR` | B2 model artifacts path | `ml_model/artifacts/b2` |
 | `PAPERTRADE_B3_ARTIFACT_DIR` | B3 model artifacts path | `ml_model/artifacts/b3` |
-| `REDIS_URL` | Redis connection for agent cache | — (optional) |
+| `REDIS_URL` | Redis connection for agent cache | — (optional, auto-set by docker-compose) |
 | `GEMINI_API_KEY` | Google Gemini API key for ContextAgent | — (optional) |
+| `SITE_ADDRESS` | Caddy TLS: domain (Let's Encrypt), `localhost` (self-signed), `:80` (HTTP) | `localhost` |
+| `DATA_DIR` | Host path for database + logs bind mounts | `./data` |
+| `HTTP_PORT` | Host port for Caddy HTTP | `80` |
+| `HTTPS_PORT` | Host port for Caddy HTTPS | `443` |
 
 ## Custom Claude Code Tools
 

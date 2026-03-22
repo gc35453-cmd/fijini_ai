@@ -2,18 +2,37 @@ from __future__ import annotations
 
 from typing import Dict, List, Tuple
 
-SCHEMA_VERSION = "b3_v3"
+SCHEMA_VERSION = "b3_v6"
+B3_V5_SCHEMA_VERSION = "b3_v5"
+B3_V4_SCHEMA_VERSION = "b3_v4"
+B3_V3_SCHEMA_VERSION = "b3_v3"
 B3_V1_SCHEMA_VERSION = "b3_v1"
 DEFAULT_WINDOWS: Tuple[int, ...] = (5, 10)
 NO_HISTORY_DAYS_SINCE_LAST_MATCH = 999.0
 
 TARGET_MARKET_IDS: Tuple[int, ...] = (1, 5, 8, 10, 45, 80, 31)
 
+# Anchor lines for O/U markets (training target threshold).
+MARKET_5_ANCHOR_LINE: float = 2.5  # Goals — primary model line
+MARKET_5_LINES: Tuple[float, ...] = (1.5, 2.5, 3.5)  # All supported goal lines
+MARKET_45_ANCHOR_LINE: float = 9.5  # Corners — industry standard, avg~9.76, ~50.8% over
+MARKET_80_ANCHOR_LINE: float = 4.5  # Yellow cards only — avg~4.13, ~39% over
+
+# Markets that have dedicated B2/B3 ML models.
+B2_MODEL_MARKET_IDS: Tuple[int, ...] = (1, 5, 8, 45, 80)
+# Markets derived mathematically from Market 1 probabilities (no dedicated model).
+DERIVED_FROM_MARKET_1: Tuple[int, ...] = (10,)
+# Markets that use baseline bookmaker devig only (no ML model).
+BASELINE_DEVIG_MARKET_IDS: Tuple[int, ...] = (31,)
+
 # Supported league IDs for one-hot encoding (order matters for feature positions).
-SUPPORTED_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88)
+SUPPORTED_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88, 61, 71)
 
 # Leagues used for training.
-TRAINING_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88)
+TRAINING_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88, 61, 71)
+
+# V5 league IDs (before Ligue 1 + Brasileirão).
+_V5_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88)
 
 # ---------------------------------------------------------------------------
 # Stat names produced by build_team_window_features (suffix = _last_{N}).
@@ -42,6 +61,13 @@ _MATCH_STAT_NAMES: Tuple[str, ...] = (
     "avg_total_shots",
     "avg_xg",
     "avg_pass_accuracy",
+)
+
+# Corner/card-specific stats (conceded averages and dominance ratios).
+_CORNER_CARD_STAT_NAMES: Tuple[str, ...] = (
+    "avg_corners_conceded",
+    "corner_dominance",
+    "avg_cards_conceded",
 )
 
 # Differential feature bases (computed for each window).
@@ -82,6 +108,10 @@ def _build_feature_names() -> List[str]:
     for side in ("home", "away"):
         names.append(f"{side}_days_since_last_match")
 
+    # Fixture congestion (matches in last 14 days).
+    for side in ("home", "away"):
+        names.append(f"{side}_matches_last_14d")
+
     # Venue-specific form (window=5 only — keeps feature count manageable).
     for side in ("home", "away"):
         for stat in _FORM_STAT_NAMES:
@@ -102,6 +132,17 @@ def _build_feature_names() -> List[str]:
         for stat in _MATCH_STAT_NAMES:
             names.append(f"{side}_{stat}_last_5")
 
+    # Corner/card-specific features (window=5 only).
+    for side in ("home", "away"):
+        for stat in _CORNER_CARD_STAT_NAMES:
+            names.append(f"{side}_{stat}_last_5")
+
+    # Corner/card differentials (window=5 only).
+    names.append("diff_avg_corners_last_5")
+    names.append("diff_avg_yellow_cards_last_5")
+    names.append("diff_avg_corners_conceded_last_5")
+    names.append("diff_avg_cards_conceded_last_5")
+
     # Differentials per window.
     for window in DEFAULT_WINDOWS:
         for base in _DIFF_BASES:
@@ -120,14 +161,45 @@ def _build_feature_names() -> List[str]:
         names.append(f"{side}_goals_for_vs_league_avg")
         names.append(f"{side}_goals_against_vs_league_avg")
 
+    # Referee profile features.
+    names.append("referee_avg_yellow_cards")
+    names.append("referee_avg_fouls")
+
     return names
 
 
 FEATURE_NAMES: List[str] = _build_feature_names()
 
+# V5 feature list (133 features, before Ligue 1 + Brasileirão leagues) for backwards-compatible model loading.
+B3_V5_FEATURE_NAMES: List[str] = [
+    f for f in FEATURE_NAMES
+    if f not in {"is_league_61", "is_league_71"}
+]
+
+# V4 feature list (129 features, no congestion/referee) for backwards-compatible model loading.
+B3_V4_FEATURE_NAMES: List[str] = [
+    f for f in FEATURE_NAMES
+    if f not in {
+        "home_matches_last_14d", "away_matches_last_14d",
+        "referee_avg_yellow_cards", "referee_avg_fouls",
+    }
+]
+
+# V3 feature list (119 features, no corner/card-specific, no congestion/referee) for backwards-compatible model loading.
+B3_V3_FEATURE_NAMES: List[str] = [
+    f for f in B3_V4_FEATURE_NAMES
+    if f not in {
+        "home_avg_corners_conceded_last_5", "away_avg_corners_conceded_last_5",
+        "home_corner_dominance_last_5", "away_corner_dominance_last_5",
+        "home_avg_cards_conceded_last_5", "away_avg_cards_conceded_last_5",
+        "diff_avg_corners_last_5", "diff_avg_yellow_cards_last_5",
+        "diff_avg_corners_conceded_last_5", "diff_avg_cards_conceded_last_5",
+    }
+]
+
 # V1 feature list (102 features, no H2H) for backwards-compatible model loading.
 B3_V1_FEATURE_NAMES: List[str] = [
-    f for f in FEATURE_NAMES
+    f for f in B3_V3_FEATURE_NAMES
     if not f.startswith("h2h_")
     and not f.startswith("is_league_")
     and not f.endswith("_vs_league_avg")

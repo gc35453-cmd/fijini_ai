@@ -237,6 +237,17 @@ def run_search(
     class_order = list(contract["class_order"])
     label_key = _label_key_for_market(market_id)
 
+    # Filter out rows with None labels (e.g. M45/M80 when fixture_statistics missing).
+    rows = [r for r in rows if r.get(label_key) is not None]
+    if not rows:
+        return {
+            "market_id": market_id,
+            "status": "skipped",
+            "reason": "NO_LABELED_ROWS",
+            "best_params": None,
+            "n_cv_folds": int(n_cv_folds),
+        }
+
     use_cv = int(n_cv_folds) > 1
 
     if use_cv:

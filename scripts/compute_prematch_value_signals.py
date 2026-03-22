@@ -531,7 +531,7 @@ def _selection_label(item: Dict[str, Any]) -> str:
     if market_id == 1:
         lookup = {"home": "Home", "draw": "Draw", "away": "Away"}
         return lookup.get(selection_key, provider_selection or selection_key or "Unknown")
-    if market_id in (5, 45):
+    if market_id in (5, 45, 80):
         if selection_key in {"over", "under"}:
             side = "Over" if selection_key == "over" else "Under"
             line_text = _line_label(line)
@@ -559,24 +559,65 @@ def _coerce_model_prob(model_prob: Any, odd_exec: float) -> float:
     return 1e-9
 
 
+def _load_fixture_stat_totals(
+    conn: sqlite3.Connection, fixture_id: int,
+) -> Dict[str, Optional[int]]:
+    """Load aggregated corners and yellow cards for a fixture."""
+    try:
+        row = conn.execute(
+            """
+            SELECT SUM(corner_kicks) AS total_corners,
+                   SUM(yellow_cards) AS total_yellow_cards
+            FROM fixture_statistics
+            WHERE fixture_id = ?
+              AND corner_kicks IS NOT NULL
+              AND yellow_cards IS NOT NULL
+            HAVING COUNT(*) = 2
+            """,
+            (int(fixture_id),),
+        ).fetchone()
+        if row:
+            return {
+                "total_corners": int(row[0]) if row[0] is not None else None,
+                "total_yellow_cards": int(row[1]) if row[1] is not None else None,
+            }
+    except sqlite3.OperationalError:
+        pass
+    return {"total_corners": None, "total_yellow_cards": None}
+
+
+def _parse_ou_selection_compute(selection: str) -> Tuple[Optional[str], Optional[float]]:
+    """Parse 'Over 9.5' / 'Under 4.5' into (direction, line)."""
+    parts = str(selection).strip().split()
+    if len(parts) < 2:
+        return None, None
+    direction = parts[0].lower()
+    if direction not in ("over", "under"):
+        return None, None
+    try:
+        line = float(parts[1])
+    except (ValueError, IndexError):
+        return None, None
+    return direction, line
+
+
 def outcome_for_selection(
     market_id: int,
     selection: str,
     goals_home: Optional[int],
     goals_away: Optional[int],
     status: Optional[str],
+    *,
+    total_corners: Optional[int] = None,
+    total_yellow_cards: Optional[int] = None,
 ) -> Optional[int]:
     if not status or str(status).strip().upper() not in ("FT", "AET", "PEN"):
         return None
-    if goals_home is None or goals_away is None:
-        return None
-
-    g_home = int(goals_home)
-    g_away = int(goals_away)
-    total = g_home + g_away
-    btts = (g_home > 0) and (g_away > 0)
 
     if market_id == 1:
+        if goals_home is None or goals_away is None:
+            return None
+        g_home, g_away = int(goals_home), int(goals_away)
         if selection == "Home":
             return 1 if g_home > g_away else 0
         if selection == "Draw":
@@ -586,17 +627,50 @@ def outcome_for_selection(
         return None
 
     if market_id == 5:
+        if goals_home is None or goals_away is None:
+            return None
+        total = int(goals_home) + int(goals_away)
         if selection == "Over 2.5":
             return 1 if total >= 3 else 0
         if selection == "Under 2.5":
             return 1 if total <= 2 else 0
         return None
+
     if market_id == 8:
+        if goals_home is None or goals_away is None:
+            return None
+        btts = int(goals_home) > 0 and int(goals_away) > 0
         if selection == "Yes":
             return 1 if btts else 0
         if selection == "No":
             return 1 if not btts else 0
         return None
+
+    if market_id == 45:
+        if total_corners is None:
+            return None
+        direction, line = _parse_ou_selection_compute(selection)
+        if direction is None or line is None:
+            return None
+        # Integer line push: total == line → void.
+        if abs(line - round(line)) < 1e-9 and int(total_corners) == int(round(line)):
+            return None
+        if direction == "over":
+            return 1 if int(total_corners) > line else 0
+        return 1 if int(total_corners) < line else 0
+
+    if market_id == 80:
+        if total_yellow_cards is None:
+            return None
+        direction, line = _parse_ou_selection_compute(selection)
+        if direction is None or line is None:
+            return None
+        if abs(line - round(line)) < 1e-9 and int(total_yellow_cards) == int(round(line)):
+            return None
+        if direction == "over":
+            return 1 if int(total_yellow_cards) > line else 0
+        return 1 if int(total_yellow_cards) < line else 0
+
     return None
 
 
@@ -637,6 +711,7 @@ def compute_and_upsert(
         status = meta.get("status")
         goals_home = meta.get("goals_home")
         goals_away = meta.get("goals_away")
+        fixture_stat_totals = _load_fixture_stat_totals(conn, int(fid))
         report = build_value_report(
             conn=conn,
             fixture_id=int(fid),
@@ -702,6 +777,8 @@ def compute_and_upsert(
                 goals_home=goals_home,
                 goals_away=goals_away,
                 status=status,
+                total_corners=fixture_stat_totals.get("total_corners"),
+                total_yellow_cards=fixture_stat_totals.get("total_yellow_cards"),
             )
 
             conn.execute(

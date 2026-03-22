@@ -78,13 +78,13 @@ def _compute_agreement_bonus(
     """
     n = len(all_predictions)
     denominator = max(1, n - 1)
-    agreeing_peers = sum(
-        1 for p in all_predictions
-        if abs(p - prediction) <= threshold and p != prediction or (n == 1)
-    )
-    # When n == 1, no peers exist: agreeing_peers = 0, bonus = 1.0
-    if n == 1:
+    if n <= 1:
         agreeing_peers = 0
+    else:
+        agreeing_peers = sum(
+            1 for p in all_predictions
+            if abs(p - prediction) <= threshold and p != prediction
+        )
     return 1.0 + DELTA * (agreeing_peers / denominator)
 
 

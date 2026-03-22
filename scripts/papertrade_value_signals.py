@@ -14,22 +14,34 @@ import argparse
 import logging
 import math
 import os
+import re
 import sqlite3
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+from backend.services.fixture_statistics_service import ensure_fixture_statistics_schema
 
 log = logging.getLogger(__name__)
 
 FINAL_STATUSES: set[str] = {"FT", "AET", "PEN"}
-# Safety switch: corners (45) and cards (80) excluded from picks until
-# dedicated ML models are trained. They use Pinnacle baseline devig only.
-# Markets 10 (DC) and 31 (AH) derive from Market 1 model — safe for picks.
-PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = (45, 80)
+# All markets now active for picks. Markets 45 (Corners) and 80 (Cards)
+# have dedicated ML models trained on anchor lines (9.5 / 4.5).
+# Markets 10 (DC) and 31 (AH) derive from Market 1 model.
+PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = ()
 
 # --- Risk thresholds ---
 # Picks with marginal edge (<3%) historically show negative ROI.
 DEFAULT_MIN_EDGE: float = 0.03
+# Per-market edge overrides (sparse odds data → require higher edge).
+MARKET_MIN_EDGE_OVERRIDES: Dict[int, float] = {
+    80: 0.05,  # Cards: sparse odds coverage, require 5% edge
+}
 DEFAULT_MIN_EV: float = 0.02
+
+# CLV auto-disable: reduce Kelly by this factor when a market's avg CLV is below threshold.
+CLV_NEGATIVE_THRESHOLD: float = -0.05
+CLV_MIN_SAMPLE_SIZE: int = 50
+CLV_KELLY_REDUCTION_FACTOR: float = 0.5
 # Odds bounds: model calibration degrades at extremes; vig is proportionally
 # higher on long-shots.  Keep picks in a sane range.
 DEFAULT_MIN_ODDS: float = 1.10
@@ -260,6 +272,40 @@ def _fetch_pick_candidates(
     return rows
 
 
+def _build_clv_reduction_map(conn: sqlite3.Connection) -> Dict[int, float]:
+    """Query settled CLV per market and return Kelly reduction factors.
+
+    Returns a dict of ``{market_id: factor}`` where ``factor < 1.0`` means
+    the market has persistently negative CLV and Kelly stake should be reduced.
+    Markets with insufficient data or positive CLV are not included.
+    """
+    reduction: Dict[int, float] = {}
+    try:
+        rows = conn.execute(
+            """
+            SELECT market_id,
+                   AVG(clv) AS avg_clv,
+                   COUNT(*) AS n
+            FROM paper_bets
+            WHERE result IS NOT NULL AND clv IS NOT NULL
+            GROUP BY market_id
+            """,
+        ).fetchall()
+        for row in rows:
+            n = int(row[2] if isinstance(row, (list, tuple)) else row["n"])
+            avg_clv = float(row[1] if isinstance(row, (list, tuple)) else row["avg_clv"])
+            mid = int(row[0] if isinstance(row, (list, tuple)) else row["market_id"])
+            if n >= CLV_MIN_SAMPLE_SIZE and avg_clv < CLV_NEGATIVE_THRESHOLD:
+                reduction[mid] = CLV_KELLY_REDUCTION_FACTOR
+                logging.warning(
+                    "CLV_GUARD market_id=%d avg_clv=%.4f n=%d → Kelly reduced to %.0f%%",
+                    mid, avg_clv, n, CLV_KELLY_REDUCTION_FACTOR * 100,
+                )
+    except Exception:
+        logging.debug("CLV guard query failed", exc_info=True)
+    return reduction
+
+
 def pick_paper_bets(
     conn: sqlite3.Connection,
     snapshot_date: str,
@@ -274,6 +320,10 @@ def pick_paper_bets(
     max_bets_per_fixture: int = 1,
 ) -> Dict[str, int]:
     ensure_paper_bets_schema(conn)
+
+    # CLV guard: reduce Kelly for markets with persistently negative CLV.
+    clv_reduction = _build_clv_reduction_map(conn)
+
     candidates = _fetch_pick_candidates(
         conn=conn,
         snapshot_date=snapshot_date,
@@ -307,6 +357,10 @@ def pick_paper_bets(
 
         fid = int(r["fixture_id"])
         mid = int(r["market_id"])
+        # Per-market min_edge override (e.g., Market 80 requires 5% edge).
+        market_min_edge = MARKET_MIN_EDGE_OVERRIDES.get(mid)
+        if market_min_edge is not None and float(r["edge"]) < market_min_edge:
+            continue
         if max_bets_per_fixture > 0:
             current_count = fixture_market_bet_counts.get((fid, mid), 0)
             if current_count >= max_bets_per_fixture:
@@ -321,6 +375,10 @@ def pick_paper_bets(
         else:
             model_prob_est = 1.0 / odd_exec_val if odd_exec_val > 0 else 0.0
         stake = kelly_fraction(model_prob_est, odd_exec_val)
+        # Apply CLV reduction if market has persistently negative CLV.
+        clv_factor = clv_reduction.get(mid)
+        if clv_factor is not None:
+            stake *= clv_factor
 
         cur = conn.execute(
             """
@@ -379,20 +437,144 @@ def pick_paper_bets(
     }
 
 
+def _parse_ou_selection(selection: str) -> Tuple[Optional[str], Optional[float]]:
+    """Parse 'Over 9.5' / 'Under 4.5' into (direction, line)."""
+    parts = str(selection).strip().split()
+    if len(parts) < 2:
+        return None, None
+    direction = parts[0].lower()
+    if direction not in ("over", "under"):
+        return None, None
+    try:
+        line = float(parts[1])
+    except (ValueError, IndexError):
+        return None, None
+    return direction, line
+
+
+def _result_for_ou(total: int, direction: str, line: float) -> Optional[int]:
+    """Resolve over/under result. Returns None on push (integer line exact match)."""
+    # Integer line push: total == line → void.
+    if abs(line - round(line)) < 1e-9 and total == int(round(line)):
+        return None
+    if direction == "over":
+        return 1 if total > line else 0
+    if direction == "under":
+        return 1 if total < line else 0
+    return None
+
+
+_AH_SEL_RE = re.compile(
+    r"^(home|away)[\s_]*(cover)?[\s]*([+-]?\d+(?:\.\d+)?)$", re.IGNORECASE
+)
+_AH_PROVIDER_RE = re.compile(
+    r"^(Home|Away)\s+([+-]?\d+(?:\.\d+)?)$", re.IGNORECASE
+)
+
+
+def _parse_ah_settlement_selection(
+    selection: str,
+) -> Tuple[Optional[str], Optional[float]]:
+    """Parse AH selection into (side, line).
+
+    Handles formats: "Home -1.5", "Away +0.5", "home_cover -1.5", "home_cover".
+    For "home_cover"/"away_cover" without embedded line, returns None line
+    (caller must skip settlement).
+    """
+    sel = str(selection).strip()
+    # Try provider format first: "Home -1.5"
+    m = _AH_PROVIDER_RE.match(sel)
+    if m:
+        side = m.group(1).strip().lower()
+        try:
+            line = float(m.group(2))
+        except ValueError:
+            return None, None
+        return side, line
+    # Try "home_cover -1.5" or "away_cover +0.5"
+    m2 = _AH_SEL_RE.match(sel)
+    if m2:
+        side = m2.group(1).strip().lower()
+        try:
+            line = float(m2.group(3))
+        except ValueError:
+            return None, None
+        return side, line
+    return None, None
+
+
+def _settle_asian_handicap(
+    goals_home: int,
+    goals_away: int,
+    side: str,
+    line: float,
+    stake: float,
+    odds: float,
+) -> Tuple[Optional[int], float]:
+    """Settle an Asian Handicap bet.
+
+    Returns ``(result, roi)`` where result is 1 (win), 0 (loss), or None (push/void).
+    Quarter lines are split into two adjacent half-lines.
+    """
+    # Determine if quarter line (e.g. -0.25, -0.75, +1.25).
+    remainder = abs(line) % 0.5
+    is_quarter = remainder > 0.1 and remainder < 0.4  # ~0.25
+
+    if is_quarter:
+        # Split into two half-lines.
+        lower = math.floor(line * 2) / 2.0  # e.g. -0.25 → -0.5
+        upper = math.ceil(line * 2) / 2.0   # e.g. -0.25 → 0.0
+        r1 = _ah_single_line(goals_home, goals_away, side, lower)
+        r2 = _ah_single_line(goals_home, goals_away, side, upper)
+        # Combine half-results.
+        if r1 == 1 and r2 == 1:
+            return 1, stake * (odds - 1.0)
+        if r1 == 0 and r2 == 0:
+            return 0, -stake
+        # Half win / half loss / half push combinations.
+        roi = 0.0
+        for r in (r1, r2):
+            if r == 1:
+                roi += 0.5 * stake * (odds - 1.0)
+            elif r == 0:
+                roi -= 0.5 * stake
+            # r is None (push) → 0 contribution
+        result = 1 if roi > 0 else (0 if roi < 0 else None)
+        return result, roi
+    else:
+        r = _ah_single_line(goals_home, goals_away, side, line)
+        if r is None:
+            return None, 0.0  # push — stake refunded
+        roi = stake * (odds - 1.0) if r == 1 else -stake
+        return r, roi
+
+
+def _ah_single_line(
+    goals_home: int, goals_away: int, side: str, line: float
+) -> Optional[int]:
+    """Settle a single AH line. Returns 1/0/None (push)."""
+    if side == "home":
+        adjusted = goals_home + line - goals_away
+    else:  # away
+        adjusted = goals_away + line - goals_home
+    if abs(adjusted) < 1e-9:
+        return None  # push
+    return 1 if adjusted > 0 else 0
+
+
 def _result_for_market(
     market_id: int,
     selection: str,
     goals_home: Optional[int],
     goals_away: Optional[int],
+    *,
+    total_corners: Optional[int] = None,
+    total_yellow_cards: Optional[int] = None,
 ) -> Optional[int]:
-    if goals_home is None or goals_away is None:
-        return None
-
-    g_home = int(goals_home)
-    g_away = int(goals_away)
-    total = g_home + g_away
-
     if market_id == 1:
+        if goals_home is None or goals_away is None:
+            return None
+        g_home, g_away = int(goals_home), int(goals_away)
         normalized_selection = str(selection).strip().lower()
         if normalized_selection == "home":
             return 1 if g_home > g_away else 0
@@ -403,32 +585,84 @@ def _result_for_market(
         return None
 
     if market_id == 5:
+        if goals_home is None or goals_away is None:
+            return None
+        total = int(goals_home) + int(goals_away)
+        direction, line = _parse_ou_selection(selection)
+        if direction is not None and line is not None:
+            return _result_for_ou(total, direction, line)
+        # Legacy hardcoded fallback for existing bets.
         if selection == "Over 2.5":
             return 1 if total >= 3 else 0
         if selection == "Under 2.5":
             return 1 if total <= 2 else 0
         return None
 
+    if market_id == 10:
+        if goals_home is None or goals_away is None:
+            return None
+        g_home, g_away = int(goals_home), int(goals_away)
+        sel = str(selection).strip().lower().replace("/", "_").replace(" ", "_")
+        if sel in ("home_draw", "1x", "home_or_draw"):
+            return 1 if g_home >= g_away else 0
+        if sel in ("home_away", "12", "home_or_away"):
+            return 1 if g_home != g_away else 0
+        if sel in ("draw_away", "x2", "draw_or_away"):
+            return 1 if g_away >= g_home else 0
+        return None
+
     if market_id == 8:
-        btts = g_home > 0 and g_away > 0
+        if goals_home is None or goals_away is None:
+            return None
+        btts = int(goals_home) > 0 and int(goals_away) > 0
         if selection == "Yes":
             return 1 if btts else 0
         if selection == "No":
             return 1 if not btts else 0
         return None
 
+    if market_id == 45:
+        if total_corners is None:
+            return None
+        direction, line = _parse_ou_selection(selection)
+        if direction is None or line is None:
+            return None
+        return _result_for_ou(int(total_corners), direction, line)
+
+    if market_id == 80:
+        if total_yellow_cards is None:
+            return None
+        direction, line = _parse_ou_selection(selection)
+        if direction is None or line is None:
+            return None
+        return _result_for_ou(int(total_yellow_cards), direction, line)
+
     return None
 
 
 def settle_pending_bets(conn: sqlite3.Connection) -> int:
     conn.row_factory = sqlite3.Row
+    # Ensure fixture_statistics table exists (needed for corners/cards settlement).
+    ensure_fixture_statistics_schema(conn)
     # Single JOIN instead of N+1 per-bet fixture lookups
     pending = conn.execute(
         """
+        WITH stats_agg AS (
+            SELECT fixture_id,
+                   CASE WHEN SUM(CASE WHEN corner_kicks IS NOT NULL THEN 1 ELSE 0 END) = 2
+                        THEN SUM(corner_kicks) END AS total_corners,
+                   CASE WHEN SUM(CASE WHEN yellow_cards IS NOT NULL THEN 1 ELSE 0 END) = 2
+                        THEN SUM(yellow_cards) END AS total_yellow_cards
+            FROM fixture_statistics
+            GROUP BY fixture_id
+        )
         SELECT pb.id, pb.fixture_id, pb.market_id, pb.selection, pb.odd_exec, pb.stake,
-               fr.status AS fr_status, fr.goals_home, fr.goals_away
+               fr.status AS fr_status, fr.goals_home, fr.goals_away,
+               sa.total_corners,
+               sa.total_yellow_cards
         FROM paper_bets pb
         LEFT JOIN fixtures_results fr ON fr.fixture_id = pb.fixture_id
+        LEFT JOIN stats_agg sa ON sa.fixture_id = pb.fixture_id
         WHERE pb.result IS NULL
         ORDER BY pb.id ASC
         """
@@ -445,29 +679,51 @@ def settle_pending_bets(conn: sqlite3.Connection) -> int:
             if not is_final_status(bet["fr_status"]):
                 continue
 
-            result = _result_for_market(
-                market_id=int(bet["market_id"]),
-                selection=str(bet["selection"]),
-                goals_home=bet["goals_home"],
-                goals_away=bet["goals_away"],
-            )
-            if result is None:
-                continue
-
+            mid = int(bet["market_id"])
             odd_exec = float(bet["odd_exec"])
             raw_stake = float(bet["stake"]) if bet["stake"] is not None else 0.0
             stake = raw_stake if raw_stake > 0 else 1.0
-            roi = stake * (odd_exec - 1.0) if result == 1 else -stake
+
+            # Asian Handicap needs special settlement (quarter-line half-win/loss).
+            if mid == 31:
+                if bet["goals_home"] is None or bet["goals_away"] is None:
+                    continue
+                side, ah_line = _parse_ah_settlement_selection(str(bet["selection"]))
+                if side is None or ah_line is None:
+                    continue
+                result, roi = _settle_asian_handicap(
+                    int(bet["goals_home"]),
+                    int(bet["goals_away"]),
+                    side,
+                    ah_line,
+                    stake,
+                    odd_exec,
+                )
+                if result is None:
+                    continue
+            else:
+                result = _result_for_market(
+                    market_id=mid,
+                    selection=str(bet["selection"]),
+                    goals_home=bet["goals_home"],
+                    goals_away=bet["goals_away"],
+                    total_corners=bet["total_corners"],
+                    total_yellow_cards=bet["total_yellow_cards"],
+                )
+                if result is None:
+                    continue
+                roi = stake * (odd_exec - 1.0) if result == 1 else -stake
 
             conn.execute(
                 """
                 UPDATE paper_bets
                 SET result = ?, roi = ?, settled_at_utc = ?
-                WHERE id = ?
+                WHERE id = ? AND result IS NULL
                 """,
                 (int(result), float(roi), settled_at, int(bet["id"])),
             )
-            settled += 1
+            if conn.execute("SELECT changes()").fetchone()[0] > 0:
+                settled += 1
 
         conn.execute("RELEASE SAVEPOINT settle_bets")
     except Exception:
@@ -492,7 +748,26 @@ def _selection_key_for_paper_bet(market_id: int, selection: str) -> str:
         return sel.lower()
     if market_id == 8:
         return {"Yes": "yes", "No": "no"}.get(sel, sel.lower())
+    if market_id == 10:
+        normalized = sel.lower().replace("/", "_").replace(" ", "_")
+        return {"home_draw": "home_draw", "home_away": "home_away", "draw_away": "draw_away"}.get(
+            normalized, normalized
+        )
+    if market_id == 31:
+        side, _ = _parse_ah_settlement_selection(sel)
+        return "home_cover" if side == "home" else "away_cover" if side == "away" else sel.lower()
     return sel.lower()
+
+
+def _line_for_paper_bet(market_id: int, selection: str):
+    """Extract the numeric line from a paper_bet selection string, or None."""
+    if market_id in (5, 45, 80):
+        _, line = _parse_ou_selection(selection)
+        return line
+    if market_id == 31:
+        _, line = _parse_ah_settlement_selection(selection)
+        return line
+    return None
 
 
 def capture_closing_odds(conn: sqlite3.Connection) -> int:
@@ -524,12 +799,16 @@ def capture_closing_odds(conn: sqlite3.Connection) -> int:
     # Pre-compute selection keys and group bets for batch lookup
     bet_data = []
     for bet in pending:
-        sel_key = _selection_key_for_paper_bet(int(bet["market_id"]), str(bet["selection"]))
+        mid = int(bet["market_id"])
+        sel = str(bet["selection"])
+        sel_key = _selection_key_for_paper_bet(mid, sel)
+        line = _line_for_paper_bet(mid, sel)
         bet_data.append({
             "id": int(bet["id"]),
             "fixture_id": int(bet["fixture_id"]),
-            "market_id": int(bet["market_id"]),
+            "market_id": mid,
             "selection_key": sel_key,
+            "line": line,
             "bookmaker_id": int(bet["bookmaker_exec_id"]),
             "odd_exec": float(bet["odd_exec"]),
         })
@@ -538,14 +817,15 @@ def capture_closing_odds(conn: sqlite3.Connection) -> int:
     # using a CTE with ROW_NUMBER to get the latest snapshot per combo
     try:
         # Build a temp table with the lookup keys to join against
-        conn.execute("CREATE TEMP TABLE IF NOT EXISTS _clv_lookup (bet_id INTEGER, fixture_id INTEGER, market_id INTEGER, selection_key TEXT, bookmaker_id INTEGER)")
+        conn.execute("CREATE TEMP TABLE IF NOT EXISTS _clv_lookup (bet_id INTEGER, fixture_id INTEGER, market_id INTEGER, selection_key TEXT, line REAL, bookmaker_id INTEGER)")
         conn.execute("DELETE FROM _clv_lookup")
         conn.executemany(
-            "INSERT INTO _clv_lookup VALUES (?, ?, ?, ?, ?)",
-            [(b["id"], b["fixture_id"], b["market_id"], b["selection_key"], b["bookmaker_id"]) for b in bet_data],
+            "INSERT INTO _clv_lookup VALUES (?, ?, ?, ?, ?, ?)",
+            [(b["id"], b["fixture_id"], b["market_id"], b["selection_key"], b["line"], b["bookmaker_id"]) for b in bet_data],
         )
 
-        # Single query: latest snapshot per bet using a correlated subquery
+        # Single query: latest snapshot per bet using a correlated subquery.
+        # Line filter uses IS for NULL-safe matching (markets without lines).
         closing_rows = conn.execute(
             """
             SELECT lk.bet_id, os.odds, os.captured_at_utc
@@ -555,12 +835,14 @@ def capture_closing_odds(conn: sqlite3.Connection) -> int:
                AND os.market_id = lk.market_id
                AND os.selection_key = lk.selection_key
                AND os.bookmaker_id = lk.bookmaker_id
+               AND (os.line IS lk.line)
                AND os.id = (
                    SELECT os2.id FROM odds_snapshots os2
                    WHERE os2.fixture_id = lk.fixture_id
                      AND os2.market_id = lk.market_id
                      AND os2.selection_key = lk.selection_key
                      AND os2.bookmaker_id = lk.bookmaker_id
+                     AND (os2.line IS lk.line)
                    ORDER BY os2.captured_at_utc DESC, os2.id DESC
                    LIMIT 1
                )

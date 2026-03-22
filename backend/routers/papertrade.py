@@ -157,8 +157,8 @@ def _extract_fixture_kickoff_utc(item: Dict[str, Any]) -> Optional[str]:
 class PickRequest(BaseModel):
     snapshot_date: Optional[str] = None
     market_id: Optional[int] = None
-    min_edge: float = 0.03
-    min_ev: float = 0.02
+    min_edge: float = Field(default=0.03, ge=0.0, le=0.5)
+    min_ev: float = Field(default=0.02, ge=0.0, le=0.5)
     only_complete_baseline: bool = True
     include_incomplete: bool = False
     limit: int = Field(default=10, ge=1, le=1000)
@@ -1306,6 +1306,7 @@ def papertrade_performance(
     indicator of long-term profitability in sports betting.
     """
     db_path = _get_database_path()
+    by_league: List[Dict[str, Any]] = []
     try:
         with sqlite3.connect(db_path) as conn:
             conn.row_factory = sqlite3.Row
@@ -1363,6 +1364,45 @@ def papertrade_performance(
                     "avg_stake": float(row["avg_stake"]) if row["avg_stake"] is not None else None,
                 })
 
+            # Per-league CLV breakdown (join with fixtures_results for league_id).
+            by_league: List[Dict[str, Any]] = []
+            try:
+                league_rows = conn.execute(
+                    """
+                    SELECT
+                        fr.league_id,
+                        COUNT(*) AS total_bets,
+                        SUM(CASE WHEN pb.result IS NOT NULL THEN 1 ELSE 0 END) AS settled,
+                        SUM(CASE WHEN pb.result = 1 THEN 1 ELSE 0 END) AS wins,
+                        AVG(CASE WHEN pb.result IS NOT NULL THEN CAST(pb.result AS REAL) END) AS winrate,
+                        SUM(pb.roi) AS roi_sum,
+                        AVG(pb.roi) AS roi_avg,
+                        AVG(pb.clv) AS avg_clv,
+                        SUM(CASE WHEN pb.clv > 0 THEN 1 ELSE 0 END) AS beat_close_count,
+                        SUM(CASE WHEN pb.clv IS NOT NULL THEN 1 ELSE 0 END) AS clv_count
+                    FROM paper_bets pb
+                    JOIN fixtures_results fr ON pb.fixture_id = fr.fixture_id
+                    GROUP BY fr.league_id
+                    ORDER BY settled DESC
+                    """,
+                ).fetchall()
+                for row in league_rows:
+                    clv_n = float(row["clv_count"] or 0)
+                    by_league.append({
+                        "league_id": int(row["league_id"]),
+                        "total_bets": int(row["total_bets"]),
+                        "settled": int(row["settled"] or 0),
+                        "wins": int(row["wins"] or 0),
+                        "winrate": float(row["winrate"]) if row["winrate"] is not None else None,
+                        "roi_sum": float(row["roi_sum"] or 0),
+                        "roi_avg": float(row["roi_avg"]) if row["roi_avg"] is not None else None,
+                        "avg_clv": float(row["avg_clv"]) if row["avg_clv"] is not None else None,
+                        "beat_close_rate": float(row["beat_close_count"] or 0) / clv_n if clv_n > 0 else None,
+                        "clv_sample_size": int(clv_n),
+                    })
+            except sqlite3.OperationalError:
+                pass  # fixtures_results table may not exist yet
+
     except sqlite3.OperationalError as exc:
         logger.exception("Database error in performance metrics")
         raise HTTPException(status_code=500, detail="Database error in performance metrics") from exc
@@ -1370,6 +1410,7 @@ def papertrade_performance(
     return {
         "overall": overall,
         "by_market": per_market,
+        "by_league": by_league,
     }
 
 

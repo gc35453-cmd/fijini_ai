@@ -117,13 +117,17 @@ def build_window(reference_date: str, past_days: int, days_ahead: int) -> Tuple[
     return start_date, end_date
 
 
-def _ensure_logo_columns(conn: sqlite3.Connection) -> None:
-    """Add home_team_logo and away_team_logo columns if missing (schema migration)."""
+def _ensure_extra_columns(conn: sqlite3.Connection) -> None:
+    """Add optional columns if missing (schema migration)."""
     cols = {row[1] for row in conn.execute("PRAGMA table_info(fixtures_results)").fetchall()}
     if "home_team_logo" not in cols:
         conn.execute("ALTER TABLE fixtures_results ADD COLUMN home_team_logo TEXT")
     if "away_team_logo" not in cols:
         conn.execute("ALTER TABLE fixtures_results ADD COLUMN away_team_logo TEXT")
+    if "referee_id" not in cols:
+        conn.execute("ALTER TABLE fixtures_results ADD COLUMN referee_id INTEGER")
+    if "referee_name" not in cols:
+        conn.execute("ALTER TABLE fixtures_results ADD COLUMN referee_name TEXT")
 
 
 def create_table_and_indexes(conn: sqlite3.Connection) -> None:
@@ -145,7 +149,7 @@ def create_table_and_indexes(conn: sqlite3.Connection) -> None:
         )
         """
     )
-    _ensure_logo_columns(conn)
+    _ensure_extra_columns(conn)
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_fixtures_results_fixture_id ON fixtures_results (fixture_id)"
     )
@@ -185,6 +189,7 @@ def _normalize_fixture_row(
 
     fixture_id = parse_int(fixture_block.get("id"))
     kickoff_utc = str(fixture_block.get("date") or "").strip()
+    referee_raw = str(fixture_block.get("referee") or "").strip()
     home_info = teams_block.get("home") or {}
     away_info = teams_block.get("away") or {}
     home_team = str(home_info.get("name") or "").strip()
@@ -218,6 +223,7 @@ def _normalize_fixture_row(
         "goals_away": goals_away,
         "home_team_logo": home_team_logo,
         "away_team_logo": away_team_logo,
+        "referee_name": referee_raw or None,
     }
 
 
@@ -264,6 +270,7 @@ def upsert_fixture_result(
         "updated_at_utc": updated_at_utc,
         "home_team_logo": row.get("home_team_logo"),
         "away_team_logo": row.get("away_team_logo"),
+        "referee_name": row.get("referee_name"),
     }
 
     conn.execute(
@@ -280,7 +287,8 @@ def upsert_fixture_result(
             goals_away,
             updated_at_utc,
             home_team_logo,
-            away_team_logo
+            away_team_logo,
+            referee_name
         )
         VALUES (
             :fixture_id,
@@ -294,7 +302,8 @@ def upsert_fixture_result(
             :goals_away,
             :updated_at_utc,
             :home_team_logo,
-            :away_team_logo
+            :away_team_logo,
+            :referee_name
         )
         ON CONFLICT(fixture_id)
         DO UPDATE SET
@@ -308,7 +317,8 @@ def upsert_fixture_result(
             goals_away = excluded.goals_away,
             updated_at_utc = excluded.updated_at_utc,
             home_team_logo = excluded.home_team_logo,
-            away_team_logo = excluded.away_team_logo
+            away_team_logo = excluded.away_team_logo,
+            referee_name = COALESCE(excluded.referee_name, fixtures_results.referee_name)
         """,
         payload,
     )

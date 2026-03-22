@@ -390,12 +390,18 @@ def main() -> int:
                         is_ref_bookmaker = bk_id != 11
                         if is_ref_bookmaker:
                             detail = sync_odds_resp.error_message or "request_failed"
+                            print(
+                                f"⚠ PINNACLE_DEGRADED: Reference bookmaker sync failed "
+                                f"(bk_id={bk_id}, http={sync_odds_resp.status_code}). "
+                                f"Edge calculations will use self-referential devig.",
+                                file=sys.stderr,
+                            )
                             results.append(
                                 StepResult(
                                     index=1,
                                     name=bk_step_name,
                                     status="WARN",
-                                    summary=f"http={sync_odds_resp.status_code} {detail} (non-fatal: ref bookmaker)",
+                                    summary=f"http={sync_odds_resp.status_code} {detail} (non-fatal: ref bookmaker degraded)",
                                 )
                             )
                         else:

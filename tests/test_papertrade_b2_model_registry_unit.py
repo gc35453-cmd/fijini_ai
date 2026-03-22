@@ -63,11 +63,12 @@ def test_registry_rejects_class_mapping_mismatch(tmp_path, monkeypatch) -> None:
     assert error == "B2_MODEL_METADATA_INVALID"
 
 
-def test_registry_rejects_feature_order_mismatch(tmp_path, monkeypatch) -> None:
+def test_registry_rejects_unknown_feature_names(tmp_path, monkeypatch) -> None:
+    """Bundle with feature names not in any schema is rejected."""
     artifact_dir = tmp_path / "b2_artifacts"
     artifact_dir.mkdir(parents=True, exist_ok=True)
     bundle = _base_bundle(5)
-    bundle["metadata"]["feature_names"] = list(reversed(FEATURE_NAMES))
+    bundle["metadata"]["feature_names"] = ["totally_fake_feature", "another_fake"]
     dump(bundle, artifact_dir / "market_5_bundle.joblib")
 
     monkeypatch.setenv("PAPERTRADE_B2_ARTIFACT_DIR", str(artifact_dir))

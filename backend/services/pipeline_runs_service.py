@@ -978,6 +978,8 @@ def _step_check_calibration(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
                                 os.makedirs(artifact_dir, exist_ok=True)
                                 joblib.dump(result["calibrator"], path)
                                 logger.info("Saved recalibrator: %s (%d samples)", path, result["n_samples"])
+                                from backend.services.value_report_service import clear_recalibrator_cache
+                                clear_recalibrator_cache()
             except Exception as recal_exc:
                 logger.warning("Recalibration failed (non-fatal): %s", recal_exc)
                 recal_results["error"] = str(recal_exc)

@@ -21,6 +21,9 @@ import pandas as pd
 from backend.agents.schemas import AgentAnalysis, AgentRole, MarketType
 from backend.ml.b3.constants import (
     B3_V1_SCHEMA_VERSION,
+    B3_V3_SCHEMA_VERSION,
+    B3_V4_SCHEMA_VERSION,
+    B3_V5_SCHEMA_VERSION,
     SCHEMA_VERSION as B3_SCHEMA_VERSION,
 )
 from backend.ml.b3.dataset import (
@@ -101,7 +104,7 @@ class FormAgent:
         schema_version = str(metadata.get("schema_version", ""))
 
         # --- Build feature vector ---
-        if schema_version not in (B3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
+        if schema_version not in (B3_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
             return None  # FormAgent only handles B3
 
         windows = tuple(metadata.get("windows") or (5, 10))

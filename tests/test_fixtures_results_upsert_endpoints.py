@@ -222,7 +222,7 @@ async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_pa
 
     pick_response = await api_client.post(
         "/papertrade/pick",
-        json={"market_id": 5, "min_edge": -1, "min_ev": -1, "limit": 3},
+        json={"market_id": 5, "min_edge": 0, "min_ev": 0, "limit": 3},
         headers=headers,
     )
     assert pick_response.status_code == 200, pick_response.text
@@ -412,7 +412,7 @@ async def test_fixtures_results_upsert_requires_auth(monkeypatch, tmp_path, api_
 @pytest.mark.parametrize(
     ("path", "payload"),
     [
-        ("/papertrade/pick", {"market_id": 5, "min_edge": -1, "min_ev": -1, "limit": 1}),
+        ("/papertrade/pick", {"market_id": 5, "min_edge": 0, "min_ev": 0, "limit": 1}),
         ("/papertrade/settle", None),
         (
             "/papertrade/fixtures-results",

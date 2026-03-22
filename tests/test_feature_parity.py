@@ -9,7 +9,7 @@ Strategy:
   2. Build the full training dataset via `build_b3_feature_dataset`.
   3. Pick a fixture from the middle (has both history and future context).
   4. Build the runtime vector via `build_runtime_feature_vector`.
-  5. Assert all 119 features match within floating-point tolerance.
+  5. Assert all all features match within floating-point tolerance.
 """
 from __future__ import annotations
 
@@ -203,7 +203,7 @@ class TestFeatureParity:
     """Training and runtime feature vectors must match for the same fixture."""
 
     def test_parity_without_stats(self) -> None:
-        """All 119 features should be identical (no fixture_statistics)."""
+        """All all features should be identical (no fixture_statistics)."""
         conn = sqlite3.connect(":memory:")
         _create_fixtures_results(conn)
         target_id = _build_league_fixtures(conn, with_stats=False)
@@ -264,8 +264,8 @@ class TestFeatureParity:
             )
         )
 
-    def test_all_119_features_present(self) -> None:
-        """Both paths should produce all 119 contractual features."""
+    def test_all_features_present(self) -> None:
+        """Both paths should produce all contractual features."""
         conn = sqlite3.connect(":memory:")
         _create_fixtures_results(conn)
         target_id = _build_league_fixtures(conn, with_stats=False)

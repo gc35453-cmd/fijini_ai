@@ -63,6 +63,7 @@ def load_ft_fixture_rows(
     *,
     league_id: Optional[int] = None,
     season: Optional[int] = None,
+    max_season: Optional[int] = None,
 ) -> Dict[str, Any]:
     conn.row_factory = sqlite3.Row
     where = [
@@ -77,6 +78,9 @@ def load_ft_fixture_rows(
     if season is not None:
         where.append("season = ?")
         params.append(int(season))
+    if max_season is not None:
+        where.append("season <= ?")
+        params.append(int(max_season))
 
     query = f"""
         SELECT
