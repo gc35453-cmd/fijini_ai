@@ -1,23 +1,55 @@
+# =============================================================================
+# Avenor.ai — Docker build context exclusions (backend image)
+# =============================================================================
+
+# Version control
 .git
 .gitignore
+
+# Python
 .venv
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
-*.log
-*.tmp
-*.bak
+.mypy_cache/
+.pytest_cache/
 
+# Frontend (built separately in frontend/Dockerfile.prod)
 frontend/
 node_modules/
+
+# Tests (not needed in production image)
 tests/
 
+# Database (bind-mounted at runtime, never baked into image)
 database/*.db
+database/*.db-wal
+database/*.db-shm
 database/*.sqlite
-ml_model/artifacts/b2/
-ml_model/logs/
 
+# Logs
+logs/
+*.log
+
+# Nginx (replaced by Caddy)
+nginx/
+
+# Claude Code
+.claude/
+
+# Environment (secrets must not be in image)
+.env
+.env.*
+
+# Documentation & temp
+*.md
+docs/
+*.tmp
+*.bak
 Outputs*.txt
 OUTPUTS*.txt
 claude-plan.txt
+
+# Docker files (not needed inside image)
+docker-compose*.yml

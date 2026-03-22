@@ -1,0 +1,55 @@
+# =============================================================================
+# Avenor.ai — Caddy Reverse Proxy + SPA Server
+# =============================================================================
+# TLS behavior (automatic):
+#   SITE_ADDRESS=avenor.example.com  → Let's Encrypt auto-cert
+#   SITE_ADDRESS=localhost            → Caddy self-signed cert
+#   SITE_ADDRESS=:80                  → HTTP only (no TLS)
+# =============================================================================
+
+{$SITE_ADDRESS:localhost} {
+
+	# -----------------------------------------------------------------
+	# API routes → reverse proxy to backend
+	# -----------------------------------------------------------------
+	@api {
+		path /usuarios/*
+		path /partidos/*
+		path /apuestas/*
+		path /analisis/*
+		path /market/*
+		path /papertrade/*
+		path /pipeline/*
+		path /system/*
+		path /agents/*
+		path /docs
+		path /docs/*
+		path /redoc
+		path /redoc/*
+		path /openapi.json
+	}
+
+	handle @api {
+		reverse_proxy avenor-api:8000
+	}
+
+	# -----------------------------------------------------------------
+	# Frontend SPA → static files with fallback to index.html
+	# -----------------------------------------------------------------
+	handle {
+		root * /srv/frontend
+		try_files {path} {path}/ /index.html
+		file_server
+		encode gzip
+	}
+
+	# -----------------------------------------------------------------
+	# Security headers
+	# -----------------------------------------------------------------
+	header {
+		X-Frame-Options "SAMEORIGIN"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

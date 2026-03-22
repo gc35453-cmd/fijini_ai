@@ -57,10 +57,17 @@ ml_model/config/*
 !ml_model/*.py
 
 # ============================
-# 📁 DATASETS Y OTROS
+# DATASETS Y OTROS
 # ============================
-data/
 /datasets/
+
+# Docker persistent data (keep directory structure, ignore contents)
+data/database/*.db
+data/database/*.db-wal
+data/database/*.db-shm
+data/logs/*.log
+!data/database/.gitkeep
+!data/logs/.gitkeep
 
 # ============================
 # 🔧 EDITORES / SISTEMA
