@@ -198,8 +198,8 @@ class TestH2HConstants:
     """Tests for H2H-related constants."""
 
     def test_feature_count_v2(self):
-        # 135 = 102 base + 6 corner/card + 4 corner/card diffs + 8 H2H + 7 league one-hot + 4 league-normalized goals + 2 referee + 2 congestion
-        assert len(FEATURE_NAMES) == 135
+        # 141 = 102 base + 6 corner/card + 4 corner/card diffs + 8 H2H + 9 league one-hot + 4 league-normalized goals + 2 referee + 2 congestion + 4 ELO
+        assert len(FEATURE_NAMES) == 141
 
     def test_feature_count_v1(self):
         # V1 excludes H2H, league one-hot, and league-normalized features (119 - 17 = 102)
@@ -213,5 +213,5 @@ class TestH2HConstants:
         h2h_names = [n for n in FEATURE_NAMES if n.startswith("h2h_")]
         assert len(h2h_names) == 8
 
-    def test_schema_version_is_v6(self):
-        assert SCHEMA_VERSION == "b3_v6"
+    def test_schema_version_is_v8(self):
+        assert SCHEMA_VERSION == "b3_v8"

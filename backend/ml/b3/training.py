@@ -197,8 +197,16 @@ def train_market_calibrated_model(
                 "metadata": {"split": split_summary},
             }
 
+    # Sub-split calibrate_rows chronologically into two halves:
+    # first half for early stopping validation, second half for post-hoc calibration.
+    # This prevents the calibrator from being fit on data the model was tuned to.
+    es_split_idx = len(calibrate_rows) // 2
+    early_stop_rows = calibrate_rows[:es_split_idx] if es_split_idx > 0 else calibrate_rows
+    calibrate_only_rows = calibrate_rows[es_split_idx:] if es_split_idx > 0 else calibrate_rows
+
     X_train, y_train, _ = _rows_to_xy(train_rows, label_key, label_to_int, feature_subset)
-    X_calibrate, y_calibrate, _ = _rows_to_xy(calibrate_rows, label_key, label_to_int, feature_subset)
+    X_early_stop, y_early_stop, _ = _rows_to_xy(early_stop_rows, label_key, label_to_int, feature_subset)
+    X_calibrate, y_calibrate, _ = _rows_to_xy(calibrate_only_rows, label_key, label_to_int, feature_subset)
     X_test, y_test, _ = _rows_to_xy(test_rows, label_key, label_to_int, feature_subset)
 
     n_classes = len(class_order)
@@ -221,10 +229,10 @@ def train_market_calibrated_model(
             hyperparams=hyperparams,
         )
         model_type = "xgboost"
-    # Use calibration set as eval set for early stopping (XGBoost only, not ensemble).
+    # Use dedicated early-stop split for XGBoost validation (separate from calibration).
     if not use_ensemble:
         base_model.set_params(early_stopping_rounds=20)
-        base_model.fit(X_train, y_train, eval_set=[(X_calibrate, y_calibrate)])
+        base_model.fit(X_train, y_train, eval_set=[(X_early_stop, y_early_stop)])
     else:
         base_model.fit(X_train, y_train)
 

@@ -53,6 +53,20 @@ LEAGUES: Dict[int, Dict[str, Any]] = {
         "fbref_key": "BRA-Série A",
         "fdo_code": None,
     },
+    203: {
+        "name": "Süper Lig",
+        "country": "Turkey",
+        "sport_key": "soccer_turkey_super_league",
+        "fbref_key": "TUR-Süper Lig",
+        "fdo_code": "T1",
+    },
+    94: {
+        "name": "Primeira Liga",
+        "country": "Portugal",
+        "sport_key": "soccer_portugal_primeira_liga",
+        "fbref_key": "POR-Primeira Liga",
+        "fdo_code": "P1",
+    },
 }
 
 DEFAULT_LEAGUE_ID = 78

@@ -61,8 +61,8 @@ def test_feature_names_are_unique() -> None:
 
 
 def test_feature_names_count() -> None:
-    # 135 features: 102 base + 6 corner/card + 4 corner/card diffs + 8 H2H + 7 league one-hot + 4 league-normalized goals + 2 referee + 2 congestion
-    assert len(FEATURE_NAMES) == 135
+    # 141 features: 102 base + 6 corner/card + 4 corner/card diffs + 8 H2H + 9 league one-hot + 4 league-normalized goals + 2 referee + 2 congestion + 4 ELO
+    assert len(FEATURE_NAMES) == 141
 
 
 def test_empty_database_returns_empty_rows() -> None:

@@ -67,11 +67,14 @@ def main() -> int:
             continue
 
         model = bundle["model"]
-        print(f"\nMarket {market_id}: computing SHAP values...")
+        metadata = bundle["metadata"]
+        model_features = list(metadata.get("feature_names") or FEATURE_NAMES)
+        X_model = X[model_features] if set(model_features) <= set(X.columns) else X
+        print(f"\nMarket {market_id}: computing SHAP values ({len(X_model.columns)} features)...")
 
         report = generate_shap_report(
-            model, X,
-            feature_names=list(FEATURE_NAMES),
+            model, X_model,
+            feature_names=model_features,
             market_id=market_id,
             output_dir=args.output_dir,
             max_samples=args.max_samples,

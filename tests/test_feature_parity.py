@@ -202,8 +202,19 @@ def _get_training_row_for_fixture(
 class TestFeatureParity:
     """Training and runtime feature vectors must match for the same fixture."""
 
+    # Features that intentionally differ between training and runtime:
+    # Training uses incremental league avg (prevents temporal leakage),
+    # runtime uses static league avg (all finished fixtures). Small divergence
+    # is expected and correct.
+    _LEAGUE_AVG_FEATURES = {
+        "home_goals_for_vs_league_avg",
+        "home_goals_against_vs_league_avg",
+        "away_goals_for_vs_league_avg",
+        "away_goals_against_vs_league_avg",
+    }
+
     def test_parity_without_stats(self) -> None:
-        """All all features should be identical (no fixture_statistics)."""
+        """All features should be identical except league-avg (incremental in training)."""
         conn = sqlite3.connect(":memory:")
         _create_fixtures_results(conn)
         target_id = _build_league_fixtures(conn, with_stats=False)
@@ -222,13 +233,21 @@ class TestFeatureParity:
             if abs(t_val - r_val) > 1e-9:
                 mismatches.append((feat, t_val, r_val, abs(t_val - r_val)))
 
-        assert mismatches == [], (
-            f"{len(mismatches)} features diverge between training and runtime:\n"
+        # League avg features may diverge due to incremental vs static computation.
+        unexpected = [m for m in mismatches if m[0] not in self._LEAGUE_AVG_FEATURES]
+        assert unexpected == [], (
+            f"{len(unexpected)} features diverge between training and runtime:\n"
             + "\n".join(
                 f"  {name}: training={t:.6f} runtime={r:.6f} diff={d:.2e}"
-                for name, t, r, d in mismatches[:10]
+                for name, t, r, d in unexpected[:10]
             )
         )
+        # League avg divergence should be small (< 0.2 goals).
+        league_avg_diffs = [m for m in mismatches if m[0] in self._LEAGUE_AVG_FEATURES]
+        for name, t_val, r_val, diff in league_avg_diffs:
+            assert diff < 0.2, (
+                f"{name} divergence too large: training={t_val:.4f} runtime={r_val:.4f}"
+            )
 
     def test_parity_with_stats(self) -> None:
         """Parity holds when fixture_statistics are present."""
@@ -256,13 +275,20 @@ class TestFeatureParity:
             if abs(t_val - r_val) > 1e-9:
                 mismatches.append((feat, t_val, r_val, abs(t_val - r_val)))
 
-        assert mismatches == [], (
-            f"{len(mismatches)} features diverge (with stats):\n"
+        # League avg features may diverge due to incremental vs static computation.
+        unexpected = [m for m in mismatches if m[0] not in self._LEAGUE_AVG_FEATURES]
+        assert unexpected == [], (
+            f"{len(unexpected)} features diverge (with stats):\n"
             + "\n".join(
                 f"  {name}: training={t:.6f} runtime={r:.6f} diff={d:.2e}"
-                for name, t, r, d in mismatches[:10]
+                for name, t, r, d in unexpected[:10]
             )
         )
+        league_avg_diffs = [m for m in mismatches if m[0] in self._LEAGUE_AVG_FEATURES]
+        for name, t_val, r_val, diff in league_avg_diffs:
+            assert diff < 0.2, (
+                f"{name} divergence too large: training={t_val:.4f} runtime={r_val:.4f}"
+            )
 
     def test_all_features_present(self) -> None:
         """Both paths should produce all contractual features."""

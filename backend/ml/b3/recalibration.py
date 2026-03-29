@@ -26,13 +26,21 @@ def load_settled_predictions(
     market_id: int,
     lookback_days: int = 60,
 ) -> List[Tuple[float, int]]:
-    """Load recent settled (predicted_prob, actual_outcome) pairs for a league+market."""
+    """Load recent settled (predicted_prob, actual_outcome) pairs for a league+market.
+
+    Uses the ``model_prob`` column (XGBoost output) when available so that the
+    recalibrator is trained on the same domain it will be applied to.  Falls back
+    to ``1/fair_odds`` for legacy rows that lack ``model_prob``.
+    """
     prev_factory = conn.row_factory
     try:
         conn.row_factory = sqlite3.Row
+        # Check whether model_prob column exists (may be absent in older DBs).
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(prematch_value_signals)").fetchall()}
+        has_model_prob = "model_prob" in cols
         rows = conn.execute(
-            """
-            SELECT fair_odds, outcome
+            f"""
+            SELECT {"model_prob," if has_model_prob else ""} fair_odds, outcome
             FROM prematch_value_signals
             WHERE outcome IS NOT NULL
               AND league_id = ?
@@ -52,10 +60,17 @@ def load_settled_predictions(
     pairs = []
     for row in rows:
         try:
-            fair_odds = float(row["fair_odds"])
             outcome = int(row["outcome"])
-            if fair_odds > 0:
-                pairs.append((1.0 / fair_odds, outcome))
+            # Prefer model_prob (same domain as _try_apply_recalibrator input).
+            prob: Optional[float] = None
+            if has_model_prob and row["model_prob"] is not None:
+                prob = float(row["model_prob"])
+            if prob is None:
+                fair_odds = float(row["fair_odds"])
+                if fair_odds > 0:
+                    prob = 1.0 / fair_odds
+            if prob is not None and 0 < prob < 1:
+                pairs.append((prob, outcome))
         except (TypeError, ValueError):
             continue
     return pairs

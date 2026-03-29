@@ -17,6 +17,8 @@ from backend.ml.b3.constants import (
     B3_V3_SCHEMA_VERSION,
     B3_V4_SCHEMA_VERSION,
     B3_V5_SCHEMA_VERSION,
+    B3_V6_SCHEMA_VERSION,
+    B3_V7_SCHEMA_VERSION,
     DEFAULT_WINDOWS as B3_DEFAULT_WINDOWS,
     MARKET_45_ANCHOR_LINE,
     MARKET_80_ANCHOR_LINE,
@@ -67,10 +69,11 @@ def _try_apply_recalibrator(
             _RECALIBRATOR_CACHE[path] = calibrator
         recalibrated = {}
         for sel, prob in model_probs.items():
-            recalibrated[sel] = float(calibrator.predict([prob])[0])
+            raw = float(calibrator.predict([prob])[0])
+            recalibrated[sel] = max(1e-9, min(1.0, raw))  # Clamp to valid range
         # Re-normalize to sum to 1.
         total = sum(recalibrated.values())
-        if total > 0:
+        if total > 1e-12:
             recalibrated = {k: v / total for k, v in recalibrated.items()}
         return recalibrated
     except Exception as exc:
@@ -342,7 +345,7 @@ def predict_b2_market_probs(
     schema_version = str(metadata.get("schema_version", ""))
 
     try:
-        if schema_version in (B3_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
+        if schema_version in (B3_SCHEMA_VERSION, B3_V7_SCHEMA_VERSION, B3_V6_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
             windows = tuple(metadata.get("windows") or B3_DEFAULT_WINDOWS)
             feature_vector = build_b3_runtime_feature_vector(
                 conn,
@@ -725,7 +728,7 @@ def build_value_report(
                 # Determine provenance from loaded model version.
                 _bundle, _ = get_market_bundle(market_id, league_id=_fix_league_id)
                 _sv = str((_bundle or {}).get("metadata", {}).get("schema_version", ""))
-                model_source = "calibrated_b3" if _sv in (B3_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION) else "calibrated_b2"
+                model_source = "calibrated_b3" if _sv in (B3_SCHEMA_VERSION, B3_V7_SCHEMA_VERSION, B3_V6_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION) else "calibrated_b2"
                 fallback_reason = None
         elif market_id in DERIVED_FROM_MARKET_1:
             # Double Chance: derive from Market 1 model probabilities.
@@ -816,6 +819,7 @@ def build_value_report(
                     "overround": overround,
                     "devig_prob": devig,
                     "model_prob": model_prob,
+                    "model_source": model_source,
                     "ev": ev,
                     "decision": bool(decision),
                     "reason": reason,

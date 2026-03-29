@@ -23,6 +23,10 @@ from backend.ml.b3.constants import (
     B3_V4_SCHEMA_VERSION,
     B3_V5_FEATURE_NAMES,
     B3_V5_SCHEMA_VERSION,
+    B3_V6_FEATURE_NAMES,
+    B3_V6_SCHEMA_VERSION,
+    B3_V7_FEATURE_NAMES,
+    B3_V7_SCHEMA_VERSION,
     FEATURE_NAMES as B3_FEATURE_NAMES,
     MARKET_CLASS_CONTRACTS as B3_MARKET_CLASS_CONTRACTS,
     SCHEMA_VERSION as B3_SCHEMA_VERSION,
@@ -35,6 +39,18 @@ DEFAULT_B3_ARTIFACT_DIR = "ml_model/artifacts/b3"
 _SCHEMA_CONFIGS = {
     B3_SCHEMA_VERSION: {
         "feature_names": B3_FEATURE_NAMES,
+        "contracts": B3_MARKET_CLASS_CONTRACTS,
+        "env_key": "PAPERTRADE_B3_ARTIFACT_DIR",
+        "default_dir": DEFAULT_B3_ARTIFACT_DIR,
+    },
+    B3_V7_SCHEMA_VERSION: {
+        "feature_names": B3_V7_FEATURE_NAMES,
+        "contracts": B3_MARKET_CLASS_CONTRACTS,
+        "env_key": "PAPERTRADE_B3_ARTIFACT_DIR",
+        "default_dir": DEFAULT_B3_ARTIFACT_DIR,
+    },
+    B3_V6_SCHEMA_VERSION: {
+        "feature_names": B3_V6_FEATURE_NAMES,
         "contracts": B3_MARKET_CLASS_CONTRACTS,
         "env_key": "PAPERTRADE_B3_ARTIFACT_DIR",
         "default_dir": DEFAULT_B3_ARTIFACT_DIR,
@@ -215,7 +231,7 @@ class PapertradeB2ModelRegistry:
 
         # If line provided, try line-specific model first.
         if line is not None:
-            for schema_version in (B3_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
+            for schema_version in (B3_SCHEMA_VERSION, B3_V7_SCHEMA_VERSION, B3_V6_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
                 bundle, error_code = self._try_load_line_model(market_id, line, schema_version)
                 if bundle is not None:
                     log.info("Loaded %s line_%s model for market %s", schema_version, line, market_id)
@@ -225,7 +241,7 @@ class PapertradeB2ModelRegistry:
 
         # If league_id provided, try league-specific model first (B3 schema only).
         if league_id is not None:
-            for schema_version in (B3_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
+            for schema_version in (B3_SCHEMA_VERSION, B3_V7_SCHEMA_VERSION, B3_V6_SCHEMA_VERSION, B3_V5_SCHEMA_VERSION, B3_V4_SCHEMA_VERSION, B3_V3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
                 bundle, error_code = self._try_load_league_model(market_id, league_id, schema_version)
                 if bundle is not None:
                     log.info("Loaded %s league_%s model for market %s", schema_version, league_id, market_id)
