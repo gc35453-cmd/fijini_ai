@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import date, timedelta
 from typing import List, Tuple
 
 import pytest
@@ -11,6 +12,11 @@ from backend.services.pipeline_alerts_service import (
     check_calibration_drift,
     compute_calibration_metrics,
 )
+
+
+def _recent_date() -> str:
+    """Return a date string within the default lookback window."""
+    return (date.today() - timedelta(days=5)).isoformat()
 
 
 def _make_predictions(n: int, prob: float = 0.5, win_rate: float = 0.5) -> List[Tuple[float, int]]:
@@ -128,7 +134,7 @@ class TestCheckCalibrationDrift:
         _create_signals_table(conn)
         for i in range(5):
             _insert_signal(
-                conn, snapshot_date="2026-02-20", market_id=1,
+                conn, snapshot_date=_recent_date(), market_id=1,
                 fair_odds=2.0, outcome=i % 2, fixture_id=1000 + i,
             )
         result = check_calibration_drift(conn, min_samples=10)
@@ -140,7 +146,7 @@ class TestCheckCalibrationDrift:
         # Predictions of 0.5, outcomes split 50/50 → good calibration
         for i in range(40):
             _insert_signal(
-                conn, snapshot_date="2026-02-20", market_id=1,
+                conn, snapshot_date=_recent_date(), market_id=1,
                 fair_odds=2.0, outcome=i % 2, fixture_id=1000 + i,
             )
         result = check_calibration_drift(
@@ -154,7 +160,7 @@ class TestCheckCalibrationDrift:
         # Predictions of 0.9 (fair_odds=1.11), all outcomes 0 → terrible calibration
         for i in range(40):
             _insert_signal(
-                conn, snapshot_date="2026-02-20", market_id=1,
+                conn, snapshot_date=_recent_date(), market_id=1,
                 fair_odds=1.11, outcome=0, fixture_id=1000 + i,
             )
         result = check_calibration_drift(
@@ -170,7 +176,7 @@ class TestCheckCalibrationDrift:
         _create_signals_table(conn)
         for i in range(40):
             _insert_signal(
-                conn, snapshot_date="2026-02-20", market_id=5,
+                conn, snapshot_date=_recent_date(), market_id=5,
                 fair_odds=1.11, outcome=0, fixture_id=2000 + i,
             )
         result = check_calibration_drift(conn, min_samples=30)

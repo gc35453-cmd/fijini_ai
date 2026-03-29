@@ -27,7 +27,17 @@ FINAL_STATUSES: set[str] = {"FT", "AET", "PEN"}
 # All markets now active for picks. Markets 45 (Corners) and 80 (Cards)
 # have dedicated ML models trained on anchor lines (9.5 / 4.5).
 # Markets 10 (DC) and 31 (AH) derive from Market 1 model.
-PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = ()
+PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = (31,)  # M31 AH: CLV negative OOS, crude M1 derivation
+
+# Leagues excluded from pick generation (still ingested for training data).
+# Bundesliga: CLV -0.12% OOS — Pinnacle lines too efficient.
+PICK_EXCLUDED_LEAGUE_IDS: tuple[int, ...] = (78,)
+
+# Per-league Kelly reduction factors (sparse CLV or marginal edge).
+# PL: CLV +0.08% OOS — barely positive, reduce exposure.
+LEAGUE_KELLY_REDUCTION: Dict[int, float] = {
+    39: 0.5,  # Premier League: halve Kelly fraction
+}
 
 # --- Risk thresholds ---
 # Picks with marginal edge (<3%) historically show negative ROI.
@@ -169,12 +179,15 @@ def ensure_paper_bets_schema(conn: sqlite3.Connection) -> None:
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_bets_result ON paper_bets (result);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_paper_bets_fixture_id ON paper_bets (fixture_id);")
-    # CLV tracking columns (added incrementally; safe for existing databases)
+    # Incremental schema migrations (safe for existing databases)
     for col_def in (
         ("stake", "REAL DEFAULT 1.0"),
         ("closing_odds", "REAL"),
         ("clv", "REAL"),
         ("closing_captured_at_utc", "TEXT"),
+        ("model_prob", "REAL"),
+        ("line", "REAL"),
+        ("model_source", "TEXT"),
     ):
         try:
             conn.execute(f"ALTER TABLE paper_bets ADD COLUMN {col_def[0]} {col_def[1]}")
@@ -206,6 +219,9 @@ def _fetch_pick_candidates(
 ) -> List[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
 
+    # Introspect table columns once — test tables may omit newer columns.
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(prematch_value_signals)").fetchall()}
+
     where_clauses: List[str] = [
         "snapshot_date = ?",
         "status = ?",
@@ -220,12 +236,27 @@ def _fetch_pick_candidates(
         where_clauses.append(f"market_id NOT IN ({placeholders})")
         params.extend(excluded_market_ids)
 
+    excluded_league_ids = tuple(int(lid) for lid in PICK_EXCLUDED_LEAGUE_IDS)
+    if excluded_league_ids and "league_id" in cols:
+        placeholders = ", ".join("?" for _ in excluded_league_ids)
+        where_clauses.append(f"(league_id IS NULL OR league_id NOT IN ({placeholders}))")
+        params.extend(excluded_league_ids)
+
     if market_id is not None:
         where_clauses.append("market_id = ?")
         params.append(int(market_id))
 
     if only_complete_baseline:
         where_clauses.append("p_ref_novig IS NOT NULL")
+        # Require independent reference bookmaker (block self-referential baselines
+        # where bookmaker_ref_id == bookmaker_exec_id and model_prob is used as p_ref).
+        if "bookmaker_ref_id" in cols:
+            where_clauses.append("bookmaker_ref_id != bookmaker_exec_id")
+        # Exclude heuristic-only signals (no ML model behind them).
+        if "model_source" in cols:
+            where_clauses.append(
+                "(model_source IS NULL OR model_source != 'heuristic_fallback')"
+            )
 
     if include_incomplete:
         where_clauses.append("(edge >= ? OR edge IS NULL)")
@@ -239,24 +270,22 @@ def _fetch_pick_candidates(
         params.append(min_ev)
 
     where_sql = " AND ".join(where_clauses)
+    # Build SELECT column list — new columns may not exist in test schemas.
+    select_cols = [
+        "snapshot_date", "fixture_id", "market_id", "market_name", "selection",
+        "bookmaker_exec_id", "bookmaker_exec_name", "odd_exec", "fair_odds",
+        "edge", "ev_market", "kickoff_utc", "status", "p_ref_novig", "note",
+    ]
+    for optional_col in ("model_prob", "line", "model_source"):
+        if optional_col in cols:
+            select_cols.append(optional_col)
+        else:
+            select_cols.append(f"NULL AS {optional_col}")
+    select_sql = ",\n            ".join(select_cols)
     rows = conn.execute(
         f"""
         SELECT
-            snapshot_date,
-            fixture_id,
-            market_id,
-            market_name,
-            selection,
-            bookmaker_exec_id,
-            bookmaker_exec_name,
-            odd_exec,
-            fair_odds,
-            edge,
-            ev_market,
-            kickoff_utc,
-            status,
-            p_ref_novig,
-            note
+            {select_sql}
         FROM prematch_value_signals
         WHERE {where_sql}
         ORDER BY
@@ -367,18 +396,40 @@ def pick_paper_bets(
                 skipped_correlated += 1
                 continue
 
-        # Compute Kelly stake
+        # Compute Kelly stake using the model's probability estimate.
+        # Prefer direct model_prob column; fall back to back-derivation
+        # from ev_market: ev = model_prob * odds - 1 ⇒ model_prob = (ev + 1) / odds.
         odd_exec_val = float(r["odd_exec"])
-        fair_odds_val = r["fair_odds"]
-        if fair_odds_val is not None and float(fair_odds_val) > 0:
-            model_prob_est = 1.0 / float(fair_odds_val)
+        ev_val = float(r["ev_market"])
+        raw_model_prob = r["model_prob"]
+        if raw_model_prob is not None:
+            model_prob_est = float(raw_model_prob)
+        elif odd_exec_val > 0:
+            model_prob_est = (ev_val + 1.0) / odd_exec_val
         else:
-            model_prob_est = 1.0 / odd_exec_val if odd_exec_val > 0 else 0.0
+            model_prob_est = 0.0
+        model_prob_est = max(0.0, min(1.0, model_prob_est))
         stake = kelly_fraction(model_prob_est, odd_exec_val)
         # Apply CLV reduction if market has persistently negative CLV.
         clv_factor = clv_reduction.get(mid)
         if clv_factor is not None:
             stake *= clv_factor
+        # Apply per-league Kelly reduction (marginal CLV leagues).
+        if LEAGUE_KELLY_REDUCTION:
+            try:
+                lid_row = conn.execute(
+                    "SELECT league_id FROM fixtures_results WHERE fixture_id = ?",
+                    (fid,),
+                ).fetchone()
+                if lid_row is not None and lid_row[0] is not None:
+                    league_factor = LEAGUE_KELLY_REDUCTION.get(int(lid_row[0]))
+                    if league_factor is not None:
+                        stake *= league_factor
+            except sqlite3.OperationalError:
+                pass  # Test DB may lack league_id column
+
+        item_line = r["line"] if r["line"] is not None else None
+        item_model_source = r["model_source"] if r["model_source"] else None
 
         cur = conn.execute(
             """
@@ -398,8 +449,11 @@ def pick_paper_bets(
                 status_at_pick,
                 picked_at_utc,
                 stake,
-                note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                note,
+                model_prob,
+                line,
+                model_source
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 r["snapshot_date"],
@@ -418,6 +472,9 @@ def pick_paper_bets(
                 picked_at,
                 float(stake),
                 r["note"],
+                model_prob_est,
+                float(item_line) if item_line is not None else None,
+                item_model_source,
             ),
         )
         actually_inserted = int(cur.rowcount or 0)
@@ -674,7 +731,9 @@ def settle_pending_bets(conn: sqlite3.Connection) -> int:
     conn.execute("SAVEPOINT settle_bets")
     try:
         for bet in pending:
+            bet_id = int(bet["id"])
             if bet["fr_status"] is None:
+                log.debug("settle: skipping bet id=%d — no fixture_results row", bet_id)
                 continue
             if not is_final_status(bet["fr_status"]):
                 continue
@@ -687,9 +746,11 @@ def settle_pending_bets(conn: sqlite3.Connection) -> int:
             # Asian Handicap needs special settlement (quarter-line half-win/loss).
             if mid == 31:
                 if bet["goals_home"] is None or bet["goals_away"] is None:
+                    log.debug("settle: skipping AH bet id=%d — missing goals", bet_id)
                     continue
                 side, ah_line = _parse_ah_settlement_selection(str(bet["selection"]))
                 if side is None or ah_line is None:
+                    log.debug("settle: skipping AH bet id=%d — unparseable selection '%s'", bet_id, bet["selection"])
                     continue
                 result, roi = _settle_asian_handicap(
                     int(bet["goals_home"]),
@@ -700,6 +761,7 @@ def settle_pending_bets(conn: sqlite3.Connection) -> int:
                     odd_exec,
                 )
                 if result is None:
+                    log.debug("settle: skipping AH bet id=%d — settlement returned None", bet_id)
                     continue
             else:
                 result = _result_for_market(
@@ -711,6 +773,11 @@ def settle_pending_bets(conn: sqlite3.Connection) -> int:
                     total_yellow_cards=bet["total_yellow_cards"],
                 )
                 if result is None:
+                    log.debug(
+                        "settle: skipping bet id=%d market=%d — missing data (goals=%s/%s corners=%s cards=%s)",
+                        bet_id, mid, bet["goals_home"], bet["goals_away"],
+                        bet["total_corners"], bet["total_yellow_cards"],
+                    )
                     continue
                 roi = stake * (odd_exec - 1.0) if result == 1 else -stake
 
@@ -740,7 +807,7 @@ def _selection_key_for_paper_bet(market_id: int, selection: str) -> str:
     sel = str(selection).strip()
     if market_id == 1:
         return {"Home": "home", "Draw": "draw", "Away": "away"}.get(sel, sel.lower())
-    if market_id == 5:
+    if market_id in (5, 45, 80):
         if sel.startswith("Over"):
             return "over"
         if sel.startswith("Under"):

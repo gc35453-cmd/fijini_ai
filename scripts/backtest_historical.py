@@ -32,15 +32,28 @@ import logging
 import math
 import sqlite3
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
 
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from backend.devig import power_devig
+from backend.ml.b2.dataset import load_ft_fixture_rows
+from backend.ml.b3.dataset import (
+    _build_referee_profiles,
+    _load_fixture_referee_map,
+    _load_stats_lookup_from_db,
+    build_feature_rows,
+)
+from backend.ml.b3.elo import compute_elo_state
+from backend.services.papertrade_b2_model_registry import get_market_bundle
 from backend.services.value_report_service import (
+    _decode_model_probs,
     _derive_asian_handicap_probs,
     predict_b2_market_probs,
 )
@@ -292,11 +305,15 @@ def backtest_fixture_market(
     fixture: Dict[str, Any],
     market_id: int,
     simulate_xbet: bool = False,
+    model_probs: Optional[Dict[str, float]] = None,
 ) -> List[Dict[str, Any]]:
     """Run backtest for one fixture × one market.
 
     When simulate_xbet=True, execution odds are adjusted by the empirical
     1xBet vs Pinnacle spread. Reference (devig) still uses Pinnacle.
+
+    If ``model_probs`` is provided, skips the per-fixture model prediction
+    (used by the optimized batch-prediction path in ``run_backtest``).
 
     Returns list of simulated bets (may be empty if no edge found).
     """
@@ -307,12 +324,13 @@ def backtest_fixture_market(
     if market_id == 31:
         return _backtest_m31(conn, fixture, simulate_xbet)
 
-    # 1. Get model predictions.
-    try:
-        model_probs, model_err = predict_b2_market_probs(conn, fixture_id=fid, market_id=market_id)
-    except Exception as exc:
-        log.debug("Model prediction failed for fixture %s market %s: %s", fid, market_id, exc)
-        return results
+    # 1. Get model predictions (use pre-computed if available).
+    if model_probs is None:
+        try:
+            model_probs, model_err = predict_b2_market_probs(conn, fixture_id=fid, market_id=market_id)
+        except Exception as exc:
+            log.debug("Model prediction failed for fixture %s market %s: %s", fid, market_id, exc)
+            return results
 
     if not model_probs:
         return results
@@ -346,7 +364,10 @@ def backtest_fixture_market(
         # Execution odds: Pinnacle (baseline) or simulated 1xBet.
         exec_odds = estimate_xbet_odds(pinnacle_odds, market_id) if simulate_xbet else pinnacle_odds
 
-        # Edge is always model-based (model prob vs Pinnacle fair prob).
+        # Edge: model probability advantage over Pinnacle fair probability.
+        # In the backtest, exec_odds = Pinnacle odds (same book), so the
+        # odds-ratio edge (exec/fair - 1) is always ~-2% (Pinnacle margin).
+        # The model-based edge captures the model's belief vs the market.
         edge = model_prob - fair_prob
         # EV uses execution odds (where you'd actually place the bet).
         ev_market = model_prob * exec_odds - 1.0
@@ -405,20 +426,25 @@ def _backtest_m31(
     conn: sqlite3.Connection,
     fixture: Dict[str, Any],
     simulate_xbet: bool = False,
+    m1_probs: Optional[Dict[str, float]] = None,
 ) -> List[Dict[str, Any]]:
     """Backtest M31 (Asian Handicap) for one fixture.
 
     M31 derives probabilities from M1 model output + handicap line.
     Settlement handles quarter-lines (half win/loss).
+
+    If ``m1_probs`` is provided, skips the per-fixture M1 prediction
+    (used by the optimized batch-prediction path in ``run_backtest``).
     """
     results: List[Dict[str, Any]] = []
     fid = fixture["fixture_id"]
 
     # 1. Get M1 model probabilities (M31 derives from M1).
-    try:
-        m1_probs, m1_err = predict_b2_market_probs(conn, fixture_id=fid, market_id=1)
-    except Exception:
-        return results
+    if m1_probs is None:
+        try:
+            m1_probs, m1_err = predict_b2_market_probs(conn, fixture_id=fid, market_id=1)
+        except Exception:
+            return results
     if not m1_probs:
         return results
 
@@ -512,27 +538,144 @@ def run_backtest(
     max_season: int = 2025,
     simulate_xbet: bool = False,
 ) -> List[Dict[str, Any]]:
-    """Run full backtest across all fixtures and markets."""
+    """Run full backtest across all fixtures and markets.
+
+    Optimized pipeline:
+      1. Pre-build features for all leagues in one pass per league (O(N) total,
+         vs O(N²) when building per-fixture via ``build_runtime_feature_vector``).
+      2. Batch-predict all fixtures per model in a single ``predict_proba`` call.
+      3. Apply edge / Kelly / settle logic per fixture (unchanged from original).
+    """
+    t0 = time.monotonic()
     fixtures = load_backtest_fixtures(conn, league_ids, min_season, max_season)
     log.info("Loaded %d fixtures for backtest", len(fixtures))
 
+    if not fixtures:
+        return []
+
+    # ------------------------------------------------------------------
+    # Phase 1: Pre-build features (one pass per league)
+    # ------------------------------------------------------------------
+    backtest_fids = {f["fixture_id"] for f in fixtures}
+    leagues_in_backtest = sorted(set(f["league_id"] for f in fixtures))
+
+    log.info("Pre-building features for %d leagues...", len(leagues_in_backtest))
+    t_feat = time.monotonic()
+    stats_lookup = _load_stats_lookup_from_db(conn)
+    referee_profiles = _build_referee_profiles(conn)
+    fixture_referee_map = _load_fixture_referee_map(conn)
+
+    feature_cache: Dict[int, Dict[str, Any]] = {}  # fixture_id → feature dict
+    for lid in leagues_in_backtest:
+        loaded = load_ft_fixture_rows(conn, league_id=lid)
+        league_fixtures = loaded["fixtures"]
+        elo_state = compute_elo_state(league_fixtures)
+        feature_rows = build_feature_rows(
+            league_fixtures,
+            stats_lookup=stats_lookup,
+            referee_profiles=referee_profiles,
+            fixture_referee_map=fixture_referee_map,
+            use_incremental_league_avg=False,  # matches runtime (static avg)
+            elo_snapshots=elo_state.snapshots,
+        )
+        for row in feature_rows:
+            if row["fixture_id"] in backtest_fids:
+                feature_cache[row["fixture_id"]] = row
+
+    log.info(
+        "Features built for %d/%d fixtures in %.1fs",
+        len(feature_cache), len(fixtures), time.monotonic() - t_feat,
+    )
+
+    # ------------------------------------------------------------------
+    # Phase 2: Pre-load models + batch predict
+    # ------------------------------------------------------------------
+    # Models needed: M1 (for M1 bets + M31 derivation), M5.
+    predictions: Dict[int, Dict[int, Dict[str, float]]] = {}  # fid → {mid → probs}
+
+    for predict_mid in (1, 5):
+        bundle, err = get_market_bundle(predict_mid)
+        if bundle is None:
+            log.warning("Could not load model for market %d: %s", predict_mid, err)
+            continue
+
+        metadata = bundle["metadata"]
+        model = bundle["model"]
+        feature_names = list(metadata.get("feature_names") or [])
+        class_order = list(metadata.get("class_order") or [])
+
+        # Collect feature rows preserving fixture order.
+        ordered_fids: List[int] = []
+        rows_for_predict: List[Dict[str, float]] = []
+        for fixture in fixtures:
+            fid = fixture["fixture_id"]
+            fv = feature_cache.get(fid)
+            if fv is not None:
+                ordered_fids.append(fid)
+                rows_for_predict.append(
+                    {fn: float(fv.get(fn, 0.0)) for fn in feature_names}
+                )
+
+        if not rows_for_predict:
+            continue
+
+        log.info("Batch predicting M%d for %d fixtures...", predict_mid, len(rows_for_predict))
+        t_pred = time.monotonic()
+        X = pd.DataFrame(rows_for_predict, columns=feature_names)
+        raw_proba = model.predict_proba(X)
+        log.info("M%d batch prediction done in %.1fs", predict_mid, time.monotonic() - t_pred)
+
+        for i, fid in enumerate(ordered_fids):
+            decoded = _decode_model_probs(
+                predict_mid,
+                class_order=class_order,
+                raw_proba=list(raw_proba[i]),
+            )
+            if decoded:
+                predictions.setdefault(fid, {})[predict_mid] = decoded
+
+    # ------------------------------------------------------------------
+    # Phase 3: Apply edge / Kelly / settle (same logic as original)
+    # ------------------------------------------------------------------
     all_bets: List[Dict[str, Any]] = []
     errors = 0
 
     for i, fixture in enumerate(fixtures):
         if (i + 1) % 500 == 0:
-            log.info("Progress: %d/%d fixtures processed, %d bets so far", i + 1, len(fixtures), len(all_bets))
+            log.info(
+                "Progress: %d/%d fixtures processed, %d bets so far",
+                i + 1, len(fixtures), len(all_bets),
+            )
+
+        fid = fixture["fixture_id"]
+        fixture_preds = predictions.get(fid, {})
 
         for market_id in BACKTEST_MARKETS:
             try:
-                bets = backtest_fixture_market(conn, fixture, market_id, simulate_xbet=simulate_xbet)
+                if market_id == 31:
+                    bets = _backtest_m31(
+                        conn, fixture, simulate_xbet,
+                        m1_probs=fixture_preds.get(1),
+                    )
+                else:
+                    bets = backtest_fixture_market(
+                        conn, fixture, market_id, simulate_xbet,
+                        model_probs=fixture_preds.get(market_id),
+                    )
                 all_bets.extend(bets)
             except Exception as exc:
                 errors += 1
                 if errors <= 10:
-                    log.warning("Error on fixture %s market %s: %s", fixture["fixture_id"], market_id, exc)
+                    log.warning(
+                        "Error on fixture %s market %s: %s",
+                        fixture["fixture_id"], market_id, exc,
+                    )
 
-    log.info("Backtest complete: %d bets from %d fixtures (%d errors)", len(all_bets), len(fixtures), errors)
+    elapsed = time.monotonic() - t0
+    log.info(
+        "Backtest complete: %d bets from %d fixtures (%d errors) in %.1fs",
+        len(all_bets), len(fixtures), errors, elapsed,
+    )
     return all_bets
 
 
@@ -592,7 +735,7 @@ def print_report(bets: List[Dict[str, Any]]) -> None:
     print("\n" + "-" * 70)
     print("PER-LEAGUE BREAKDOWN")
     print("-" * 70)
-    league_names = {39: "Premier League", 78: "Bundesliga", 140: "La Liga", 135: "Serie A", 88: "Eredivisie", 61: "Ligue 1", 71: "Brasileirão"}
+    league_names = {39: "Premier League", 78: "Bundesliga", 140: "La Liga", 135: "Serie A", 88: "Eredivisie", 61: "Ligue 1", 71: "Brasileirão", 203: "Süper Lig", 94: "Primeira Liga"}
     for lid in sorted(set(b["league_id"] for b in bets)):
         lb = [b for b in bets if b["league_id"] == lid]
         lw = sum(1 for b in lb if b["result"] == 1)

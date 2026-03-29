@@ -87,6 +87,8 @@ LEAGUES = {
     88: "Eredivisie",
     61: "Ligue 1",
     71: "Brasileirão",
+    203: "Süper Lig",
+    94: "Primeira Liga",
 }
 
 # Rate limiting — Pro plan allows 30 req/min

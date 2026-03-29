@@ -104,6 +104,20 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pvs_snapshot_date ON prematch_value_signals (snapshot_date);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pvs_market_id ON prematch_value_signals (market_id);")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pvs_snapshot_status ON prematch_value_signals (snapshot_date, status, market_id);")
+
+    # Incremental schema migration: add model_prob, line, model_source columns.
+    for col_def in (
+        ("model_prob", "REAL"),
+        ("line", "REAL"),
+        ("model_source", "TEXT"),
+    ):
+        try:
+            conn.execute(f"ALTER TABLE prematch_value_signals ADD COLUMN {col_def[0]} {col_def[1]}")
+        except sqlite3.OperationalError as e:
+            if "duplicate column" in str(e).lower():
+                continue
+            raise
+
     conn.commit()
 
 
@@ -734,6 +748,8 @@ def compute_and_upsert(
             selection = _selection_label(item)
             selection_key = str(item.get("selection_key") or "").strip().lower()
             model_prob = _coerce_model_prob(item.get("model_prob"), float(odd_exec))
+            item_line = _to_float(item.get("line"))
+            item_model_source = str(item.get("model_source") or "")
 
             # ev_market: always model-based
             ev_market = _to_float(item.get("ev"))
@@ -790,7 +806,8 @@ def compute_and_upsert(
                     bookmaker_ref_id, bookmaker_ref_name, bookmaker_exec_id, bookmaker_exec_name,
                     odd_ref, odd_exec,
                     p_ref_raw, p_ref_novig, fair_odds, edge, ev_market,
-                    outcome, computed_at_utc, note
+                    outcome, computed_at_utc, note,
+                    model_prob, line, model_source
                 ) VALUES (
                     ?, ?, ?, ?,
                     ?, ?, ?, ?, ?, ?,
@@ -798,6 +815,7 @@ def compute_and_upsert(
                     ?, ?, ?, ?,
                     ?, ?,
                     ?, ?, ?, ?, ?,
+                    ?, ?, ?,
                     ?, ?, ?
                 )
                 ON CONFLICT(snapshot_date, fixture_id, market_id, selection, bookmaker_ref_id, bookmaker_exec_id)
@@ -817,7 +835,10 @@ def compute_and_upsert(
                     ev_market=excluded.ev_market,
                     outcome=excluded.outcome,
                     computed_at_utc=excluded.computed_at_utc,
-                    note=excluded.note
+                    note=excluded.note,
+                    model_prob=excluded.model_prob,
+                    line=excluded.line,
+                    model_source=excluded.model_source
                 """,
                 (
                     snapshot_prefix,
@@ -847,6 +868,9 @@ def compute_and_upsert(
                     outc,
                     computed_at,
                     note,
+                    float(model_prob),
+                    item_line,
+                    item_model_source,
                 ),
             )
             upserts += 1

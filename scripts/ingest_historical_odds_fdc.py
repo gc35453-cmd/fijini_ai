@@ -67,6 +67,8 @@ LEAGUE_DIV_MAP: Dict[int, str] = {
     135: "I1",   # Serie A
     88: "N1",    # Eredivisie
     61: "F1",    # Ligue 1
+    203: "T1",   # Süper Lig
+    94: "P1",    # Primeira Liga
 }
 
 # Season year → football-data.co.uk season code (e.g., 2020 → "2021").
