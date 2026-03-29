@@ -1,17 +1,14 @@
 # backend/agents/context_agent.py
-"""ContextAgent — centralized qualitative reasoning via Gemini 2.5 Flash.
+"""ContextAgent — dispatcher for context providers.
 
-Invoked by the Orchestrator in Round 2 when the EscalationGate triggers.
-Receives Round 1a AgentAnalysis outputs + EscalationDecision, builds a
-structured prompt, and calls Gemini in two steps:
-  1. Google Search Grounding — investigate injuries, weather, etc.
-  2. Structured JSON output  — parse research into a ContextInsight.
+Selects between GeminiContextProvider (default) and MervLocalProvider
+based on the CONTEXT_PROVIDER environment variable or constructor args.
 
-These two steps are necessary because the Gemini API does not allow
-``response_mime_type="application/json"`` together with search tools.
-
-Returns a ContextInsight with a probability adjustment [-0.5, +0.5]
-and a rationale explaining the reasoning.
+Provider selection rules:
+    ContextAgent(client=mock_client)     → Gemini always (backward compat)
+    ContextAgent()                       → Gemini (production default)
+    ContextAgent(provider="local")       → MervLocalProvider
+    CONTEXT_PROVIDER=local in env        → MervLocalProvider
 """
 from __future__ import annotations
 
@@ -21,17 +18,17 @@ import os
 import sqlite3
 from typing import Any, Dict, List, Optional
 
+from backend.agents.context_utils import clamp, resolve_fixture_metadata
 from backend.agents.schemas import (
     AgentAnalysis,
     ContextInsight,
     EscalationDecision,
 )
-from backend.league_registry import LEAGUES
 
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Configuration
+# Configuration (Gemini provider)
 # ---------------------------------------------------------------------------
 
 GEMINI_MODEL = "gemini-2.5-flash"
@@ -67,45 +64,18 @@ _RESPONSE_SCHEMA = {
 }
 
 
-def _resolve_fixture_metadata(
-    conn: sqlite3.Connection,
-    fixture_id: int,
-) -> Dict[str, Any]:
-    """Query fixtures_results for human-readable match metadata.
+# ---------------------------------------------------------------------------
+# Kept as module-level aliases for backward compatibility with tests that
+# import them directly:  from backend.agents.context_agent import _clamp, ...
+# ---------------------------------------------------------------------------
 
-    Returns a dict with keys: home_team, away_team, league_name, kickoff_utc.
-    Falls back to generic values if the fixture is not found.
-    """
-    prev_factory = conn.row_factory
-    conn.row_factory = sqlite3.Row
-    try:
-        row = conn.execute(
-            "SELECT home_team, away_team, league_id, kickoff_utc "
-            "FROM fixtures_results WHERE fixture_id = ?",
-            (fixture_id,),
-        ).fetchone()
-    finally:
-        conn.row_factory = prev_factory
+_clamp = clamp
+_resolve_fixture_metadata = resolve_fixture_metadata
 
-    if row is None:
-        return {
-            "home_team": "Unknown",
-            "away_team": "Unknown",
-            "league_name": "Unknown League",
-            "kickoff_utc": "Unknown",
-        }
 
-    league_id = int(row["league_id"]) if row["league_id"] else 0
-    league_cfg = LEAGUES.get(league_id, {})
-    league_name = league_cfg.get("name", f"League {league_id}")
-
-    return {
-        "home_team": row["home_team"],
-        "away_team": row["away_team"],
-        "league_name": league_name,
-        "kickoff_utc": row["kickoff_utc"],
-    }
-
+# ---------------------------------------------------------------------------
+# System prompt (Gemini-specific — references Google Search)
+# ---------------------------------------------------------------------------
 
 def _build_system_prompt(
     analyses: List[AgentAnalysis],
@@ -155,12 +125,8 @@ RULES:
 Respond with valid JSON matching the required schema."""
 
 
-def _clamp(value: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, value))
-
-
 # ---------------------------------------------------------------------------
-# Gemini client wrapper
+# GeminiContextProvider
 # ---------------------------------------------------------------------------
 
 def _create_gemini_client():
@@ -171,7 +137,7 @@ def _create_gemini_client():
     """
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
-        logger.warning("GEMINI_API_KEY not set — ContextAgent disabled")
+        logger.warning("GEMINI_API_KEY not set — GeminiContextProvider disabled")
         return None
 
     from google import genai  # noqa: E402 — lazy import
@@ -237,28 +203,10 @@ def _call_gemini(
     return json.loads(structured_response.text)
 
 
-# ---------------------------------------------------------------------------
-# ContextAgent
-# ---------------------------------------------------------------------------
-
-class ContextAgent:
-    """Qualitative reasoning agent backed by Gemini 2.5 Flash.
-
-    Usage::
-
-        agent = ContextAgent()
-        insight = await agent.analyze(
-            analyses=round_1a_results,
-            escalation=escalation_decision,
-            match_id="fixture_12345",
-        )
-    """
+class GeminiContextProvider:
+    """Qualitative reasoning provider backed by Gemini 2.5 Flash."""
 
     def __init__(self, client=None) -> None:
-        """Initialize with an optional pre-configured Gemini client.
-
-        If client is None, one will be created lazily from GEMINI_API_KEY.
-        """
         self._client = client
         self._client_initialized = client is not None
 
@@ -284,11 +232,11 @@ class ContextAgent:
         """
         client = self._get_client()
         if client is None:
-            logger.warning("ContextAgent: no Gemini client available, skipping")
+            logger.warning("GeminiContextProvider: no client available, skipping")
             return None
 
         # Resolve real match metadata for the search prompt.
-        meta = _resolve_fixture_metadata(conn, fixture_id)
+        meta = resolve_fixture_metadata(conn, fixture_id)
         match_context = (
             f"{meta['home_team']} vs {meta['away_team']}, "
             f"{meta['league_name']}, {meta['kickoff_utc']}"
@@ -299,15 +247,17 @@ class ContextAgent:
         try:
             result = _call_gemini(client, system_prompt, match_context)
         except Exception:
-            logger.exception("ContextAgent: Gemini call failed for %s", match_id)
+            logger.exception(
+                "GeminiContextProvider: Gemini call failed for %s", match_id,
+            )
             return None
 
         # Validate and clamp the response.
-        adjustment = _clamp(
+        adjustment = clamp(
             float(result.get("probability_adjustment", 0.0)),
             -0.5, 0.5,
         )
-        confidence = _clamp(
+        confidence = clamp(
             float(result.get("confidence", 0.5)),
             0.0, 1.0,
         )
@@ -338,6 +288,76 @@ class ContextAgent:
     ) -> Optional[ContextInsight]:
         """Async wrapper for use in the orchestrator."""
         return self.analyze(
+            conn,
+            analyses=analyses,
+            escalation=escalation,
+            fixture_id=fixture_id,
+            match_id=match_id,
+        )
+
+
+# ---------------------------------------------------------------------------
+# ContextAgent — dispatcher
+# ---------------------------------------------------------------------------
+
+class ContextAgent:
+    """Context analysis dispatcher — selects provider based on config.
+
+    Usage::
+
+        agent = ContextAgent()                  # Gemini (default)
+        agent = ContextAgent(provider="local")  # MervLocalProvider
+        agent = ContextAgent(client=mock)       # Gemini (backward compat)
+    """
+
+    def __init__(
+        self,
+        client=None,
+        provider: Optional[str] = None,
+    ) -> None:
+        if client is not None:
+            # Backward compat: explicit client → always Gemini
+            self._provider = GeminiContextProvider(client=client)
+        else:
+            name = provider or os.environ.get("CONTEXT_PROVIDER", "gemini")
+            if name == "local":
+                from backend.agents.merv_local_provider import get_merv_local_provider
+                self._provider = get_merv_local_provider()
+            else:
+                self._provider = GeminiContextProvider()
+
+    def analyze(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        analyses: List[AgentAnalysis],
+        escalation: EscalationDecision,
+        fixture_id: int,
+        match_id: str,
+    ) -> Optional[ContextInsight]:
+        """Produce a ContextInsight via the active provider.
+
+        Returns None if the provider is unavailable or the call fails.
+        """
+        return self._provider.analyze(
+            conn,
+            analyses=analyses,
+            escalation=escalation,
+            fixture_id=fixture_id,
+            match_id=match_id,
+        )
+
+    async def analyze_async(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        analyses: List[AgentAnalysis],
+        escalation: EscalationDecision,
+        fixture_id: int,
+        match_id: str,
+    ) -> Optional[ContextInsight]:
+        """Async wrapper — delegates to the active provider."""
+        return await self._provider.analyze_async(
             conn,
             analyses=analyses,
             escalation=escalation,

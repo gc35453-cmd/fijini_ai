@@ -75,16 +75,24 @@ def _compute_agreement_bonus(
     """Count how many peers agree and compute the bonus multiplier.
 
     agreement_bonus = 1 + delta * (agreeing_peers / max(1, n - 1))
+
+    A peer "agrees" when ``|p - prediction| <= threshold``.
+    Self-exclusion uses an epsilon comparison instead of strict ``!=``
+    so that peers whose predictions coincidentally match exactly are
+    still counted as agreeing.
     """
     n = len(all_predictions)
     denominator = max(1, n - 1)
     if n <= 1:
         agreeing_peers = 0
     else:
-        agreeing_peers = sum(
+        # Count all peers within threshold, then subtract one for self.
+        within_threshold = sum(
             1 for p in all_predictions
-            if abs(p - prediction) <= threshold and p != prediction
+            if abs(p - prediction) <= threshold
         )
+        # Subtract 1 to exclude self (the prediction itself is in all_predictions).
+        agreeing_peers = max(0, within_threshold - 1)
     return 1.0 + DELTA * (agreeing_peers / denominator)
 
 
@@ -177,8 +185,8 @@ def build_consensus(
 
     total_weight = sum(weights)
 
-    # --- Abort: total weight == 0 ---
-    if total_weight == 0.0:
+    # --- Abort: total weight effectively zero ---
+    if total_weight < 1e-12:
         return NoBetSignal(
             match_id=match_id,
             market_id=market_id,
@@ -230,7 +238,7 @@ def build_consensus(
 
     # --- Edge ---
     edge = (consensus_prob * decimal_odds) - 1.0
-    is_bet = kelly > 0.0 and edge > 0.0
+    is_bet = kelly > 1e-9 and edge > 1e-9
 
     participating = [agents[i].agent_id for i in range(len(agents))]
 
