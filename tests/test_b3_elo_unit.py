@@ -348,9 +348,13 @@ class TestNoMutation:
 # ---------------------------------------------------------------------------
 
 class TestIntegration:
-    def test_feature_names_count_v8(self) -> None:
+    def test_feature_names_count_v9(self) -> None:
         from backend.ml.b3.constants import FEATURE_NAMES
-        assert len(FEATURE_NAMES) == 141
+        assert len(FEATURE_NAMES) == 143
+
+    def test_feature_names_count_v8(self) -> None:
+        from backend.ml.b3.constants import B3_V8_FEATURE_NAMES
+        assert len(B3_V8_FEATURE_NAMES) == 141
 
     def test_feature_names_count_v7(self) -> None:
         from backend.ml.b3.constants import B3_V7_FEATURE_NAMES
