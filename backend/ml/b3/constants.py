@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Dict, List, Tuple
 
-SCHEMA_VERSION = "b3_v8"
+SCHEMA_VERSION = "b3_v9"
+B3_V8_SCHEMA_VERSION = "b3_v8"
 B3_V7_SCHEMA_VERSION = "b3_v7"
 B3_V6_SCHEMA_VERSION = "b3_v6"
 B3_V5_SCHEMA_VERSION = "b3_v5"
@@ -28,10 +29,13 @@ DERIVED_FROM_MARKET_1: Tuple[int, ...] = (10,)
 BASELINE_DEVIG_MARKET_IDS: Tuple[int, ...] = (31,)
 
 # Supported league IDs for one-hot encoding (order matters for feature positions).
-SUPPORTED_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88, 61, 71, 203, 94)
+SUPPORTED_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88, 61, 71, 203, 94, 144, 179)
 
 # Leagues used for training.
-TRAINING_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88, 61, 71, 203, 94)
+TRAINING_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88, 61, 71, 203, 94, 144, 179)
+
+# V8 league IDs (before Belgium + Scotland).
+_V8_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88, 61, 71, 203, 94)
 
 # V6 league IDs (before Turkey + Portugal).
 _V6_LEAGUE_IDS: Tuple[int, ...] = (78, 39, 140, 135, 88, 61, 71)
@@ -189,28 +193,37 @@ FEATURE_NAMES: List[str] = _build_feature_names()
 
 _ELO_FEATURE_SET = set(_ELO_FEATURE_NAMES)
 
+# V8 feature list (141 features, before Belgium + Scotland) for backwards-compatible model loading.
+B3_V8_FEATURE_NAMES: List[str] = [
+    f for f in FEATURE_NAMES
+    if f not in {"is_league_144", "is_league_179"}
+]
+
+# New league one-hots added in v9 (Belgium + Scotland).
+_V9_NEW_LEAGUE_FEATURES = {"is_league_144", "is_league_179"}
+
 # V7 feature list (137 features, before ELO) for backwards-compatible model loading.
 B3_V7_FEATURE_NAMES: List[str] = [
     f for f in FEATURE_NAMES
-    if f not in _ELO_FEATURE_SET
+    if f not in _ELO_FEATURE_SET | _V9_NEW_LEAGUE_FEATURES
 ]
 
 # V6 feature list (135 features, before Turkey + Portugal) for backwards-compatible model loading.
 B3_V6_FEATURE_NAMES: List[str] = [
     f for f in FEATURE_NAMES
-    if f not in _ELO_FEATURE_SET | {"is_league_203", "is_league_94"}
+    if f not in _ELO_FEATURE_SET | _V9_NEW_LEAGUE_FEATURES | {"is_league_203", "is_league_94"}
 ]
 
 # V5 feature list (133 features, before Ligue 1 + Brasileirão leagues) for backwards-compatible model loading.
 B3_V5_FEATURE_NAMES: List[str] = [
     f for f in FEATURE_NAMES
-    if f not in _ELO_FEATURE_SET | {"is_league_61", "is_league_71", "is_league_203", "is_league_94"}
+    if f not in _ELO_FEATURE_SET | _V9_NEW_LEAGUE_FEATURES | {"is_league_61", "is_league_71", "is_league_203", "is_league_94"}
 ]
 
 # V4 feature list (129 features, no congestion/referee, only 5 original leagues) for backwards-compatible model loading.
 B3_V4_FEATURE_NAMES: List[str] = [
     f for f in FEATURE_NAMES
-    if f not in _ELO_FEATURE_SET | {
+    if f not in _ELO_FEATURE_SET | _V9_NEW_LEAGUE_FEATURES | {
         "home_matches_last_14d", "away_matches_last_14d",
         "referee_avg_yellow_cards", "referee_avg_fouls",
         "is_league_61", "is_league_71", "is_league_203", "is_league_94",
