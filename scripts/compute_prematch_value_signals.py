@@ -47,7 +47,7 @@ MARKET_NAME_BY_ID: Dict[int, str] = {
     45: "Corners Over/Under",
     80: "Cards Over/Under",
 }
-MARKET_IDS_REQUIRING_REF_NOVIG: Tuple[int, ...] = (1, 5, 8, 10, 31, 80)
+MARKET_IDS_REQUIRING_REF_NOVIG: Tuple[int, ...] = (1, 5, 8, 10, 31, 45, 80)
 
 
 def utc_now_z() -> str:
@@ -354,15 +354,39 @@ def _normalization_candidate_from_row(row: sqlite3.Row) -> Optional[float]:
     return float(candidate)
 
 
+# Markets where odds vary by line and the Pinnacle reference must match
+# the exact line of the execution odds (Over 3.5 vs Over 2.5 are different bets).
+_LINE_AWARE_MARKET_IDS: frozenset = frozenset({5, 31, 45, 80})
+
+
+def _line_key(market_id: int, line: Optional[float]) -> Optional[float]:
+    """Normalise the line component of the lookup key.
+
+    For line-aware markets (M5, M31, M45, M80) the line is part of the key.
+    For other markets (M1, M8, M10) the line is irrelevant → always ``None``.
+    """
+    if int(market_id) in _LINE_AWARE_MARKET_IDS and line is not None:
+        return float(line)
+    return None
+
+
+# Return type: keyed by (market_id, line_key) where line_key is None for
+# non-line markets and a float for line-based markets.
+PinnacleProbs = Dict[Tuple[int, Optional[float]], Dict[str, Dict[str, Optional[float]]]]
+
+
 def load_pinnacle_devigged_probs(
     conn: sqlite3.Connection,
     fixture_id: int,
     source: str = SOURCE_ACTIVE,
-) -> Dict[int, Dict[str, Dict[str, Optional[float]]]]:
-    """Load Pinnacle odds and return devigged probabilities per market/selection.
+) -> PinnacleProbs:
+    """Load Pinnacle odds and return devigged probabilities per market+line/selection.
 
-    Returns ``{market_id: {selection_key: {"prob": float, "odds": float}}}``
-    for every market where Pinnacle has a complete selection set.
+    Returns ``{(market_id, line_key): {selection_key: {"prob": float, "odds": float}}}``
+    for every market+line combination where Pinnacle has a complete selection set.
+
+    ``line_key`` is ``None`` for non-line markets (M1, M8, M10) and the actual
+    float line for line-aware markets (M5, M31, M45, M80).
     """
     ref_book_id = int(REF_BOOKMAKER_ID)
     market_placeholders = ", ".join("?" for _ in MARKET_IDS)
@@ -376,7 +400,6 @@ def load_pinnacle_devigged_probs(
           AND bookmaker_id = ?
           AND source = ?
           AND market_id IN ({market_placeholders})
-          AND (market_id <> 5 OR (line IS NOT NULL AND ABS(line - 2.5) < 1e-9))
         ORDER BY captured_at_utc DESC, id DESC
         """,
         (int(fixture_id), ref_book_id, str(source), *MARKET_IDS),
@@ -385,28 +408,38 @@ def load_pinnacle_devigged_probs(
     if not rows:
         return {}
 
-    # Keep latest row per (market_id, selection_key)
-    latest: Dict[Tuple[int, str], float] = {}
+    # Keep latest row per (market_id, line_key, selection_key)
+    latest: Dict[Tuple[int, Optional[float], str], float] = {}
     for row in rows:
         mid = int(row["market_id"])
         sel = str(row["selection_key"]).strip().lower()
-        key = (mid, sel)
+        lk = _line_key(mid, _to_float(row["line"]))
+        key = (mid, lk, sel)
         if key not in latest:
             odds_val = _to_float(row["odds"])
             if odds_val is not None and odds_val > 0:
                 latest[key] = odds_val
 
-    # Group by market_id, check completeness, devig
-    result: Dict[int, Dict[str, Dict[str, Optional[float]]]] = {}
-    for mid, required_sels in REQUIRED_SELECTIONS_BY_MARKET.items():
+    # Collect all (market_id, line_key) combinations present
+    market_line_keys: set = set()
+    for mid, lk, _sel in latest:
+        market_line_keys.add((mid, lk))
+
+    # Group by (market_id, line_key), check completeness, devig
+    result: PinnacleProbs = {}
+    for mid, lk in market_line_keys:
+        required_sels = REQUIRED_SELECTIONS_BY_MARKET.get(mid)
+        if not required_sels:
+            continue
+
         odds_by_sel: Dict[str, float] = {}
         for sel in required_sels:
-            key = (mid, sel)
+            key = (mid, lk, sel)
             if key in latest:
                 odds_by_sel[sel] = latest[key]
 
         if len(odds_by_sel) != len(required_sels):
-            continue  # Incomplete market — skip
+            continue  # Incomplete market+line — skip
 
         # Devig via Power Method (corrects for favourite-longshot bias).
         implied_by_sel = {sel: 1.0 / odds for sel, odds in odds_by_sel.items()}
@@ -418,7 +451,7 @@ def load_pinnacle_devigged_probs(
         market_result: Dict[str, Dict[str, Optional[float]]] = {}
         for sel, odds_val in odds_by_sel.items():
             market_result[sel] = {"prob": devig_probs[sel], "odds": odds_val}
-        result[mid] = market_result
+        result[(mid, lk)] = market_result
 
     return result
 
@@ -644,6 +677,15 @@ def outcome_for_selection(
         if goals_home is None or goals_away is None:
             return None
         total = int(goals_home) + int(goals_away)
+        direction, line = _parse_ou_selection_compute(selection)
+        if direction is not None and line is not None:
+            # Integer line push: total == line → void.
+            if abs(line - round(line)) < 1e-9 and total == int(round(line)):
+                return None
+            if direction == "over":
+                return 1 if total > line else 0
+            return 1 if total < line else 0
+        # Legacy hardcoded fallback
         if selection == "Over 2.5":
             return 1 if total >= 3 else 0
         if selection == "Under 2.5":
@@ -756,8 +798,10 @@ def compute_and_upsert(
             if ev_market is None:
                 ev_market = float(model_prob) * float(odd_exec) - 1.0
 
-            # Check if Pinnacle data is available for this market/selection
-            pinnacle_market = pinnacle_probs.get(market_id, {})
+            # Check if Pinnacle data is available for this market/selection/line
+            pinnacle_market = pinnacle_probs.get(
+                (market_id, _line_key(market_id, item_line)), {}
+            )
             pinnacle_sel = pinnacle_market.get(selection_key)
 
             if pinnacle_sel is not None and pinnacle_sel.get("prob"):

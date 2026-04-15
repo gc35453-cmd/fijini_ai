@@ -18,6 +18,19 @@ BASE_URL = "https://v3.football.api-sports.io"
 REQUEST_TIMEOUT_SECONDS = 15
 API_CALL_DELAY_SECONDS = 1.2  # respect API-Football rate limits
 
+# Provider-cutover guardrail.
+#
+# The free_tier provider (football-data.org) synthesizes fixture_ids of the
+# form 9{YYMMDD}{home_id%1000:03d}{away_id%1000:03d} — i.e. >= 9e12. These
+# live in a separate namespace from real API-Football fixture_ids and cannot
+# be reconciled technically; they must be reconciled semantically by the
+# cleanup script. To prevent silent reintroduction of stale synthetic rows
+# after the 2026-03 cutover, upsert_fixture_result rejects any row with a
+# synthetic fixture_id unless DATA_SOURCE_MODE='free_tier' (the only mode
+# allowed to emit them) or the ALLOW_SYNTHETIC_FIXTURE_IDS env override is
+# set (explicit, reviewed backfill flows).
+SYNTHETIC_FIXTURE_ID_THRESHOLD = 9_000_000_000_000
+
 
 @dataclass(frozen=True)
 class Config:
@@ -246,12 +259,35 @@ def extract_fixture_rows(
     return rows
 
 
+def _synthetic_ids_allowed() -> bool:
+    """Return True iff the caller is explicitly allowed to emit synthetic ids.
+
+    Free-tier mode is the only production path that legitimately creates them.
+    ALLOW_SYNTHETIC_FIXTURE_IDS=1 is an explicit override for one-off backfills
+    of legacy free-tier archives, intentionally gated by env so it can't slip
+    in via config drift.
+    """
+    try:
+        from backend.config import DATA_SOURCE_MODE
+    except Exception:  # noqa: BLE001 — config import failure must not crash ingest tests
+        DATA_SOURCE_MODE = os.environ.get("DATA_SOURCE_MODE", "api_football").strip().lower()
+    if DATA_SOURCE_MODE == "free_tier":
+        return True
+    return os.environ.get("ALLOW_SYNTHETIC_FIXTURE_IDS", "").strip() in ("1", "true", "TRUE")
+
+
 def upsert_fixture_result(
     conn: sqlite3.Connection,
     row: Mapping[str, Any],
     updated_at_utc: str,
 ) -> str:
     fixture_id = row["fixture_id"]
+    if fixture_id >= SYNTHETIC_FIXTURE_ID_THRESHOLD and not _synthetic_ids_allowed():
+        raise ValueError(
+            f"refusing synthetic fixture_id {fixture_id} "
+            f"(>= {SYNTHETIC_FIXTURE_ID_THRESHOLD}) while DATA_SOURCE_MODE is not "
+            f"'free_tier'. Set ALLOW_SYNTHETIC_FIXTURE_IDS=1 only for reviewed backfills."
+        )
     existing = conn.execute(
         "SELECT 1 FROM fixtures_results WHERE fixture_id = ? LIMIT 1",
         (fixture_id,),

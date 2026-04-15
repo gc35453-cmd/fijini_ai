@@ -69,6 +69,8 @@ LEAGUE_DIV_MAP: Dict[int, str] = {
     61: "F1",    # Ligue 1
     203: "T1",   # Süper Lig
     94: "P1",    # Primeira Liga
+    144: "B1",   # Jupiler Pro League (Belgium)
+    179: "SC0",  # Premiership (Scotland)
 }
 
 # Season year → football-data.co.uk season code (e.g., 2020 → "2021").
@@ -128,6 +130,20 @@ _FDC_TO_APIFOOTBALL: Dict[str, str] = {
     "Waalwijk": "RKC Waalwijk",
     "Den Haag": "ADO Den Haag",
     "FC Emmen": "Emmen",
+    # Jupiler Pro League (Belgium)
+    "Club Brugge": "Club Brugge KV",
+    "Mechelen": "KV Mechelen",
+    "Westerlo": "KVC Westerlo",
+    "Oud-Heverlee Leuven": "OH Leuven",
+    "St Truiden": "St. Truiden",
+    "St. Gilloise": "Union St. Gilloise",
+    "Standard": "Standard Liege",
+    "RWD Molenbeek": "RWDM",
+    "Waasland-Beveren": "SK Beveren",
+    # Premiership (Scotland)
+    "Hearts": "Heart Of Midlothian",
+    "St Johnstone": "ST Johnstone",
+    "St Mirren": "ST Mirren",
 }
 
 # Build reverse lookup for matching: normalized DB name → DB name.

@@ -735,7 +735,7 @@ def print_report(bets: List[Dict[str, Any]]) -> None:
     print("\n" + "-" * 70)
     print("PER-LEAGUE BREAKDOWN")
     print("-" * 70)
-    league_names = {39: "Premier League", 78: "Bundesliga", 140: "La Liga", 135: "Serie A", 88: "Eredivisie", 61: "Ligue 1", 71: "Brasileirão", 203: "Süper Lig", 94: "Primeira Liga"}
+    league_names = {39: "Premier League", 78: "Bundesliga", 140: "La Liga", 135: "Serie A", 88: "Eredivisie", 61: "Ligue 1", 71: "Brasileirão", 203: "Süper Lig", 94: "Primeira Liga", 144: "Jupiler Pro League", 179: "Premiership (SCO)"}
     for lid in sorted(set(b["league_id"] for b in bets)):
         lb = [b for b in bets if b["league_id"] == lid]
         lw = sum(1 for b in lb if b["result"] == 1)
