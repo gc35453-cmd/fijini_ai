@@ -4,6 +4,7 @@ import { papertradeListBets, papertradeSummary } from "../../api/papertrade";
 import type { PapertradeBetRow, PapertradeSummaryResponse } from "../../api/papertrade";
 import { PicksMatchList } from "./components/PicksMatchList";
 import { PickDetail } from "./components/PickDetail";
+import { PendingExecutionPanel } from "./components/PendingExecutionPanel";
 
 const LEAGUE_FILTERS: { id: number | null; label: string; logo: string | null }[] = [
   { id: null, label: "Todas las ligas", logo: null },
@@ -12,6 +13,10 @@ const LEAGUE_FILTERS: { id: number | null; label: string; logo: string | null }[
   { id: 140, label: "La Liga", logo: "https://media.api-sports.io/football/leagues/140.png" },
   { id: 135, label: "Serie A", logo: "https://media.api-sports.io/football/leagues/135.png" },
   { id: 88, label: "Eredivisie", logo: "https://media.api-sports.io/football/leagues/88.png" },
+  { id: 61, label: "Ligue 1", logo: "https://media.api-sports.io/football/leagues/61.png" },
+  { id: 71, label: "Brasileirão", logo: "https://media.api-sports.io/football/leagues/71.png" },
+  { id: 203, label: "Süper Lig", logo: "https://media.api-sports.io/football/leagues/203.png" },
+  { id: 94, label: "Primeira Liga", logo: "https://media.api-sports.io/football/leagues/94.png" },
 ];
 
 function todayISO(): string {
@@ -70,7 +75,7 @@ const LeagueDropdown: React.FC<{
 
       {/* Dropdown menu */}
       <div
-        className={`absolute left-0 top-full z-50 mt-1.5 min-w-[200px] overflow-hidden rounded-xl border border-border/30 bg-card shadow-xl transition-all duration-200 origin-top ${
+        className={`absolute left-0 top-full z-50 mt-1.5 min-w-[220px] max-h-[400px] overflow-y-auto overflow-x-hidden rounded-xl border border-border/30 bg-card shadow-xl transition-all duration-200 origin-top ${
           open
             ? "scale-y-100 opacity-100"
             : "pointer-events-none scale-y-95 opacity-0"
@@ -168,7 +173,7 @@ export const PicksPage: React.FC = () => {
     <div className="page-enter flex h-full">
       <div className={`flex-1 overflow-y-auto transition-all ${panelOpen ? "lg:mr-[420px]" : ""}`}>
         <div className="space-y-5 px-6 py-6 lg:px-8">
-          <section className="panel-strong rounded-[30px] p-6">
+          <section className="panel-strong relative z-10 rounded-[30px] p-6">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <div className="eyebrow">Picks</div>
@@ -269,6 +274,8 @@ export const PicksPage: React.FC = () => {
               </p>
             </div>
           )}
+
+          <PendingExecutionPanel />
 
           {!loading && displayed.length > 0 && (
             <PicksMatchList
