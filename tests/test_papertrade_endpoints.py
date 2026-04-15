@@ -96,6 +96,8 @@ def _insert_signal(
 def test_papertrade_pick_is_idempotent_and_counts_rows(tmp_path, monkeypatch):
     db_path = tmp_path / "papertrade_pick.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    # Disable small-bankroll market filter so all markets are eligible
+    monkeypatch.setattr("backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0)
 
     with sqlite3.connect(db_path) as conn:
         _create_base_schema(conn)
@@ -144,7 +146,7 @@ def test_papertrade_pick_is_idempotent_and_counts_rows(tmp_path, monkeypatch):
 
     out2 = papertrade.papertrade_pick(payload)
     assert out2["picked_rows_inserted"] == 0
-    assert out2["skipped_existing"] > 0
+    assert out2.get("skipped_active_exposure", 0) + out2["skipped_existing"] > 0
 
     with sqlite3.connect(db_path) as conn:
         total = conn.execute("SELECT COUNT(*) FROM paper_bets").fetchone()[0]
@@ -155,6 +157,7 @@ def test_papertrade_pick_includes_market_45_candidates(tmp_path, monkeypatch):
     """Market 45 (Corners) is now active for picks with dedicated ML models."""
     db_path = tmp_path / "papertrade_pick_includes_45.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setattr("backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0)
 
     snapshot = "2026-02-07"
     with sqlite3.connect(db_path) as conn:
@@ -199,6 +202,7 @@ def test_papertrade_pick_includes_market_45_candidates(tmp_path, monkeypatch):
 def test_papertrade_settle_updates_result_and_roi(tmp_path, monkeypatch):
     db_path = tmp_path / "papertrade_settle.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setattr("backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0)
 
     with sqlite3.connect(db_path) as conn:
         _create_base_schema(conn)
@@ -218,6 +222,11 @@ def test_papertrade_settle_updates_result_and_roi(tmp_path, monkeypatch):
 
     out_pick = papertrade.papertrade_pick(papertrade.PickRequest(snapshot_date="2026-02-07", limit=10))
     assert out_pick["picked_rows_inserted"] == 2
+
+    # Mark bets as executed so settlement can proceed
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE paper_bets SET execution_status = 'executed' WHERE execution_status = 'pending_execution'")
+        conn.commit()
 
     out_settle = papertrade.papertrade_settle()
     assert out_settle["settled_count"] == 2
@@ -240,6 +249,7 @@ def test_papertrade_settle_updates_result_and_roi(tmp_path, monkeypatch):
 def test_papertrade_summary_returns_expected_aggregates(tmp_path, monkeypatch):
     db_path = tmp_path / "papertrade_summary.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setattr("backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0)
 
     with sqlite3.connect(db_path) as conn:
         _create_base_schema(conn)
@@ -258,6 +268,12 @@ def test_papertrade_summary_returns_expected_aggregates(tmp_path, monkeypatch):
         conn.commit()
 
     papertrade.papertrade_pick(papertrade.PickRequest(snapshot_date="2026-02-07", limit=10))
+
+    # Mark bets as executed so settlement can proceed
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE paper_bets SET execution_status = 'executed' WHERE execution_status = 'pending_execution'")
+        conn.commit()
+
     papertrade.papertrade_settle()
 
     data = papertrade.papertrade_summary(snapshot_date="2026-02-07")
@@ -275,6 +291,7 @@ def test_papertrade_summary_returns_expected_aggregates(tmp_path, monkeypatch):
 def test_papertrade_bets_filters_snapshot_and_result(tmp_path, monkeypatch):
     db_path = tmp_path / "papertrade_bets.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setattr("backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0)
 
     with sqlite3.connect(db_path) as conn:
         _create_base_schema(conn)
@@ -296,6 +313,12 @@ def test_papertrade_bets_filters_snapshot_and_result(tmp_path, monkeypatch):
 
     papertrade.papertrade_pick(papertrade.PickRequest(snapshot_date="2026-02-07", limit=10))
     papertrade.papertrade_pick(papertrade.PickRequest(snapshot_date="2026-02-08", limit=10))
+
+    # Mark bets as executed so settlement can proceed
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE paper_bets SET execution_status = 'executed' WHERE execution_status = 'pending_execution'")
+        conn.commit()
+
     papertrade.papertrade_settle()
 
     data_snapshot = papertrade.papertrade_bets(snapshot_date="2026-02-07", market_id=None, result=None, limit=100, offset=0)

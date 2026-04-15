@@ -123,7 +123,7 @@ def test_pick_inserts_unique_rows_deterministically() -> None:
                 limit=2,
             )
             assert out_2["picked_rows_inserted"] == 0
-            assert out_2["skipped_existing"] > 0
+            assert out_2.get("skipped_active_exposure", 0) + out_2["skipped_existing"] > 0
             count = conn.execute("SELECT COUNT(*) FROM paper_bets").fetchone()[0]
             assert count == 2
 
@@ -150,12 +150,12 @@ def test_settle_computes_result_and_roi_for_market_5_and_8() -> None:
                 INSERT INTO paper_bets (
                     snapshot_date, fixture_id, market_id, market_name, selection,
                     bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
-                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note, execution_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
-                    ("2026-02-07", 2001, 5, "Goals Over/Under", "Over 2.5", 11, "1xBet", 1.80, 1.90, 0.02, 0.01, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None),
-                    ("2026-02-07", 2002, 8, "Both Teams Score", "Yes", 11, "1xBet", 2.10, 2.00, 0.05, 0.06, "2026-02-07T17:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None),
+                    ("2026-02-07", 2001, 5, "Goals Over/Under", "Over 2.5", 11, "1xBet", 1.80, 1.90, 0.02, 0.01, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None, "executed"),
+                    ("2026-02-07", 2002, 8, "Both Teams Score", "Yes", 11, "1xBet", 2.10, 2.00, 0.05, 0.06, "2026-02-07T17:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None, "executed"),
                 ],
             )
             conn.commit()
@@ -220,10 +220,10 @@ def test_settle_market_1_bet_is_not_skipped() -> None:
                 INSERT INTO paper_bets (
                     snapshot_date, fixture_id, market_id, market_name, selection,
                     bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
-                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note, execution_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                ("2026-02-07", 2101, 1, "Match Winner", "Home", 11, "1xBet", 2.20, 2.00, 0.10, 0.11, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None),
+                ("2026-02-07", 2101, 1, "Match Winner", "Home", 11, "1xBet", 2.20, 2.00, 0.10, 0.11, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None, "executed"),
             )
             conn.commit()
 
@@ -302,10 +302,10 @@ def test_settle_works_for_aet_and_pen(final_status: str) -> None:
                 INSERT INTO paper_bets (
                     snapshot_date, fixture_id, market_id, market_name, selection,
                     bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
-                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note, execution_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                ("2026-02-07", 4001, 1, "Match Winner", "Home", 11, "1xBet", 2.00, 1.90, 0.05, 0.06, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None),
+                ("2026-02-07", 4001, 1, "Match Winner", "Home", 11, "1xBet", 2.00, 1.90, 0.05, 0.06, "2026-02-07T15:30:00+00:00", "NS", "2026-02-07T10:00:00Z", None, None, None, "executed"),
             )
             conn.commit()
 

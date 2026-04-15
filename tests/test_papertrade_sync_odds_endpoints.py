@@ -356,6 +356,63 @@ async def test_sync_odds_partial_error_is_reported_and_successful_fixture_is_per
 
 
 @pytest.mark.anyio
+async def test_sync_odds_reports_incompatible_fixture_ids_before_provider_call(
+    monkeypatch,
+    tmp_path,
+    api_client,
+):
+    db_path = tmp_path / "papertrade_sync_odds_incompatible.db"
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    monkeypatch.setenv("API_FOOTBALL_KEY", "fake-key")
+    token = _register_and_login_token(monkeypatch)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    with sqlite3.connect(db_path) as conn:
+        _create_fixture_teams_schema(conn)
+        conn.execute(
+            "INSERT INTO fixtures_results (fixture_id, home_team, away_team) VALUES (?, ?, ?)",
+            (1234567890123, "Long Home", "Long Away"),
+        )
+        conn.commit()
+
+    calls = {"count": 0}
+
+    def fake_fetch_odds_by_fixture_meta(fixture_id: int, bookmaker_id: int | None = None):
+        calls["count"] += 1
+        return {"payload": {"response": []}, "api_error": None}
+
+    monkeypatch.setattr(
+        api_football_service,
+        "fetch_odds_by_fixture_meta",
+        fake_fetch_odds_by_fixture_meta,
+    )
+
+    response = await api_client.post(
+        "/papertrade/sync-odds",
+        json={
+            "fixture_ids": [1234567890123],
+            "captured_at_utc": "2026-02-07T12:00:00Z",
+            "source": "api_football",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert calls["count"] == 0
+    assert data["requested"] == 1
+    assert data["eligible"] == 0
+    assert data["processed"] == 0
+    assert data["incompatible_fixture_ids_count"] == 1
+    assert data["incompatible_fixture_ids"] == [1234567890123]
+    assert data["remote_error_count"] == 0
+    assert data["local_error_count"] == 0
+    assert data["provider_fixture_id_constraint"] == "fixture_id_digits <= 10"
+    assert len(data["errors"]) == 1
+    assert data["errors"][0]["fixture_id"] == 1234567890123
+    assert data["errors"][0]["error"]["reason"] == "incompatible_fixture_id"
+
+
+@pytest.mark.anyio
 async def test_sync_odds_rejects_non_target_bookmaker_without_calling_provider(monkeypatch, tmp_path, api_client):
     db_path = tmp_path / "papertrade_sync_odds_wrong_bookmaker.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))

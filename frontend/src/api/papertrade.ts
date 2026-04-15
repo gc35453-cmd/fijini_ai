@@ -24,7 +24,6 @@ export interface PapertradePickResponse {
 
 export interface PapertradeSettleResponse {
   settled_count: number;
-  clv_updated: number;
 }
 
 export interface PapertradeSummaryByMarket {
@@ -220,6 +219,72 @@ export async function papertradeCalibrationReport(
     params: market_id != null ? { market_id } : undefined,
   });
   return data;
+}
+
+// ---------------------------------------------------------------------------
+// Bankroll (EUR compounding, growth curve, progress)
+// ---------------------------------------------------------------------------
+
+export interface BankrollState {
+  current_eur: number;
+  initial_eur: number;
+  target_eur: number;
+  progress_pct: number;
+  return_pct: number;
+  is_ruined: boolean;
+  total_staked_eur: number;
+  total_profit_eur: number;
+  max_drawdown_pct: number;
+}
+
+export interface GrowthPoint {
+  ts: string;
+  balance: number;
+  event: string;
+}
+
+export interface BankrollResponse {
+  bankroll: BankrollState;
+  growth_curve: GrowthPoint[];
+}
+
+export async function papertradeBankroll(): Promise<BankrollResponse> {
+  const { data } = await apiClient.get<BankrollResponse>("/papertrade/bankroll");
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Execution confirmation (pending bets, confirm/skip)
+// ---------------------------------------------------------------------------
+
+export interface PendingBet {
+  id: number;
+  fixture_id: number;
+  market_id: number;
+  selection: string;
+  odd_exec: number;
+  stake: number;
+  stake_eur: number | null;
+  created_at_utc: string;
+  execution_status: string;
+  home_team: string | null;
+  away_team: string | null;
+  kickoff_utc: string | null;
+  odds_age_hours: number | null;
+  odds_stale: boolean;
+}
+
+export async function papertradePendingBets(): Promise<PendingBet[]> {
+  const { data } = await apiClient.get<PendingBet[]>("/papertrade/bets/pending-execution");
+  return data;
+}
+
+export async function papertradeConfirmBet(betId: number, executedOdds: number): Promise<void> {
+  await apiClient.post(`/papertrade/bets/${betId}/confirm`, null, { params: { executed_odds: executedOdds } });
+}
+
+export async function papertradeSkipBet(betId: number): Promise<void> {
+  await apiClient.post(`/papertrade/bets/${betId}/skip`);
 }
 
 // ---------------------------------------------------------------------------
