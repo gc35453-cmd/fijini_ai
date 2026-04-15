@@ -7,7 +7,7 @@ A quantitative sports betting system that uses machine learning to detect value 
 ## Table of Contents
 
 1. [System Overview](#1-system-overview)
-2. [The ML Model (B3 v8)](#2-the-ml-model-b3-v8)
+2. [The ML Model (B3 v9)](#2-the-ml-model-b3-v9)
 3. [Devigging — Removing Bookmaker Margin](#3-devigging--removing-bookmaker-margin)
 4. [Edge Detection — Finding Value](#4-edge-detection--finding-value)
 5. [Pick Selection & Kelly Sizing](#5-pick-selection--kelly-sizing)
@@ -40,9 +40,9 @@ Avenora.ai is a **quantitative betting system** — the sports betting equivalen
 │  │           │    │ stakes   │    │                  │  │
 │  └───────────┘    └──────────┘    └──────────────────┘  │
 │                                                         │
-│   141 features      Kelly          CLV, ROI, Brier      │
+│   143 features      Kelly          CLV, ROI, Brier      │
 │   XGBoost           criterion      score tracking        │
-│   9 leagues         devig                                │
+│   11 leagues        devig                                │
 │   7 markets         agents                               │
 │                                                         │
 └─────────────────────────────────────────────────────────┘
@@ -52,11 +52,11 @@ Avenora.ai is a **quantitative betting system** — the sports betting equivalen
 
 ---
 
-## 2. The ML Model (B3 v8)
+## 2. The ML Model (B3 v9)
 
 ### What it is
 
-An **XGBoost gradient-boosted tree classifier** that receives 141 numerical features about an upcoming football match and outputs the probability of each possible outcome.
+An **XGBoost gradient-boosted tree classifier** that receives 143 numerical features about an upcoming football match and outputs the probability of each possible outcome.
 
 It does NOT see odds, does NOT decide whether to bet, and does NOT know anything about money. It only answers: *"What is the probability of each outcome?"*
 
@@ -76,7 +76,7 @@ Each market has its own independently trained model:
 | **M10** (Double Chance) | *Derived from M1 — no dedicated model* | — | — |
 | **M31** (Asian Handicap) | *Derived from M1 — no dedicated model* | — | — |
 
-### The 141 features
+### The 143 features
 
 The model doesn't see team names — it sees numbers that describe the current state of both teams. These features are grouped into 14 categories:
 
@@ -178,7 +178,7 @@ Expected Score (with home advantage):
 
 ### How training works
 
-The model trains on **~23,000 historical fixtures** (seasons 2020-2025, 9 leagues):
+The current production artifacts (`b3_v9`) train on **24,813 usable rows** built from seasons 2020-2025 across 11 leagues:
 
 ```
 Historical fixtures (sorted by date)
@@ -202,15 +202,15 @@ Historical fixtures (sorted by date)
 
 4. **Early stopping**: Training halts if the validation metric doesn't improve for 20 consecutive rounds, preventing overfitting.
 
-5. **SHAP feature pruning**: After training with all 141 features, SHAP analysis identifies which features actually matter. Models are retrained with only the top 90% cumulative importance features:
+5. **SHAP feature pruning**: After training with all 143 features, SHAP analysis identifies which features actually matter. Models are retrained with only the top 90% cumulative importance features:
 
-| Market | Features used (of 141) |
+| Market | Features used (of 143) |
 |--------|----------------------|
-| M1 (Match Winner) | 85 |
-| M5 (Goals O/U) | 71 |
+| M1 (Match Winner) | 71 |
+| M5 (Goals O/U) | 76 |
 | M8 (BTTS) | 78 |
-| M45 (Corners) | 94 |
-| M80 (Cards) | 46 |
+| M45 (Corners) | 57 |
+| M80 (Cards) | 14 |
 
 ### How a real-time prediction works
 
@@ -219,7 +219,7 @@ When a fixture is upcoming (e.g., Bayern vs Dortmund on Saturday):
 ```
 1. Load all finished fixtures from Bundesliga
 2. Rebuild Bayern's and Dortmund's full match history
-3. Compute all 141 features using ONLY past data
+3. Compute all 143 features using ONLY past data
 4. Feed the feature vector into the calibrated XGBoost model
 5. Output: { home: 0.58, draw: 0.22, away: 0.20 }
 ```
@@ -315,12 +315,24 @@ Where:
   q = 1 - p (probability of losing)
 ```
 
-**But full Kelly is too aggressive.** A single bad run can wipe out the bankroll. The system uses **fractional Kelly**:
+**But full Kelly is too aggressive.** A single bad run can wipe out the bankroll. The system uses **adaptive fractional Kelly** that scales with bankroll size:
 
-```
-Actual stake = Full Kelly * 1/8 (12.5%)
-Maximum stake = 3% of bankroll per bet
-```
+| Bankroll | Kelly fraction | Max stake per bet |
+|----------|---------------|-------------------|
+| < €50 | 1/4 (25%) | 6% of bankroll |
+| < €200 | 1/6 (~16.7%) | 4% of bankroll |
+| >= €200 | 1/8 (12.5%) | 3% of bankroll |
+
+The logic: small bankrolls need more aggressive sizing to grow, but as the bankroll increases, risk management tightens.
+
+### Bankroll guards
+
+Multiple safety mechanisms protect the bankroll:
+
+- **Ruin check**: balance < €0.50 → pipeline stops picking
+- **Drawdown pause**: 30% drop from peak → 24h automatic pause
+- **Edge confidence monitor**: rolling 50-bet CLV < -2% → minimum edge raised to 5%
+- **Small bankroll focus**: < €50 → restrict to M1+M5, prioritize inefficient leagues (Eredivisie, La Liga, Primeira Liga, Süper Lig)
 
 ### CLV guards
 
@@ -330,6 +342,12 @@ The system monitors historical performance and reduces stakes for underperformin
 - Premier League gets 0.5x Kelly (CLV is marginal at +0.14%)
 - Market 31 (Asian Handicap) excluded entirely (CLV barely positive)
 - Bundesliga excluded (CLV barely positive at +0.11%)
+
+### Execution confirmation
+
+Picks start with `execution_status='pending_execution'`. The user must confirm or skip each bet:
+- **Confirm**: optionally provide `executed_odds` if the actual odds differ from pick odds
+- **Skip**: bet settles with roi=0, no bankroll impact
 
 ### Deduplication
 
@@ -345,15 +363,16 @@ prematch_value_signals (all computed edges)
     ├── Filter: exclude M31, exclude Bundesliga
     ├── Filter: not self-referential (ref != exec bookmaker)
     ├── Filter: has ML model (not heuristic fallback)
+    ├── Filter: small bankroll → M1+M5 only
     │
     ├── Deduplicate: 1 bet per fixture+market (highest EV wins)
     │
-    ├── Kelly sizing: stake = kelly(model_prob, odds) * 1/8
+    ├── Adaptive Kelly sizing (tier based on bankroll)
     ├── CLV guard: reduce Kelly 50% for negative-CLV markets
     ├── League guard: reduce Kelly 50% for PL
-    ├── Cap: max 3% of bankroll
+    ├── Cap: per-tier max stake
     │
-    └── Insert into paper_bets table
+    └── Insert into paper_bets (execution_status='pending_execution')
 ```
 
 ---
@@ -414,7 +433,7 @@ Four agents analyze the fixture independently and simultaneously:
 
 | Agent | Method | What it captures |
 |-------|--------|------------------|
-| **FormAgent** | B3 XGBoost model | Statistical patterns from 141 features |
+| **FormAgent** | B3 XGBoost model | Statistical patterns from 143 features |
 | **TacticalAgent** | xG and match stats heuristics | Tactical matchup quality |
 | **MarketAgent** | Odds devigging + league baselines | What the sharp market thinks |
 | **HistoricalAgent** | H2H records and historical rates | Head-to-head patterns, confidence-scaled |
@@ -495,11 +514,11 @@ In practice, CLV and ROI can diverge significantly, especially with small margin
 
 | Metric | Our result |
 |--------|-----------|
-| CLV | +0.74% (beating the close) |
-| ROI | -6.0% (losing money) |
+| CLV | +0.76% (beating the close) |
+| ROI | -6.5% (losing money) |
 
 This gap can exist because:
-1. +0.74% is a very thin edge — variance can overwhelm it over 11K bets
+1. +0.76% is a very thin edge — variance can overwhelm it even over 13K bets
 2. CLV is measured against Pinnacle close, which still has a small margin
 3. Convergence of ROI to CLV may require 50K+ bets at this edge level
 
@@ -507,7 +526,7 @@ This gap can exist because:
 
 ## 8. The Daily Pipeline
 
-The system runs a **13-step automated pipeline** that orchestrates the entire flow from data ingestion to performance measurement.
+The system runs a **14-step automated pipeline** that orchestrates the entire flow from data ingestion to performance measurement.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -526,34 +545,39 @@ The system runs a **13-step automated pipeline** that orchestrates the entire fl
 │  │ upcoming odds│                                           │
 │  └──────┬───────┘                                           │
 │         │                                                   │
+│  ┌──────▼───────┐                                           │
+│  │ 5. Capture   │  Betfair odds (non-fatal warning path)    │
+│  │ Betfair odds │                                           │
+│  └──────┬───────┘                                           │
+│         │                                                   │
 │  SIGNAL GENERATION                                          │
 │  ┌──────▼───────┐                                           │
-│  │ 5. Compute   │  Model + Devig + Edge calculation         │
-│  │ value signals│  → prematch_value_signals table            │
+│  │ 6. Compute   │  Model + Devig + Edge calculation         │
+│  │ value signals│  → prematch_value_signals table           │
 │  └──────┬───────┘                                           │
 │         │                                                   │
 │  BET SELECTION                                              │
 │  ┌──────▼───────┐                                           │
-│  │ 6. Pick      │  Kelly sizing + guards + filters          │
+│  │ 7. Pick      │  Kelly sizing + guards + filters          │
 │  │ paper bets   │  → paper_bets table                       │
 │  └──────┬───────┘                                           │
 │         │                                                   │
 │  RESULTS & SETTLEMENT                                       │
 │  ┌──────▼───────┐  ┌──────────────┐  ┌──────────────┐       │
-│  │ 7-8. Sync   │──│ 9. Ingest    │──│ 10. Settle   │       │
+│  │ 8-9. Sync   │──│ 10. Ingest   │──│ 11. Settle   │       │
 │  │ results     │  │ statistics   │  │ paper bets   │       │
 │  │ (dry + real)│  │ (xG, corners)│  │ (win/loss)   │       │
 │  └──────────────┘  └──────────────┘  └──────┬───────┘       │
 │                                             │               │
 │  MEASUREMENT                                                │
 │  ┌──────────────┐  ┌──────────────┐         │               │
-│  │ 11. Capture  │◄─┘  12. Check   │         │               │
+│  │ 12. Capture  │◄─┘  13. Check   │         │               │
 │  │ CLV (closing │──│ calibration  │         │               │
 │  │ line value)  │  │ (Brier, ECE) │         │               │
 │  └──────────────┘  └──────┬───────┘         │               │
 │                           │                 │               │
 │  ┌──────────────┐         │                 │               │
-│  │ 13. Cleanup  │◄────────┘                 │               │
+│  │ 14. Cleanup  │◄────────┘                 │               │
 │  └──────────────┘                                           │
 │                                                              │
 └──────────────────────────────────────────────────────────────┘
@@ -569,8 +593,8 @@ Each step is tracked with status (success/skipped/failed), timing, and logs. The
 
 | Source | Data | Coverage |
 |--------|------|----------|
-| API-Football (v3) | Fixtures, results, odds, statistics | 9 leagues, seasons 2020-2025 (~23,000 fixtures) |
-| football-data.co.uk | Historical Pinnacle odds (M1, M5, M31) | 8 European leagues (~210K odds rows) |
+| API-Football (v3) | Fixtures, results, odds, statistics | 11 leagues, seasons 2020-2025 (25,655 fixtures in DB) |
+| football-data.co.uk | Historical Pinnacle odds (M1, M5, M31) | 10 European leagues (214,275 odds rows) |
 
 ### Leagues supported
 
@@ -585,6 +609,8 @@ Each step is tracked with status (success/skipped/failed), timing, and logs. The
 | Brasileirao | 71 | ~100% | No (going-forward only) |
 | Super Lig | 203 | ~100% | Yes |
 | Primeira Liga | 94 | ~100% | Yes |
+| Jupiler Pro League | 144 | ~99% | Yes |
+| Premiership (SCO) | 179 | ~99% | Yes |
 
 ### Key limitation
 
@@ -594,42 +620,44 @@ API-Football does **not** serve odds for already-played fixtures. Historical Pin
 
 ## 10. Current Results
 
-### Out-of-sample backtest (b3_v8)
+### Out-of-sample backtest (b3_v9)
 
-**Setup**: Train on 2020-2022 (~9,648 fixtures), test on 2023-2024 (~4,963 fixtures), 8 leagues with Pinnacle historical odds.
+**Setup**: Train on 2020-2022, test on 2023-2024, 10 leagues with Pinnacle historical odds (`ml_model/artifacts/b3_oos_v9`).
 
 | Metric | Value |
 |--------|-------|
-| Total bets | 11,138 |
-| Overall CLV | **+0.74%** |
-| Overall ROI | -6.0% |
+| Total bets | 13,483 |
+| Overall CLV | **+0.76%** |
+| Overall ROI | -6.5% |
 
 **Per market:**
 
 | Market | Bets | CLV |
 |--------|------|-----|
-| M1 (Match Winner) | 3,970 | **+1.15%** |
-| M5 (Goals O/U) | 3,449 | **+1.01%** |
-| M31 (Asian HC) | 3,719 | +0.06% |
+| M1 (Match Winner) | 4,804 | **+1.11%** |
+| M5 (Goals O/U) | 4,122 | **+1.17%** |
+| M31 (Asian HC) | 4,557 | +0.03% |
 
 **Per league CLV (best to worst):**
 
 | League | CLV |
 |--------|-----|
-| Eredivisie | +1.22% |
-| La Liga | +1.21% |
-| Primeira Liga | +1.00% |
-| Serie A | +0.90% |
-| Super Lig | +0.80% |
-| Ligue 1 | +0.55% |
-| Premier League | +0.14% |
-| Bundesliga | +0.11% |
+| Premiership (SCO) | +1.15% |
+| La Liga | +1.14% |
+| Eredivisie | +1.12% |
+| Primeira Liga | +1.10% |
+| Super Lig | +1.02% |
+| Serie A | +0.78% |
+| Ligue 1 | +0.70% |
+| Jupiler Pro League | +0.54% |
+| Premier League | +0.22% |
+| Bundesliga | +0.17% |
 
-**Key insight**: Less efficient markets (Eredivisie, Super Lig, Primeira Liga) consistently outperform the top-5 European leagues in CLV. The market is harder to beat where more money flows and more sharp bettors operate.
+**Key insight**: Mid-tier leagues still carry the healthiest edge, but the refreshed `b3_v9` mix is no longer "small leagues only" — Scotland entered near the top immediately, Belgium is positive, and PL/Bundesliga remain the thinnest edges.
 
-### Statistical validation (v7 → v8 comparison)
+### Historical validation (v7 → v8 ELO jump)
 
-ELO ratings (v8) improved CLV from +0.67% to +0.74%:
+ELO ratings (introduced in v8 and retained in current v9) improved CLV from +0.67% to +0.74% in the earlier v7 → v8 transition:
 - Portfolio-level permutation test: p=0.089 (suggestive but not significant at alpha=0.05)
 - Marginal bets test: p=0.0007 (highly significant) — v8 adds bets with +1.29% CLV while dropping bets with only +0.63% CLV
 

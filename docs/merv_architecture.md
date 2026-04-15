@@ -203,7 +203,7 @@ The biggest functional gap is **not the LLM** — it's the **Evidence Store**. A
 ### v1.1 — Partial Gemini Replacement
 
 - ContextAgent uses Evidence Store + local LLM instead of Gemini web search
-- Only viable if Evidence Store has good coverage (injury/suspension data for 9 leagues)
+- Only viable if Evidence Store has good coverage (injury/suspension data for 11 leagues)
 - Gemini stays as fallback for fixtures without evidence
 - **Decision gate**: only proceed if v0.2 metrics show local + evidence >= Gemini quality
 
