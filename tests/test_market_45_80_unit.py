@@ -24,6 +24,7 @@ from scripts.papertrade_value_signals import (
     _result_for_market,
     _result_for_ou,
     ensure_paper_bets_schema,
+    list_pending_stats_recovery_candidates,
     settle_pending_bets,
 )
 
@@ -379,12 +380,12 @@ def test_settle_market_45_over_9_5_wins() -> None:
                 INSERT INTO paper_bets (
                     snapshot_date, fixture_id, market_id, market_name, selection,
                     bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
-                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note, execution_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 ("2026-03-20", 7001, 45, "Corners Over/Under", "Over 9.5", 11, "1xBet",
                  2.00, 1.90, 0.05, 0.06, "2026-03-20T15:00:00+00:00", "NS",
-                 "2026-03-20T10:00:00Z", None, None, None),
+                 "2026-03-20T10:00:00Z", None, None, None, "executed"),
             )
             conn.commit()
 
@@ -422,12 +423,12 @@ def test_settle_market_45_under_9_5_wins() -> None:
                 INSERT INTO paper_bets (
                     snapshot_date, fixture_id, market_id, market_name, selection,
                     bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
-                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note, execution_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 ("2026-03-20", 7002, 45, "Corners Over/Under", "Under 9.5", 11, "1xBet",
                  1.85, 1.80, 0.04, 0.05, "2026-03-20T15:00:00+00:00", "NS",
-                 "2026-03-20T10:00:00Z", None, None, None),
+                 "2026-03-20T10:00:00Z", None, None, None, "executed"),
             )
             conn.commit()
 
@@ -465,12 +466,12 @@ def test_settle_market_80_over_4_5_wins() -> None:
                 INSERT INTO paper_bets (
                     snapshot_date, fixture_id, market_id, market_name, selection,
                     bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
-                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note, execution_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 ("2026-03-20", 7003, 80, "Cards Over/Under", "Over 4.5", 11, "1xBet",
                  2.10, 2.00, 0.05, 0.06, "2026-03-20T15:00:00+00:00", "NS",
-                 "2026-03-20T10:00:00Z", None, None, None),
+                 "2026-03-20T10:00:00Z", None, None, None, "executed"),
             )
             conn.commit()
 
@@ -508,12 +509,12 @@ def test_settle_market_80_under_4_5_wins() -> None:
                 INSERT INTO paper_bets (
                     snapshot_date, fixture_id, market_id, market_name, selection,
                     bookmaker_exec_id, bookmaker_exec_name, odd_exec, fair_odds, edge, ev_market,
-                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    kickoff_utc, status_at_pick, picked_at_utc, result, roi, note, execution_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 ("2026-03-20", 7004, 80, "Cards Over/Under", "Under 4.5", 11, "1xBet",
                  1.75, 1.70, 0.04, 0.05, "2026-03-20T15:00:00+00:00", "NS",
-                 "2026-03-20T10:00:00Z", None, None, None),
+                 "2026-03-20T10:00:00Z", None, None, None, "executed"),
             )
             conn.commit()
 
@@ -557,10 +558,18 @@ def test_settle_market_45_skips_when_stats_missing() -> None:
             assert settled == 0
 
             row = conn.execute(
-                "SELECT result, roi FROM paper_bets WHERE fixture_id = 7005"
+                "SELECT result, roi, settlement_blocked_reason FROM paper_bets WHERE fixture_id = 7005"
             ).fetchone()
             assert row[0] is None
             assert row[1] is None
+            # Legacy bet (stake_eur=NULL) — pending_execution is not a blocker.
+            # Only missing_corners_stats blocks settlement.
+            assert row[2] == "missing_corners_stats"
+
+            candidates = list_pending_stats_recovery_candidates(conn)
+            assert len(candidates) == 1
+            assert candidates[0]["fixture_id"] == 7005
+            assert candidates[0]["blocked_reasons"] == ["missing_corners_stats"]
 
 
 def test_settle_market_45_skips_partial_stats() -> None:
@@ -595,6 +604,12 @@ def test_settle_market_45_skips_partial_stats() -> None:
 
             settled = settle_pending_bets(conn)
             assert settled == 0
+
+            row = conn.execute(
+                "SELECT settlement_blocked_reason FROM paper_bets WHERE fixture_id = 7006"
+            ).fetchone()
+            # Legacy bet (stake_eur=NULL) — pending_execution is not a blocker.
+            assert row[0] == "missing_corners_stats"
 
 
 def test_settle_integer_line_push() -> None:
@@ -632,8 +647,13 @@ def test_settle_integer_line_push() -> None:
             conn.commit()
 
             settled = settle_pending_bets(conn)
-            # Push → result is None → bet is not settled
-            assert settled == 0
+            # Push → settled as void (result=0, roi=0) — no bankroll impact
+            assert settled == 1
+            row = conn.execute(
+                "SELECT result, roi FROM paper_bets WHERE fixture_id = 7007"
+            ).fetchone()
+            assert row[0] == 0
+            assert abs(row[1]) < 1e-9
 
 
 # ── Training: label key dispatch ───────────────────────────────────

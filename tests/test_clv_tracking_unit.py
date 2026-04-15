@@ -209,7 +209,8 @@ class TestCaptureClosingOdds:
                 captured_at_utc="2025-03-16T10:00:00Z",
             )
             # Latest snapshot (should be used as closing proxy)
-            # Different bookmaker to avoid UNIQUE conflict
+            # Use same source (api_football) to pass source filter; different
+            # captured_at_utc + odds_hash avoids UNIQUE conflict.
             conn.execute(
                 """
                 INSERT INTO odds_snapshots
@@ -218,7 +219,7 @@ class TestCaptureClosingOdds:
                      captured_at_utc, is_closing, source, raw_json)
                 VALUES (600, 1, 'match_winner', NULL, 'home', 'home',
                         11, '1xBet', 2.10, 'hash_2.10',
-                        '2025-03-16T14:30:00Z', 0, 'manual', '{}')
+                        '2025-03-16T14:30:00Z', 0, 'api_football', '{}')
                 """
             )
             conn.commit()

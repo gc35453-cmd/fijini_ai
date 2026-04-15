@@ -282,6 +282,11 @@ async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_pa
         assert fixture_after[3] is not None
         assert isinstance(fixture_after[4], str) and fixture_after[4].endswith("Z")
 
+    # Mark bets as executed so settlement can proceed
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE paper_bets SET execution_status = 'executed' WHERE execution_status = 'pending_execution'")
+        conn.commit()
+
     settle_response = await api_client.post("/papertrade/settle", headers=headers)
     assert settle_response.status_code == 200, settle_response.text
     assert settle_response.json()["settled_count"] >= 1

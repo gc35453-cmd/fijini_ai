@@ -9,6 +9,51 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 logger = logging.getLogger(__name__)
 
+API_FOOTBALL_ODDS_FIXTURE_ID_MAX_DIGITS = 10
+
+# Source-priority guardrail (prevention of provider-cutover semantic twins).
+#
+# Groups define sets of `source` strings that represent the SAME semantic
+# observation under different provider namespaces. Within a group, only the
+# highest-priority source should persist for a given
+# (fixture_id, market_id, line, selection_key, bookmaker_id) key. A lower-
+# priority row is skipped at insert time and reported in the result dict
+# under "source_priority_skipped".
+#
+# Pairs OUTSIDE any group are treated as independent observations (e.g.
+# pinnacle_fdc + pinnacle_fdc_close, or betfair_exchange vs api_football).
+#
+# Adding a new group is the explicit, reviewed action required to extend
+# this guardrail to a future cutover.
+_MUTUALLY_EXCLUSIVE_SOURCE_GROUPS: Tuple[Tuple[str, ...], ...] = (
+    # api_football is authoritative post-cutover; free_tier is legacy.
+    ("api_football", "free_tier"),
+)
+
+
+def _higher_priority_sources_for(source: str) -> Tuple[str, ...]:
+    for group in _MUTUALLY_EXCLUSIVE_SOURCE_GROUPS:
+        if source in group:
+            idx = group.index(source)
+            return group[:idx]
+    return ()
+
+
+def _lower_priority_sources_for(source: str) -> Tuple[str, ...]:
+    """Symmetric counterpart: return sources of strictly lower priority.
+
+    Used when a higher-priority row is entering and any pre-existing
+    semantic twin under a lower-priority source must be evicted in the
+    same transaction — otherwise the cutover leak reappears whenever
+    ingest order is reversed (legacy row already present, authoritative
+    row arrives afterwards).
+    """
+    for group in _MUTUALLY_EXCLUSIVE_SOURCE_GROUPS:
+        if source in group:
+            idx = group.index(source)
+            return group[idx + 1 :]
+    return ()
+
 MARKET_KEYS_BY_ID: Dict[int, str] = {
     1: "match_1x2",
     5: "ou_2_5",
@@ -53,6 +98,65 @@ _AH_LINE_PATTERN = re.compile(
     r"^(home|away|1|2)\s+([+-]?[0-9]+(?:[.,][0-9]+)?)\b",
     re.IGNORECASE,
 )
+
+
+def _fixture_id_digit_count(fixture_id: int) -> int:
+    return len(str(abs(int(fixture_id))))
+
+
+def _build_incompatible_fixture_error(fixture_id: int, max_fixture_id_digits: int) -> Dict[str, Any]:
+    digit_count = _fixture_id_digit_count(fixture_id)
+    return {
+        "fixture_id": int(fixture_id),
+        "error": {
+            "reason": "incompatible_fixture_id",
+            "detail": (
+                f"fixture_id has {digit_count} digits; provider odds lookup "
+                f"supports at most {int(max_fixture_id_digits)} digits."
+            ),
+            "source": "local_validation",
+            "constraint": f"fixture_id_digits <= {int(max_fixture_id_digits)}",
+            "fixture_id_digits": int(digit_count),
+            "max_fixture_id_digits": int(max_fixture_id_digits),
+        },
+    }
+
+
+def _summarize_sync_errors(errors: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    incompatible_fixture_ids: List[int] = []
+    remote_error_fixture_ids: List[int] = []
+    local_error_fixture_ids: List[int] = []
+
+    for entry in errors:
+        try:
+            fixture_id = int(entry.get("fixture_id"))  # type: ignore[arg-type]
+        except (TypeError, ValueError, AttributeError):
+            continue
+        raw_error = entry.get("error") if isinstance(entry, Mapping) else None
+        if not isinstance(raw_error, Mapping):
+            local_error_fixture_ids.append(fixture_id)
+            continue
+        reason = str(raw_error.get("reason") or "").strip().lower()
+        source = str(raw_error.get("source") or "").strip().lower()
+        if reason == "incompatible_fixture_id" or source == "local_validation":
+            incompatible_fixture_ids.append(fixture_id)
+        elif reason in {"fetch_exception", "persist_exception"}:
+            local_error_fixture_ids.append(fixture_id)
+        else:
+            remote_error_fixture_ids.append(fixture_id)
+
+    incompatible_fixture_ids = sorted(set(incompatible_fixture_ids))
+    remote_error_fixture_ids = sorted(set(remote_error_fixture_ids))
+    local_error_fixture_ids = sorted(set(local_error_fixture_ids))
+    return {
+        "error_count": len(errors),
+        "incompatible_fixture_ids_count": len(incompatible_fixture_ids),
+        "incompatible_fixture_ids": incompatible_fixture_ids,
+        "remote_error_count": len(remote_error_fixture_ids),
+        "remote_error_fixture_ids": remote_error_fixture_ids,
+        "local_error_count": len(local_error_fixture_ids),
+        "local_error_fixture_ids": local_error_fixture_ids,
+    }
 
 
 _NEW_TABLE_DDL = """
@@ -564,6 +668,8 @@ def persist_odds_snapshots(
     updated = 0
     refreshed = 0
     skipped = 0
+    source_priority_skipped = 0
+    source_priority_evicted = 0
     prepared_rows: List[Dict[str, Any]] = []
 
     for row in rows:
@@ -643,6 +749,96 @@ def persist_odds_snapshots(
                 )
 
         for row in deduped_rows:
+            # Source-priority guardrail: if an equivalent semantic observation
+            # already exists under a higher-priority source within the same
+            # mutually-exclusive group, skip this row. Prevents reintroducing
+            # free_tier + api_football semantic twins (the 2026-04 cutover
+            # leak). Uses NULL-safe line match to mirror the cleanup key.
+            higher_sources = _higher_priority_sources_for(row["source"])
+            if higher_sources:
+                placeholders = ",".join("?" * len(higher_sources))
+                conflict = conn.execute(
+                    f"""
+                    SELECT 1 FROM odds_snapshots
+                    WHERE fixture_id = ?
+                      AND market_id = ?
+                      AND ((line IS NULL AND ? IS NULL) OR line = ?)
+                      AND selection_key = ?
+                      AND bookmaker_id = ?
+                      AND source IN ({placeholders})
+                    LIMIT 1
+                    """,
+                    (
+                        row["fixture_id"],
+                        row["market_id"],
+                        row["line"],
+                        row["line"],
+                        row["selection_key"],
+                        row["bookmaker_id"],
+                        *higher_sources,
+                    ),
+                ).fetchone()
+                if conflict:
+                    source_priority_skipped += 1
+                    logger.warning(
+                        "odds_snapshots.source_priority_skip "
+                        "fixture_id=%s market_id=%s line=%s selection_key=%s "
+                        "bookmaker_id=%s skipped_source=%s higher=%s",
+                        row["fixture_id"],
+                        row["market_id"],
+                        row["line"],
+                        row["selection_key"],
+                        row["bookmaker_id"],
+                        row["source"],
+                        higher_sources,
+                    )
+                    continue
+
+            # Symmetric side: if this row is the higher-priority source, evict
+            # any pre-existing twin under a lower-priority source in the same
+            # transaction before inserting. Covers the reversed-order path
+            # (free_tier ingested first, api_football arrives afterwards).
+            lower_sources = _lower_priority_sources_for(row["source"])
+            if lower_sources:
+                lp_placeholders = ",".join("?" * len(lower_sources))
+                evict_cursor = conn.execute(
+                    f"""
+                    DELETE FROM odds_snapshots
+                    WHERE fixture_id = ?
+                      AND market_id = ?
+                      AND ((line IS NULL AND ? IS NULL) OR line = ?)
+                      AND selection_key = ?
+                      AND bookmaker_id = ?
+                      AND source IN ({lp_placeholders})
+                    """,
+                    (
+                        row["fixture_id"],
+                        row["market_id"],
+                        row["line"],
+                        row["line"],
+                        row["selection_key"],
+                        row["bookmaker_id"],
+                        *lower_sources,
+                    ),
+                )
+                evicted_rows = int(evict_cursor.rowcount or 0)
+                if evicted_rows:
+                    source_priority_evicted += evicted_rows
+                    logger.warning(
+                        "odds_snapshots.source_priority_evict "
+                        "fixture_id=%s market_id=%s line=%s selection_key=%s "
+                        "bookmaker_id=%s incoming_source=%s evicted_sources=%s "
+                        "evicted_rows=%s",
+                        row["fixture_id"],
+                        row["market_id"],
+                        row["line"],
+                        row["selection_key"],
+                        row["bookmaker_id"],
+                        row["source"],
+                        lower_sources,
+                        evicted_rows,
+                    )
+
             new_hash = compute_odds_hash(row["odds"])
             key_payload = {
                 "fixture_id": row["fixture_id"],
@@ -771,6 +967,8 @@ def persist_odds_snapshots(
         "updated": updated,
         "refreshed": refreshed,
         "skipped": skipped,
+        "source_priority_skipped": source_priority_skipped,
+        "source_priority_evicted": source_priority_evicted,
         "total": len(deduped_rows),
     }
 
@@ -788,6 +986,7 @@ def sync_odds_for_fixture_ids(
     # NOTE: This function delegates to persist_odds_snapshots() which does NOT
     # commit.  Callers MUST call ``conn.commit()`` after this function returns.
     allowed_market_ids: Optional[Sequence[int]] = None,
+    max_fixture_id_digits: Optional[int] = None,
 ) -> Dict[str, Any]:
     normalized_id_set: set[int] = set()
     for fixture_id in fixture_ids:
@@ -797,6 +996,7 @@ def sync_odds_for_fixture_ids(
         normalized_id_set.add(parsed_fixture_id)
     normalized_ids = sorted(normalized_id_set)
     requested = len(normalized_ids)
+    eligible_ids: List[int] = []
 
     processed = 0
     inserted = 0
@@ -805,6 +1005,12 @@ def sync_odds_for_fixture_ids(
     errors: List[Dict[str, Any]] = []
 
     for fixture_id in normalized_ids:
+        if max_fixture_id_digits is not None and _fixture_id_digit_count(fixture_id) > int(max_fixture_id_digits):
+            errors.append(_build_incompatible_fixture_error(fixture_id, int(max_fixture_id_digits)))
+            continue
+        eligible_ids.append(fixture_id)
+
+    for fixture_id in eligible_ids:
         home_team, away_team = fixture_teams_by_id.get(fixture_id, (None, None))
         try:
             fetch_output = fetch_fixture_odds(fixture_id)
@@ -873,11 +1079,17 @@ def sync_odds_for_fixture_ids(
         updated += int(out.get("updated", 0))
         skipped += int(out.get("skipped", 0))
 
+    summary = _summarize_sync_errors(errors)
+    if max_fixture_id_digits is not None:
+        summary["provider_fixture_id_constraint"] = f"fixture_id_digits <= {int(max_fixture_id_digits)}"
+
     return {
         "requested": requested,
+        "eligible": len(eligible_ids),
         "processed": processed,
         "inserted": inserted,
         "updated": updated,
         "skipped": skipped,
         "errors": errors,
+        **summary,
     }
