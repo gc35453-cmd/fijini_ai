@@ -278,7 +278,7 @@ export const PapertradePage: React.FC = () => {
     try {
       const res = await papertradeSettle();
       setSettleCount(res.settled_count);
-      setClvUpdated(res.clv_updated);
+      setClvUpdated(res.clv_updated ?? null);
       await load();
     } catch (err) {
       console.error("Error running papertrade settle", err);

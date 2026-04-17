@@ -24,6 +24,7 @@ export interface PapertradePickResponse {
 
 export interface PapertradeSettleResponse {
   settled_count: number;
+  clv_updated?: number | null;
 }
 
 export interface PapertradeSummaryByMarket {
