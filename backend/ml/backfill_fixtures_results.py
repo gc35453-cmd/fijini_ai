@@ -14,6 +14,9 @@ from backend.services import api_football_service
 from backend.services.sqlite_path import normalize_sqlite_path
 
 
+SYNTHETIC_FIXTURE_ID_THRESHOLD = 9_000_000_000_000
+
+
 class BackfillError(RuntimeError):
     pass
 
@@ -55,6 +58,19 @@ class BackfillStats:
     skipped_non_ft: int = 0
     skipped_missing_goals: int = 0
     skipped_unparsable_kickoff: int = 0
+    skipped_synthetic_fixture_id: int = 0
+
+
+def _synthetic_ids_allowed() -> bool:
+    """Mirror of scripts/ingest_fixtures_results._synthetic_ids_allowed."""
+    try:
+        from backend.config import DATA_SOURCE_MODE as _mode
+        mode = str(_mode).strip().lower()
+    except Exception:  # noqa: BLE001
+        mode = os.environ.get("DATA_SOURCE_MODE", "api_football").strip().lower()
+    if mode == "free_tier":
+        return True
+    return os.environ.get("ALLOW_SYNTHETIC_FIXTURE_IDS", "").strip() in ("1", "true", "TRUE")
 
 
 def _chunked(values: Sequence[Any], size: int) -> Iterable[Sequence[Any]]:
@@ -512,10 +528,18 @@ def _persist_rows(
 
     sql = _build_upsert_sql(has_updated_at_utc)
     updated_at_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    allow_synthetic = _synthetic_ids_allowed()
     payloads: List[Dict[str, Any]] = []
     for row in rows_to_write:
+        fixture_id = int(row.fixture_id)
+        if fixture_id >= SYNTHETIC_FIXTURE_ID_THRESHOLD and not allow_synthetic:
+            raise BackfillError(
+                f"backfill_error refusing synthetic fixture_id={fixture_id} "
+                f"(>= {SYNTHETIC_FIXTURE_ID_THRESHOLD}) while DATA_SOURCE_MODE is not "
+                "'free_tier'. Set ALLOW_SYNTHETIC_FIXTURE_IDS=1 only for reviewed backfills."
+            )
         payload: Dict[str, Any] = {
-            "fixture_id": int(row.fixture_id),
+            "fixture_id": fixture_id,
             "league_id": int(row.league_id),
             "season": int(row.season),
             "kickoff_utc": str(row.kickoff_utc),
@@ -574,6 +598,8 @@ def run_backfill(config: BackfillConfig) -> BackfillStats:
                 batch_size=config.batch_size,
                 has_updated_at_utc=has_updated_at_utc,
             )
+        except BackfillError:
+            raise
         except Exception as exc:
             raise BackfillError(f"backfill_error write_failed={exc}") from exc
     finally:

@@ -139,14 +139,19 @@ def _get_client() -> betfairlightweight.APIClient:
     app_key = os.getenv("BETFAIR_APP_KEY", "").strip()
     username = os.getenv("BETFAIR_USERNAME", "").strip()
     password = os.getenv("BETFAIR_PASSWORD", "").strip()
-    cert_path = os.getenv("BETFAIR_CERT_PATH", "").strip()
-    key_path = os.getenv("BETFAIR_KEY_PATH", "").strip()
+    cert_path_raw = os.getenv("BETFAIR_CERT_PATH", "").strip()
+    key_path_raw = os.getenv("BETFAIR_KEY_PATH", "").strip()
 
     if not app_key or not username or not password:
         raise RuntimeError("BETFAIR_APP_KEY, BETFAIR_USERNAME, BETFAIR_PASSWORD required")
 
+    # Resolve to absolute paths so the session does not depend on CWD.
+    # betfairlightweight scans the directory passed via ``certs=`` for any
+    # .crt/.key files, so passing an absolute directory is what matters.
+    cert_path = os.path.abspath(cert_path_raw) if cert_path_raw else ""
+    key_path = os.path.abspath(key_path_raw) if key_path_raw else ""
     cert_dir = os.path.dirname(cert_path) if cert_path else None
-    has_certs = (
+    has_certs = bool(
         cert_dir
         and os.path.isfile(cert_path)
         and os.path.isfile(key_path)

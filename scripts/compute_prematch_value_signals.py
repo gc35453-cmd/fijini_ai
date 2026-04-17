@@ -31,6 +31,51 @@ EXEC_BOOKMAKER_ID = 11
 EXEC_BOOKMAKER_NAME = "1xBet"
 REF_BOOKMAKER_NAME = "Pinnacle" # Will be ignored/overridden if on free tier
 DEFAULT_EXEC_BOOKMAKER_IDS = (EXEC_BOOKMAKER_ID,)
+
+EXEC_BOOKMAKER_NAME_BY_ID: Dict[int, str] = {
+    4: "Pinnacle",
+    11: "1xBet",
+    100: "Betfair Exchange",
+}
+
+# Per-execution-bookmaker odds source. Bookmakers not listed here fall back to the
+# global `source` parameter (backwards compatibility).
+EXEC_BOOKMAKER_SOURCE_BY_ID: Dict[int, str] = {
+    4: "api_football",
+    11: "api_football",
+    100: "betfair_exchange",
+}
+
+# Pinnacle sharp-reference probabilities always come from api_football, regardless
+# of which execution bookmaker is being scored.
+REF_BOOKMAKER_SOURCE = "api_football"
+
+
+def _exec_bookmaker_name(exec_id: int) -> str:
+    return EXEC_BOOKMAKER_NAME_BY_ID.get(int(exec_id), f"bookmaker_{int(exec_id)}")
+
+
+def _exec_bookmaker_source(exec_id: int, fallback_source: str) -> str:
+    return EXEC_BOOKMAKER_SOURCE_BY_ID.get(int(exec_id), str(fallback_source))
+
+
+def _resolve_exec_source_pairs(
+    exec_ids: Iterable[int],
+    fallback_source: str,
+) -> Tuple[Tuple[int, str], ...]:
+    seen: set = set()
+    pairs: List[Tuple[int, str]] = []
+    for raw_id in exec_ids:
+        exec_id = int(raw_id)
+        effective_source = _exec_bookmaker_source(exec_id, fallback_source)
+        key = (exec_id, effective_source)
+        if key in seen:
+            continue
+        seen.add(key)
+        pairs.append(key)
+    return tuple(pairs)
+
+
 SOURCE_ACTIVE = DATA_SOURCE_MODE
 STAGE_B_REF_NOTE = "stage-b+ref: model EV + Pinnacle-derived edge"
 STAGE_B_NOTE = "stage-b: model EV (no ref bookmaker)"
@@ -201,17 +246,22 @@ def get_latest_snapshot_date(
     source: str = SOURCE_ACTIVE,
 ) -> Optional[str]:
     resolved_exec_ids = _resolve_exec_ids(exec_book_id=EXEC_BOOKMAKER_ID, exec_book_ids=exec_book_ids)
-    exec_placeholders = ",".join("?" for _ in resolved_exec_ids)
+    pairs = _resolve_exec_source_pairs(resolved_exec_ids, str(source))
+    if not pairs:
+        return None
+    pair_conditions = " OR ".join("(bookmaker_id = ? AND source = ?)" for _ in pairs)
+    flat_pair_params: List[Any] = []
+    for bid, src in pairs:
+        flat_pair_params.extend([bid, src])
     market_placeholders = ",".join("?" for _ in MARKET_IDS)
     row = conn.execute(
         f"""
         SELECT MAX(captured_at_utc) AS max_captured_at_utc
         FROM odds_snapshots
-        WHERE source = ?
-          AND bookmaker_id IN ({exec_placeholders})
+        WHERE ({pair_conditions})
           AND market_id IN ({market_placeholders})
         """,
-        (str(source), *resolved_exec_ids, *MARKET_IDS),
+        (*flat_pair_params, *MARKET_IDS),
     ).fetchone()
     return _snapshot_prefix_from_timestamp(row[0]) if row else None
 
@@ -229,7 +279,14 @@ def fetch_target_fixture_meta(
     if not resolved_exec_ids:
         return {}
 
-    exec_placeholders = ",".join("?" for _ in resolved_exec_ids)
+    pairs = _resolve_exec_source_pairs(resolved_exec_ids, str(source))
+    if not pairs:
+        return {}
+
+    pair_conditions = " OR ".join("(bookmaker_id = ? AND source = ?)" for _ in pairs)
+    flat_pair_params: List[Any] = []
+    for bid, src in pairs:
+        flat_pair_params.extend([bid, src])
     market_placeholders = ",".join("?" for _ in MARKET_IDS)
 
     conn.row_factory = sqlite3.Row
@@ -250,8 +307,7 @@ def fetch_target_fixture_meta(
             SELECT DISTINCT fixture_id
             FROM odds_snapshots
             WHERE captured_at_utc LIKE ?
-              AND bookmaker_id IN ({exec_placeholders})
-              AND source = ?
+              AND ({pair_conditions})
               AND market_id IN ({market_placeholders})
         ) AS scoped
             ON scoped.fixture_id = fr.fixture_id
@@ -261,8 +317,7 @@ def fetch_target_fixture_meta(
         """,
         (
             f"{snapshot_date}%",
-            *resolved_exec_ids,
-            str(source),
+            *flat_pair_params,
             *MARKET_IDS,
             int(league_id),
             int(season),
@@ -768,156 +823,164 @@ def compute_and_upsert(
         goals_home = meta.get("goals_home")
         goals_away = meta.get("goals_away")
         fixture_stat_totals = _load_fixture_stat_totals(conn, int(fid))
-        report = build_value_report(
-            conn=conn,
-            fixture_id=int(fid),
-            bookmaker_id=int(EXEC_BOOKMAKER_ID),
-            source=str(source),
-            prefer_is_closing=False,
-            min_prob=0.0,
-        )
-        items = list(report.get("items") or [])
 
-        # Load Pinnacle devigged probs for this fixture (may be empty)
-        pinnacle_probs = load_pinnacle_devigged_probs(conn, int(fid), source=str(source))
+        # Pinnacle sharp-reference always comes from api_football, NOT from the
+        # execution bookmaker's source (Betfair has no Pinnacle odds).
+        pinnacle_probs = load_pinnacle_devigged_probs(conn, int(fid), source=REF_BOOKMAKER_SOURCE)
 
-        for item in items:
-            odd_exec = _to_float(item.get("odds"))
-            if odd_exec is None or odd_exec <= 0.0:
+        for exec_id in resolved_exec_ids:
+            exec_id_int = int(exec_id)
+            exec_name = _exec_bookmaker_name(exec_id_int)
+            per_exec_source = _exec_bookmaker_source(exec_id_int, str(source))
+            report = build_value_report(
+                conn=conn,
+                fixture_id=int(fid),
+                bookmaker_id=exec_id_int,
+                source=per_exec_source,
+                prefer_is_closing=False,
+                min_prob=0.0,
+            )
+            items = list(report.get("items") or [])
+            if not items:
                 continue
 
-            market_id = int(item["market_id"])
-            selection = _selection_label(item)
-            selection_key = str(item.get("selection_key") or "").strip().lower()
-            model_prob = _coerce_model_prob(item.get("model_prob"), float(odd_exec))
-            item_line = _to_float(item.get("line"))
-            item_model_source = str(item.get("model_source") or "")
+            for item in items:
+                odd_exec = _to_float(item.get("odds"))
+                if odd_exec is None or odd_exec <= 0.0:
+                    continue
 
-            # ev_market: always model-based
-            ev_market = _to_float(item.get("ev"))
-            if ev_market is None:
-                ev_market = float(model_prob) * float(odd_exec) - 1.0
+                market_id = int(item["market_id"])
+                selection = _selection_label(item)
+                selection_key = str(item.get("selection_key") or "").strip().lower()
+                model_prob = _coerce_model_prob(item.get("model_prob"), float(odd_exec))
+                item_line = _to_float(item.get("line"))
+                item_model_source = str(item.get("model_source") or "")
 
-            # Check if Pinnacle data is available for this market/selection/line
-            pinnacle_market = pinnacle_probs.get(
-                (market_id, _line_key(market_id, item_line)), {}
-            )
-            pinnacle_sel = pinnacle_market.get(selection_key)
+                # ev_market: always model-based
+                ev_market = _to_float(item.get("ev"))
+                if ev_market is None:
+                    ev_market = float(model_prob) * float(odd_exec) - 1.0
 
-            if pinnacle_sel is not None and pinnacle_sel.get("prob"):
-                # Pinnacle available: edge = market edge (exec vs Pinnacle fair)
-                ref_prob = float(pinnacle_sel["prob"])
-                ref_odds = float(pinnacle_sel["odds"])
-                ref_fair_odds = 1.0 / ref_prob
-                edge = float(odd_exec) / ref_fair_odds - 1.0
-                p_ref_raw = 1.0 / ref_odds  # raw implied (not devigged)
-                p_ref_novig = ref_prob  # devigged
-                odd_ref = ref_odds
-                ref_book_id = int(REF_BOOKMAKER_ID)
-                ref_book_name = REF_BOOKMAKER_NAME
-                fair_odds = ref_fair_odds
-                reason = str(item.get("reason") or "").strip()
-                note = STAGE_B_REF_NOTE if not reason else f"{STAGE_B_REF_NOTE}; {reason}"
-                ref_hits += 1
-            else:
-                # Pinnacle not available: fallback to model-based (old behavior)
-                fair_odds = 1.0 / float(model_prob)
-                edge = float(odd_exec) / fair_odds - 1.0
-                p_ref_raw = float(model_prob)
-                p_ref_novig = float(model_prob)
-                odd_ref = None
-                ref_book_id = EXEC_BOOKMAKER_ID
-                ref_book_name = EXEC_BOOKMAKER_NAME
-                reason = str(item.get("reason") or "").strip()
-                note = STAGE_B_NOTE if not reason else f"{STAGE_B_NOTE}; {reason}"
-
-            outc = outcome_for_selection(
-                market_id=market_id,
-                selection=selection,
-                goals_home=goals_home,
-                goals_away=goals_away,
-                status=status,
-                total_corners=fixture_stat_totals.get("total_corners"),
-                total_yellow_cards=fixture_stat_totals.get("total_yellow_cards"),
-            )
-
-            conn.execute(
-                """
-                INSERT INTO prematch_value_signals (
-                    snapshot_date, fixture_id, league_id, season,
-                    kickoff_utc, home_team, away_team, status, goals_home, goals_away,
-                    market_id, market_name, selection,
-                    bookmaker_ref_id, bookmaker_ref_name, bookmaker_exec_id, bookmaker_exec_name,
-                    odd_ref, odd_exec,
-                    p_ref_raw, p_ref_novig, fair_odds, edge, ev_market,
-                    outcome, computed_at_utc, note,
-                    model_prob, line, model_source
-                ) VALUES (
-                    ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?,
-                    ?, ?, ?, ?,
-                    ?, ?,
-                    ?, ?, ?, ?, ?,
-                    ?, ?, ?,
-                    ?, ?, ?
+                # Check if Pinnacle data is available for this market/selection/line
+                pinnacle_market = pinnacle_probs.get(
+                    (market_id, _line_key(market_id, item_line)), {}
                 )
-                ON CONFLICT(snapshot_date, fixture_id, market_id, selection, bookmaker_ref_id, bookmaker_exec_id)
-                DO UPDATE SET
-                    kickoff_utc=excluded.kickoff_utc,
-                    home_team=excluded.home_team,
-                    away_team=excluded.away_team,
-                    status=excluded.status,
-                    goals_home=excluded.goals_home,
-                    goals_away=excluded.goals_away,
-                    odd_ref=excluded.odd_ref,
-                    odd_exec=excluded.odd_exec,
-                    p_ref_raw=excluded.p_ref_raw,
-                    p_ref_novig=excluded.p_ref_novig,
-                    fair_odds=excluded.fair_odds,
-                    edge=excluded.edge,
-                    ev_market=excluded.ev_market,
-                    outcome=excluded.outcome,
-                    computed_at_utc=excluded.computed_at_utc,
-                    note=excluded.note,
-                    model_prob=excluded.model_prob,
-                    line=excluded.line,
-                    model_source=excluded.model_source
-                """,
-                (
-                    snapshot_prefix,
-                    int(fid),
-                    int(meta.get("league_id") or league_id),
-                    int(meta.get("season") or season),
-                    kickoff_utc,
-                    home_team,
-                    away_team,
-                    status,
-                    goals_home,
-                    goals_away,
-                    market_id,
-                    _market_name(market_id),
-                    selection,
-                    ref_book_id,
-                    ref_book_name,
-                    EXEC_BOOKMAKER_ID,
-                    EXEC_BOOKMAKER_NAME,
-                    odd_ref,
-                    float(odd_exec),
-                    float(p_ref_raw),
-                    float(p_ref_novig),
-                    float(fair_odds),
-                    float(edge),
-                    float(ev_market),
-                    outc,
-                    computed_at,
-                    note,
-                    float(model_prob),
-                    item_line,
-                    item_model_source,
-                ),
-            )
-            upserts += 1
+                pinnacle_sel = pinnacle_market.get(selection_key)
+
+                if pinnacle_sel is not None and pinnacle_sel.get("prob"):
+                    # Pinnacle available: edge = market edge (exec vs Pinnacle fair)
+                    ref_prob = float(pinnacle_sel["prob"])
+                    ref_odds = float(pinnacle_sel["odds"])
+                    ref_fair_odds = 1.0 / ref_prob
+                    edge = float(odd_exec) / ref_fair_odds - 1.0
+                    p_ref_raw = 1.0 / ref_odds  # raw implied (not devigged)
+                    p_ref_novig = ref_prob  # devigged
+                    odd_ref = ref_odds
+                    ref_book_id = int(REF_BOOKMAKER_ID)
+                    ref_book_name = REF_BOOKMAKER_NAME
+                    fair_odds = ref_fair_odds
+                    reason = str(item.get("reason") or "").strip()
+                    note = STAGE_B_REF_NOTE if not reason else f"{STAGE_B_REF_NOTE}; {reason}"
+                    ref_hits += 1
+                else:
+                    # Pinnacle not available: fallback to model-based (self-ref per exec bookmaker)
+                    fair_odds = 1.0 / float(model_prob)
+                    edge = float(odd_exec) / fair_odds - 1.0
+                    p_ref_raw = float(model_prob)
+                    p_ref_novig = float(model_prob)
+                    odd_ref = None
+                    ref_book_id = exec_id_int
+                    ref_book_name = exec_name
+                    reason = str(item.get("reason") or "").strip()
+                    note = STAGE_B_NOTE if not reason else f"{STAGE_B_NOTE}; {reason}"
+
+                outc = outcome_for_selection(
+                    market_id=market_id,
+                    selection=selection,
+                    goals_home=goals_home,
+                    goals_away=goals_away,
+                    status=status,
+                    total_corners=fixture_stat_totals.get("total_corners"),
+                    total_yellow_cards=fixture_stat_totals.get("total_yellow_cards"),
+                )
+
+                conn.execute(
+                    """
+                    INSERT INTO prematch_value_signals (
+                        snapshot_date, fixture_id, league_id, season,
+                        kickoff_utc, home_team, away_team, status, goals_home, goals_away,
+                        market_id, market_name, selection,
+                        bookmaker_ref_id, bookmaker_ref_name, bookmaker_exec_id, bookmaker_exec_name,
+                        odd_ref, odd_exec,
+                        p_ref_raw, p_ref_novig, fair_odds, edge, ev_market,
+                        outcome, computed_at_utc, note,
+                        model_prob, line, model_source
+                    ) VALUES (
+                        ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?, ?,
+                        ?, ?,
+                        ?, ?, ?, ?, ?,
+                        ?, ?, ?,
+                        ?, ?, ?
+                    )
+                    ON CONFLICT(snapshot_date, fixture_id, market_id, selection, bookmaker_ref_id, bookmaker_exec_id)
+                    DO UPDATE SET
+                        kickoff_utc=excluded.kickoff_utc,
+                        home_team=excluded.home_team,
+                        away_team=excluded.away_team,
+                        status=excluded.status,
+                        goals_home=excluded.goals_home,
+                        goals_away=excluded.goals_away,
+                        odd_ref=excluded.odd_ref,
+                        odd_exec=excluded.odd_exec,
+                        p_ref_raw=excluded.p_ref_raw,
+                        p_ref_novig=excluded.p_ref_novig,
+                        fair_odds=excluded.fair_odds,
+                        edge=excluded.edge,
+                        ev_market=excluded.ev_market,
+                        outcome=excluded.outcome,
+                        computed_at_utc=excluded.computed_at_utc,
+                        note=excluded.note,
+                        model_prob=excluded.model_prob,
+                        line=excluded.line,
+                        model_source=excluded.model_source
+                    """,
+                    (
+                        snapshot_prefix,
+                        int(fid),
+                        int(meta.get("league_id") or league_id),
+                        int(meta.get("season") or season),
+                        kickoff_utc,
+                        home_team,
+                        away_team,
+                        status,
+                        goals_home,
+                        goals_away,
+                        market_id,
+                        _market_name(market_id),
+                        selection,
+                        ref_book_id,
+                        ref_book_name,
+                        exec_id_int,
+                        exec_name,
+                        odd_ref,
+                        float(odd_exec),
+                        float(p_ref_raw),
+                        float(p_ref_novig),
+                        float(fair_odds),
+                        float(edge),
+                        float(ev_market),
+                        outc,
+                        computed_at,
+                        note,
+                        float(model_prob),
+                        item_line,
+                        item_model_source,
+                    ),
+                )
+                upserts += 1
 
     rows_backfilled = backfill_missing_p_ref_novig(
         conn,

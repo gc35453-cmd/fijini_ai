@@ -6,6 +6,26 @@ from backend.config import get_pipeline_league_ids
 
 TARGET_BOOKMAKER_ID = 11  # 1xBet — execution bookmaker
 REF_BOOKMAKER_ID = 4  # Pinnacle — sharp reference bookmaker
+BETFAIR_BOOKMAKER_ID = 100  # Betfair Exchange
+
+
+def _parse_exec_bookmaker_ids() -> tuple[int, ...]:
+    raw = os.getenv("EXEC_BOOKMAKER_IDS", "").strip()
+    if not raw:
+        return (TARGET_BOOKMAKER_ID,)
+    parsed: list[int] = []
+    for token in raw.split(","):
+        token = token.strip()
+        if not token:
+            continue
+        try:
+            parsed.append(int(token))
+        except ValueError:
+            continue
+    return tuple(parsed) if parsed else (TARGET_BOOKMAKER_ID,)
+
+
+EXEC_BOOKMAKER_IDS = _parse_exec_bookmaker_ids()
 ALLOWED_SYNC_BOOKMAKER_IDS = (TARGET_BOOKMAKER_ID, REF_BOOKMAKER_ID)
 TARGET_MARKET_IDS = (1, 5, 8, 10, 45, 80, 31)
 TARGET_LEAGUE_IDS = get_pipeline_league_ids()

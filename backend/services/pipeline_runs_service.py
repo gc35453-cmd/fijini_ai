@@ -14,6 +14,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from backend import database
 from backend.papertrade_scope import (
     ALLOWED_SYNC_BOOKMAKER_IDS,
+    EXEC_BOOKMAKER_IDS,
     REF_BOOKMAKER_ID,
     TARGET_BOOKMAKER_ID,
     TARGET_MARKET_IDS,
@@ -678,6 +679,7 @@ def _fixtures_scope_for_operating_day(
         SELECT fixture_id, home_team, away_team, status
         FROM fixtures_results
         WHERE kickoff_utc LIKE ?
+          AND fixture_id < 9000000000000
         ORDER BY kickoff_utc ASC, fixture_id ASC
         """,
         (f"{_normalize_date_iso(operating_day_utc)}%",),
@@ -881,7 +883,8 @@ def _step_prefetch_upcoming_odds(operating_day_utc: str, dry_run: bool) -> Tuple
         except sqlite3.OperationalError:
             return "skipped", {"reason": "fixtures_results_missing"}
 
-        # Fetch all scheduled fixtures in the upcoming window across configured leagues
+        # Synthetic fixture_ids (>= 9_000_000_000_000) are skipped: upstream rejects them
+        # (fixture_id_digits <= 10 constraint) and they only produce noise in prefetch.
         league_placeholders = ",".join("?" * len(league_ids))
         rows = conn.execute(
             f"""
@@ -890,6 +893,7 @@ def _step_prefetch_upcoming_odds(operating_day_utc: str, dry_run: bool) -> Tuple
             WHERE kickoff_utc >= ? AND kickoff_utc < ?
               AND league_id IN ({league_placeholders})
               AND UPPER(COALESCE(status, '')) IN ('NS', 'TBD', 'SCHED')
+              AND fixture_id < 9000000000000
             ORDER BY kickoff_utc ASC
             """,
             [
@@ -1032,7 +1036,7 @@ def _step_compute_signals(operating_day_utc: str, dry_run: bool) -> Tuple[str, D
                 snapshot_date=_normalize_date_iso(operating_day_utc),
                 league_id=league_id,
                 season=season,
-                exec_book_ids=(int(TARGET_BOOKMAKER_ID),),
+                exec_book_ids=tuple(int(x) for x in EXEC_BOOKMAKER_IDS),
                 source=compute_signals.SOURCE_ACTIVE,
             )
             per_league[league_id] = summary
@@ -1067,33 +1071,58 @@ def _step_pick_paper_bets(operating_day_utc: str, dry_run: bool) -> Tuple[str, D
     return "success", summary
 
 
+def _json_safe(value: Any) -> Any:
+    """Best-effort conversion of a step-summary payload to JSON-safe primitives.
+
+    ``sqlite3.Row``, ``datetime``, sets, and arbitrary objects are coerced via
+    ``str``. This guarantees that ``json.dumps`` downstream never raises and
+    the pipeline's step summaries land in ``pipeline_runs.summary_json``.
+    """
+    try:
+        return json.loads(json.dumps(value, default=str))
+    except Exception:  # noqa: BLE001
+        return {"unserializable": str(value)}
+
+
 def _step_sync_results_dry_run() -> Tuple[str, Dict[str, Any]]:
     """Non-fatal dry-run preview: failures degrade to warning, never abort the pipeline."""
+    import traceback
+
     from backend.routers import papertrade as papertrade_router
 
     try:
         summary = papertrade_router.papertrade_sync_results(payload=None, dry_run=True)
-        # Defensive: ensure all values are JSON-serializable primitives (not sqlite3.Row, etc.)
-        if isinstance(summary, dict):
-            for key, val in list(summary.items()):
-                if isinstance(val, list):
-                    summary[key] = [
-                        dict(item) if hasattr(item, "keys") else item
-                        for item in val
-                    ]
-        return "success", summary
+        return "success", _json_safe(summary)
     except Exception as exc:
-        logger.warning("sync_results_dry_run failed (non-fatal): %s", exc)
-        return "warning", {"error": str(exc), "reason": "dry_run_preview_failed"}
+        tb = traceback.format_exc()
+        logger.warning("sync_results_dry_run failed (non-fatal): %s\n%s", exc, tb)
+        return "warning", {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+            "reason": "dry_run_preview_failed",
+        }
 
 
 def _step_sync_results_commit(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     if dry_run:
         return "skipped", {"reason": "dry_run_skip_sync_results_commit"}
+    import traceback
+
     from backend.routers import papertrade as papertrade_router
 
-    summary = papertrade_router.papertrade_sync_results(payload=None, dry_run=False)
-    return "success", summary
+    try:
+        summary = papertrade_router.papertrade_sync_results(payload=None, dry_run=False)
+        return "success", _json_safe(summary)
+    except Exception as exc:
+        tb = traceback.format_exc()
+        logger.warning("sync_results_commit failed (non-fatal): %s\n%s", exc, tb)
+        return "warning", {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+            "reason": "commit_failed",
+        }
 
 
 def _step_ingest_fixture_statistics(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
@@ -1200,27 +1229,51 @@ def _step_ingest_fixture_statistics(dry_run: bool) -> Tuple[str, Dict[str, Any]]
 def _step_settle_paper_bets(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     if dry_run:
         return "skipped", {"reason": "dry_run_skip_settle"}
+    import traceback
+
     from backend.routers import papertrade as papertrade_router
 
-    summary = papertrade_router.papertrade_settle()
-    return "success", summary
+    try:
+        summary = papertrade_router.papertrade_settle()
+        return "success", _json_safe(summary)
+    except Exception as exc:
+        tb = traceback.format_exc()
+        logger.warning("settle_paper_bets failed (non-fatal): %s\n%s", exc, tb)
+        return "warning", {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+            "reason": "settle_failed",
+        }
 
 
 def _step_capture_clv(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     """Post-settle CLV backfill: captures closing odds for any bet still missing them."""
     if dry_run:
         return "skipped", {"reason": "dry_run_skip_clv"}
+    import traceback
+
     db_path = normalize_sqlite_path(
         os.getenv("DATABASE_PATH", database.DATABASE_PATH)
     )
-    with sqlite3.connect(db_path, check_same_thread=False) as conn:
-        from scripts.papertrade_value_signals import (
-            capture_closing_odds,
-            ensure_paper_bets_schema,
-        )
-        ensure_paper_bets_schema(conn)
-        updated = capture_closing_odds(conn)
-    return "success", {"clv_backfilled": int(updated)}
+    try:
+        with sqlite3.connect(db_path, check_same_thread=False) as conn:
+            from scripts.papertrade_value_signals import (
+                capture_closing_odds,
+                ensure_paper_bets_schema,
+            )
+            ensure_paper_bets_schema(conn)
+            updated = capture_closing_odds(conn)
+        return "success", {"clv_backfilled": int(updated)}
+    except Exception as exc:
+        tb = traceback.format_exc()
+        logger.warning("capture_clv failed (non-fatal): %s\n%s", exc, tb)
+        return "warning", {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+            "reason": "clv_capture_failed",
+        }
 
 
 def _step_check_calibration(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
@@ -1288,8 +1341,16 @@ def _step_check_calibration(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
             "recalibration": recal_results if recal_results else None,
         }
     except Exception as exc:
-        logger.warning("Calibration check failed (non-fatal): %s", exc)
-        return "success", {"calibration_drift": None, "error": str(exc)}
+        import traceback
+
+        tb = traceback.format_exc()
+        logger.warning("Calibration check failed (non-fatal): %s\n%s", exc, tb)
+        return "success", {
+            "calibration_drift": None,
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+        }
 
 
 def _parse_scheduler_time_utc(value: str) -> dt_time:

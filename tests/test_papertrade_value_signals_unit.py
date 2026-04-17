@@ -128,6 +128,100 @@ def test_pick_inserts_unique_rows_deterministically() -> None:
             assert count == 2
 
 
+def test_pick_prefers_betfair_over_1xbet_when_same_selection() -> None:
+    """When both Betfair (100) and 1xBet (11) have odds for the same
+    (fixture, market, selection), pick from Betfair — reduces dependence
+    on 1xBet for execution."""
+    with tempfile.NamedTemporaryFile(suffix=".db") as tf:
+        with sqlite3.connect(tf.name) as conn:
+            _create_base_schema(conn)
+            ensure_paper_bets_schema(conn)
+
+            snapshot = "2026-02-07"
+            conn.execute(
+                """
+                INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (3001, "NS", None, None, "2026-02-07T15:30:00+00:00"),
+            )
+            conn.executemany(
+                """
+                INSERT INTO prematch_value_signals (
+                    snapshot_date, fixture_id, market_id, market_name, selection,
+                    bookmaker_exec_id, bookmaker_exec_name, odd_exec,
+                    fair_odds, edge, ev_market, kickoff_utc, status, p_ref_novig, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (snapshot, 3001, 5, "Goals Over/Under", "Over 2.5", 11, "1xBet", 2.00, 1.90, 0.11, 0.20, "2026-02-07T15:30:00+00:00", "NS", 0.50, None),
+                    (snapshot, 3001, 5, "Goals Over/Under", "Over 2.5", 100, "Betfair Exchange", 2.05, 1.90, 0.13, 0.22, "2026-02-07T15:30:00+00:00", "NS", 0.50, None),
+                ],
+            )
+            conn.commit()
+
+            out = pick_paper_bets(
+                conn,
+                snapshot_date=snapshot,
+                market_id=5,
+                min_edge=0.0,
+                min_ev=0.0,
+                only_complete_baseline=True,
+                include_incomplete=False,
+                limit=5,
+            )
+            assert out["picked_rows_inserted"] == 1
+            row = conn.execute(
+                "SELECT bookmaker_exec_id, bookmaker_exec_name FROM paper_bets WHERE fixture_id = 3001"
+            ).fetchone()
+            assert int(row[0]) == 100
+            assert row[1] == "Betfair Exchange"
+
+
+def test_pick_falls_back_to_1xbet_when_no_betfair_signal() -> None:
+    """If Betfair has no signal for the selection, use 1xBet."""
+    with tempfile.NamedTemporaryFile(suffix=".db") as tf:
+        with sqlite3.connect(tf.name) as conn:
+            _create_base_schema(conn)
+            ensure_paper_bets_schema(conn)
+
+            snapshot = "2026-02-07"
+            conn.execute(
+                """
+                INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (3002, "NS", None, None, "2026-02-07T15:30:00+00:00"),
+            )
+            conn.execute(
+                """
+                INSERT INTO prematch_value_signals (
+                    snapshot_date, fixture_id, market_id, market_name, selection,
+                    bookmaker_exec_id, bookmaker_exec_name, odd_exec,
+                    fair_odds, edge, ev_market, kickoff_utc, status, p_ref_novig, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (snapshot, 3002, 5, "Goals Over/Under", "Over 2.5", 11, "1xBet", 2.00, 1.90, 0.11, 0.20, "2026-02-07T15:30:00+00:00", "NS", 0.50, None),
+            )
+            conn.commit()
+
+            out = pick_paper_bets(
+                conn,
+                snapshot_date=snapshot,
+                market_id=5,
+                min_edge=0.0,
+                min_ev=0.0,
+                only_complete_baseline=True,
+                include_incomplete=False,
+                limit=5,
+            )
+            assert out["picked_rows_inserted"] == 1
+            row = conn.execute(
+                "SELECT bookmaker_exec_id FROM paper_bets WHERE fixture_id = 3002"
+            ).fetchone()
+            assert int(row[0]) == 11
+
+
 def test_settle_computes_result_and_roi_for_market_5_and_8() -> None:
     with tempfile.NamedTemporaryFile(suffix=".db") as tf:
         with sqlite3.connect(tf.name) as conn:

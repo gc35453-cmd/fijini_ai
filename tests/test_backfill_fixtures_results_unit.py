@@ -554,6 +554,73 @@ def test_backfill_global_caps_and_season_order_are_deterministic(tmp_path, monke
     assert rows == [(2401,)]
 
 
+def test_backfill_rejects_synthetic_fixture_id_in_api_football_mode(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "backfill_synthetic.db"
+    _create_db(db_path)
+
+    monkeypatch.setattr("backend.config.DATA_SOURCE_MODE", "api_football", raising=False)
+    monkeypatch.delenv("ALLOW_SYNTHETIC_FIXTURE_IDS", raising=False)
+
+    synthetic_id = backfill.SYNTHETIC_FIXTURE_ID_THRESHOLD + 42
+    payload_map = {
+        (2024, 1): _meta(
+            fixtures=[
+                _fixture(
+                    fixture_id=synthetic_id,
+                    season=2024,
+                    kickoff="2026-02-14T12:00:00Z",
+                    status="FT",
+                    goals_home=1,
+                    goals_away=0,
+                )
+            ]
+        )
+    }
+
+    rc, _ = _run_cli(monkeypatch=monkeypatch, db_path=db_path, per_page=payload_map, seasons=[2024])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "refusing synthetic fixture_id" in captured.err
+
+    with sqlite3.connect(str(db_path)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM fixtures_results").fetchone()[0] == 0
+
+
+def test_backfill_allows_synthetic_fixture_id_with_override(tmp_path, monkeypatch, capsys):
+    db_path = tmp_path / "backfill_synthetic_allowed.db"
+    _create_db(db_path)
+
+    monkeypatch.setattr("backend.config.DATA_SOURCE_MODE", "api_football", raising=False)
+    monkeypatch.setenv("ALLOW_SYNTHETIC_FIXTURE_IDS", "1")
+
+    synthetic_id = backfill.SYNTHETIC_FIXTURE_ID_THRESHOLD + 7
+    payload_map = {
+        (2024, 1): _meta(
+            fixtures=[
+                _fixture(
+                    fixture_id=synthetic_id,
+                    season=2024,
+                    kickoff="2026-02-14T12:00:00Z",
+                    status="FT",
+                    goals_home=1,
+                    goals_away=0,
+                )
+            ]
+        )
+    }
+
+    rc, _ = _run_cli(monkeypatch=monkeypatch, db_path=db_path, per_page=payload_map, seasons=[2024])
+    capsys.readouterr()
+    assert rc == 0
+
+    with sqlite3.connect(str(db_path)) as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) FROM fixtures_results WHERE fixture_id = ?",
+            (synthetic_id,),
+        ).fetchone()[0]
+    assert count == 1
+
+
 def test_backfill_fails_if_db_file_is_missing(tmp_path, monkeypatch, capsys):
     db_path = tmp_path / "missing_backfill.db"
     assert not db_path.exists()

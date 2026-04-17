@@ -37,6 +37,11 @@ PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = (31,)  # M31 AH: CLV negative OOS, c
 # Bundesliga: CLV -0.12% OOS — Pinnacle lines too efficient.
 PICK_EXCLUDED_LEAGUE_IDS: tuple[int, ...] = (78,)
 
+# When multiple signals exist for the same (fixture, market, selection),
+# prefer Betfair Exchange (100) over 1xBet (11) to reduce dependence on
+# the less-efficient book.
+PICK_BOOKMAKER_PRIORITY: tuple[int, int] = (100, 11)
+
 # Per-league Kelly reduction factors (sparse CLV or marginal edge).
 # PL: CLV +0.08% OOS — barely positive, reduce exposure.
 LEAGUE_KELLY_REDUCTION: Dict[int, float] = {
@@ -443,12 +448,33 @@ def _fetch_pick_candidates(
         else:
             select_cols.append(f"NULL AS {optional_col}")
     select_sql = ",\n            ".join(select_cols)
+    # Prefer Betfair Exchange (100) > 1xBet (11) > any other — reduces
+    # dependence on 1xBet when Betfair has odds for the same selection.
+    bookmaker_priority = (
+        "CASE bookmaker_exec_id "
+        f"WHEN {PICK_BOOKMAKER_PRIORITY[0]} THEN 0 "
+        f"WHEN {PICK_BOOKMAKER_PRIORITY[1]} THEN 1 "
+        "ELSE 2 END"
+    )
     rows = conn.execute(
         f"""
-        SELECT
-            {select_sql}
-        FROM prematch_value_signals
-        WHERE {where_sql}
+        WITH ranked AS (
+            SELECT
+                {select_sql},
+                ROW_NUMBER() OVER (
+                    PARTITION BY snapshot_date, fixture_id, market_id, selection
+                    ORDER BY
+                        {bookmaker_priority} ASC,
+                        (ev_market IS NULL) ASC,
+                        ev_market DESC,
+                        (edge IS NULL) ASC,
+                        edge DESC
+                ) AS _rn
+            FROM prematch_value_signals
+            WHERE {where_sql}
+        )
+        SELECT * FROM ranked
+        WHERE _rn = 1
         ORDER BY
             (ev_market IS NULL) ASC,
             ev_market DESC,
