@@ -30,6 +30,7 @@ services:
     volumes:
       - ${DATA_DIR:-./data}/database:/app/database
       - ${DATA_DIR:-./data}/logs:/app/logs
+      - ./certs:/app/certs:ro
     depends_on:
       redis:
         condition: service_healthy
