@@ -31,7 +31,10 @@ EXECUTION_STATUS_SKIPPED = "skipped"
 # All markets now active for picks. Markets 45 (Corners) and 80 (Cards)
 # have dedicated ML models trained on anchor lines (9.5 / 4.5).
 # Markets 10 (DC) and 31 (AH) derive from Market 1 model.
-PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = (31,)  # M31 AH: CLV negative OOS, crude M1 derivation
+PICK_EXCLUDED_MARKET_IDS: tuple[int, ...] = (
+    31,  # AH: CLV negative OOS, crude M1 derivation (separate bug, see M31 audit)
+    5,   # O/U goals: live settled calibration gap +27pp (model_prob 0.486 vs win_rate 0.216, n=39). Tactical exclusion pending fair_odds audit.
+)
 
 # Leagues excluded from pick generation (still ingested for training data).
 # Bundesliga: CLV -0.12% OOS — Pinnacle lines too efficient.

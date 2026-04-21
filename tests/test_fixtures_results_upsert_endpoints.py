@@ -180,6 +180,11 @@ async def api_client(monkeypatch, isolated_database):
 async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_path, monkeypatch, api_client):
     db_path = tmp_path / "papertrade_upsert_e2e.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    # M5 is in PICK_EXCLUDED_MARKET_IDS; this test uses M5 as an arbitrary
+    # signal for the upsert→pick→settle e2e flow. Restore to (31,) to preserve intent.
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
+    )
     token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 

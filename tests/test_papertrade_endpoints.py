@@ -98,6 +98,11 @@ def test_papertrade_pick_is_idempotent_and_counts_rows(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     # Disable small-bankroll market filter so all markets are eligible
     monkeypatch.setattr("backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0)
+    # M5 is in PICK_EXCLUDED_MARKET_IDS; this test uses M5 as an arbitrary
+    # signal for the pick-idempotency check. Restore to (31,) to preserve intent.
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
+    )
 
     with sqlite3.connect(db_path) as conn:
         _create_base_schema(conn)
@@ -203,6 +208,11 @@ def test_papertrade_settle_updates_result_and_roi(tmp_path, monkeypatch):
     db_path = tmp_path / "papertrade_settle.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setattr("backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0)
+    # M5 is in PICK_EXCLUDED_MARKET_IDS; this test uses M5 as an arbitrary
+    # signal for settle/result logic. Restore to (31,) to preserve intent.
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
+    )
 
     with sqlite3.connect(db_path) as conn:
         _create_base_schema(conn)
@@ -250,6 +260,11 @@ def test_papertrade_summary_returns_expected_aggregates(tmp_path, monkeypatch):
     db_path = tmp_path / "papertrade_summary.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setattr("backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0)
+    # M5 is in PICK_EXCLUDED_MARKET_IDS; this test uses M5 as an arbitrary
+    # signal for summary aggregates. Restore to (31,) to preserve intent.
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
+    )
 
     with sqlite3.connect(db_path) as conn:
         _create_base_schema(conn)
@@ -292,6 +307,11 @@ def test_papertrade_bets_filters_snapshot_and_result(tmp_path, monkeypatch):
     db_path = tmp_path / "papertrade_bets.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     monkeypatch.setattr("backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0)
+    # M5 is in PICK_EXCLUDED_MARKET_IDS; this test uses M5 as an arbitrary
+    # signal for bets-filter logic. Restore to (31,) to preserve intent.
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
+    )
 
     with sqlite3.connect(db_path) as conn:
         _create_base_schema(conn)

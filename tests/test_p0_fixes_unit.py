@@ -371,9 +371,17 @@ def _insert_full_signal(
     )
 
 
-def test_self_ref_baseline_blocked(tmp_path: Path) -> None:
+def test_self_ref_baseline_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Self-referential signals (bookmaker_ref_id == bookmaker_exec_id) must be
-    excluded when only_complete_baseline=True."""
+    excluded when only_complete_baseline=True.
+
+    Test subject is self-ref filtering; M5 is used as the control (good) signal.
+    Since M5 is in PICK_EXCLUDED_MARKET_IDS, patch back to (31,) to preserve
+    test intent.
+    """
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
+    )
     db_path = tmp_path / "selfref.db"
     with sqlite3.connect(str(db_path)) as conn:
         _create_full_pvs_schema(conn)
@@ -480,7 +488,15 @@ def test_paper_bets_schema_has_new_columns(tmp_path: Path) -> None:
 
 
 def test_pick_paper_bets_stores_new_columns(tmp_path: Path, monkeypatch) -> None:
-    """pick_paper_bets should persist model_prob, line, model_source to paper_bets."""
+    """pick_paper_bets should persist model_prob, line, model_source to paper_bets.
+
+    Test subject is column persistence; M5 is used as the arbitrary insertable
+    signal. Since M5 is in PICK_EXCLUDED_MARKET_IDS, patch back to (31,) to
+    preserve test intent.
+    """
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
+    )
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "pick_cols.db"))
     db_path = tmp_path / "pick_cols.db"
     with sqlite3.connect(str(db_path)) as conn:

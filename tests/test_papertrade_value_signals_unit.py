@@ -56,7 +56,8 @@ def _create_base_schema(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def test_pick_inserts_unique_rows_deterministically() -> None:
+def test_pick_inserts_unique_rows_deterministically(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,))
     with tempfile.NamedTemporaryFile(suffix=".db") as tf:
         with sqlite3.connect(tf.name) as conn:
             _create_base_schema(conn)
@@ -128,10 +129,11 @@ def test_pick_inserts_unique_rows_deterministically() -> None:
             assert count == 2
 
 
-def test_pick_prefers_betfair_over_1xbet_when_same_selection() -> None:
+def test_pick_prefers_betfair_over_1xbet_when_same_selection(monkeypatch: pytest.MonkeyPatch) -> None:
     """When both Betfair (100) and 1xBet (11) have odds for the same
     (fixture, market, selection), pick from Betfair — reduces dependence
     on 1xBet for execution."""
+    monkeypatch.setattr("scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,))
     with tempfile.NamedTemporaryFile(suffix=".db") as tf:
         with sqlite3.connect(tf.name) as conn:
             _create_base_schema(conn)
@@ -178,8 +180,9 @@ def test_pick_prefers_betfair_over_1xbet_when_same_selection() -> None:
             assert row[1] == "Betfair Exchange"
 
 
-def test_pick_falls_back_to_1xbet_when_no_betfair_signal() -> None:
+def test_pick_falls_back_to_1xbet_when_no_betfair_signal(monkeypatch: pytest.MonkeyPatch) -> None:
     """If Betfair has no signal for the selection, use 1xBet."""
+    monkeypatch.setattr("scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,))
     with tempfile.NamedTemporaryFile(suffix=".db") as tf:
         with sqlite3.connect(tf.name) as conn:
             _create_base_schema(conn)
@@ -220,6 +223,67 @@ def test_pick_falls_back_to_1xbet_when_no_betfair_signal() -> None:
                 "SELECT bookmaker_exec_id FROM paper_bets WHERE fixture_id = 3002"
             ).fetchone()
             assert int(row[0]) == 11
+
+
+def test_pick_excludes_market_5_even_when_signal_is_eligible() -> None:
+    """Tactical exclusion: M5 signals must not enter paper_bets while the
+    fair_odds calibration gap is being investigated (+27pp gap on n=39).
+    Signals are still generated; only the picker drops them."""
+    from scripts.papertrade_value_signals import PICK_EXCLUDED_MARKET_IDS
+
+    assert 5 in PICK_EXCLUDED_MARKET_IDS, "M5 must stay in PICK_EXCLUDED_MARKET_IDS"
+
+    with tempfile.NamedTemporaryFile(suffix=".db") as tf:
+        with sqlite3.connect(tf.name) as conn:
+            _create_base_schema(conn)
+            ensure_paper_bets_schema(conn)
+
+            snapshot = "2026-04-17"
+            conn.execute(
+                "INSERT INTO fixtures_results (fixture_id, status, goals_home, goals_away, kickoff_utc) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (4001, "NS", None, None, "2026-04-17T19:30:00+00:00"),
+            )
+            # Highly eligible M5 signal: strong edge, good odds, Betfair, pinnacle ref.
+            conn.execute(
+                """
+                INSERT INTO prematch_value_signals (
+                    snapshot_date, fixture_id, market_id, market_name, selection,
+                    bookmaker_exec_id, bookmaker_exec_name, odd_exec,
+                    fair_odds, edge, ev_market, kickoff_utc, status, p_ref_novig, note
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (snapshot, 4001, 5, "Goals Over/Under", "Over 2.5",
+                 100, "Betfair Exchange", 2.10, 1.80, 0.16, 0.25,
+                 "2026-04-17T19:30:00+00:00", "NS", 0.55, None),
+            )
+            conn.commit()
+
+            # No market_id filter → picker iterates across all markets,
+            # and PICK_EXCLUDED_MARKET_IDS must drop M5.
+            out = pick_paper_bets(
+                conn,
+                snapshot_date=snapshot,
+                market_id=None,
+                min_edge=0.0,
+                min_ev=0.0,
+                only_complete_baseline=True,
+                include_incomplete=False,
+                limit=10,
+            )
+            assert out["picked_rows_inserted"] == 0
+            assert out["candidates_seen"] == 0
+
+            count = conn.execute(
+                "SELECT COUNT(*) FROM paper_bets WHERE market_id = 5"
+            ).fetchone()[0]
+            assert count == 0
+
+            # Signal itself must still be present — exclusion is at pick layer.
+            sig_count = conn.execute(
+                "SELECT COUNT(*) FROM prematch_value_signals WHERE market_id = 5"
+            ).fetchone()[0]
+            assert sig_count == 1
 
 
 def test_settle_computes_result_and_roi_for_market_5_and_8() -> None:

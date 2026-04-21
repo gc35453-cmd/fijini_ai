@@ -120,8 +120,15 @@ def test_m5_below_override_excluded() -> None:
 # ── Test 2: M5 odd=2.05 still passes ────────────────────────────────────────
 
 
-def test_m5_above_override_passes() -> None:
-    """M5 candidate with odd_exec=2.05 passes the 2.00 override."""
+def test_m5_above_override_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """M5 candidate with odd_exec=2.05 passes the 2.00 override.
+
+    Test subject is M5 as a min_odds-override example. Since M5 is in
+    PICK_EXCLUDED_MARKET_IDS, patch it back to (31,) to preserve test intent.
+    """
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
+    )
     with tempfile.NamedTemporaryFile(suffix=".db") as tf:
         with sqlite3.connect(tf.name) as conn:
             _create_schema(conn)
@@ -175,10 +182,17 @@ def test_other_market_not_affected() -> None:
 
 
 def test_pick_paper_bets_funnel_excludes_m5_favorite(monkeypatch) -> None:
-    """End-to-end: pick_paper_bets does not insert M5 odd=1.75 picks."""
+    """End-to-end: pick_paper_bets does not insert M5 odd=1.75 picks.
+
+    Test subject is the min_odds override, not market exclusion. Since M5 is
+    in PICK_EXCLUDED_MARKET_IDS, patch it back to (31,) to preserve test intent.
+    """
     # Disable small-bankroll market filter so M1 and M5 both participate
     monkeypatch.setattr(
         "backend.papertrade_scope.SMALL_BANKROLL_THRESHOLD_EUR", 0.0
+    )
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
     )
     with tempfile.NamedTemporaryFile(suffix=".db") as tf:
         with sqlite3.connect(tf.name) as conn:
