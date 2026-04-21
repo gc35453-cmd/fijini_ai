@@ -135,7 +135,7 @@ Three-service architecture via `docker-compose.yml`: `avenor-api` (FastAPI + Gun
 - **Same-origin architecture**: `VITE_API_URL` is not needed in production. `resolveApiBaseUrl()` in `frontend/src/lib/apiClient.ts` defaults to `location.origin`. For local dev without Docker, set `VITE_API_URL=http://localhost:8000` in `frontend/.env.local`.
 - **Backend**: Gunicorn with 1 UvicornWorker (SQLite single-writer constraint). `--timeout 120` for ML inference. Non-root `appuser` in container.
 - **Redis**: 128MB max, LRU eviction, persists every 60s. Shared by agent debate cache (`debate:` prefix) and API response cache (`apicache:` prefix).
-- **Data persistence**: `${DATA_DIR:-./data}/database` bind-mounted to `/app/database`. SQLite WAL files (`-wal`, `-shm`) must be on same filesystem as `.db`.
+- **Data persistence**: host `./database` bind-mounted to `/app/database` (canonical path shared by host scripts and the container). Logs use `${DATA_DIR:-./data}/logs` → `/app/logs`. SQLite WAL files (`-wal`, `-shm`) must be on same filesystem as `.db`.
 - **Dev override**: `docker-compose.dev.yml` adds Vite dev server + uvicorn with `--reload` + source bind mounts.
 - **Multi-arch**: Images work on ARM64 (Mac Mini M1/M2, RPi) and AMD64 (VPS, Linux). `libgomp1` installed for XGBoost/LightGBM ARM64 support.
 - **API port not exposed**: Only Caddy's ports (80/443) are published to host. Backend is on internal Docker network only.

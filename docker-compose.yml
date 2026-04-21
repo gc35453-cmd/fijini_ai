@@ -28,7 +28,10 @@ services:
       - DATABASE_URL=sqlite:///./database/avenor.db
       - REDIS_URL=redis://redis:6379/0
     volumes:
-      - ${DATA_DIR:-./data}/database:/app/database
+      # Canonical DB path: host ./database == container /app/database.
+      # Keep this as a fixed bind-mount so host scripts (pipelines, tests)
+      # and the containerized API always hit the same avenor.db file.
+      - ./database:/app/database
       - ${DATA_DIR:-./data}/logs:/app/logs
       - ./certs:/app/certs:ro
     depends_on:

@@ -53,7 +53,7 @@ docker compose up -d                # Serves on ports 80/443 via Caddy
 # Development (hot-reload + Vite dev server)
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 
-# Mac Mini with external SSD
+# Mac Mini with external SSD (logs only; DB stays at ./database)
 DATA_DIR=/Volumes/SSD/avenor docker compose up -d
 
 # Run pipeline inside container
@@ -133,7 +133,7 @@ PAPERTRADE_B3_ARTIFACT_DIR=ml_model/artifacts/b3_oos_v8 .venv/bin/python scripts
 | `CONTEXT_PROVIDER` | Context provider: `gemini` or `local` (Merv) | `gemini` |
 | `MERV_MODEL_PATH` | Absolute path to GGUF model file | — |
 | `SITE_ADDRESS` | Caddy TLS: domain / `localhost` / `:80` | `localhost` |
-| `DATA_DIR` | Host path for database + logs bind mounts | `./data` |
+| `DATA_DIR` | Host path for **logs** bind mount (DB always uses `./database`) | `./data` |
 | `HTTP_PORT` | Host port for Caddy HTTP | `80` |
 | `HTTPS_PORT` | Host port for Caddy HTTPS | `443` |
 | `BETFAIR_APP_KEY` | Betfair Exchange application key | — (optional) |
