@@ -29,8 +29,8 @@ class TeamViewMatch:
     opp_yellow_cards: Optional[int] = field(default=None)
 
 
-# -- Re-export shared helpers from b2 (they are data-format utilities). ------
-from backend.ml.b2.features import (  # noqa: E402
+# -- Re-export shared helpers from ml.common (data-format utilities). -------
+from backend.ml.common.data import (  # noqa: E402
     kickoff_to_utc_z,
     normalize_team_name,
     parse_kickoff_utc,

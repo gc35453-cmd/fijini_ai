@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from backend.ml.b2.dataset import FixtureRow, load_ft_fixture_rows  # shared data-loading
+from backend.ml.common.data import FixtureRow, load_ft_fixture_rows  # shared data-loading
 from backend.ml.b3.constants import (
     DEFAULT_WINDOWS,
     FEATURE_NAMES,
@@ -40,7 +40,7 @@ from backend.ml.b3.features import (
 
 
 # ---------------------------------------------------------------------------
-# Label functions (same logic as b2).
+# Label functions.
 # ---------------------------------------------------------------------------
 
 def _label_market_1(goals_home: int, goals_away: int) -> str:

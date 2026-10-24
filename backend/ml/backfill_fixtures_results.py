@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-from backend.ml.b2.time_utils import normalize_iso_kickoff_to_utc_z
+from backend.ml.common.data import normalize_iso_kickoff_to_utc_z
 from backend.services import api_football_service
 from backend.services.sqlite_path import normalize_sqlite_path
 

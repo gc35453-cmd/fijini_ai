@@ -74,7 +74,7 @@ def permutation_test_two_sample(
 def run_model_backtest(artifact_dir: str, db_path: str) -> list:
     """Run OOS backtest with specific artifact dir."""
     os.environ["PAPERTRADE_B3_ARTIFACT_DIR"] = artifact_dir
-    from backend.services import papertrade_b2_model_registry as reg
+    from backend.services import model_registry as reg
     reg.clear_registry_cache()
 
     conn = sqlite3.connect(db_path, timeout=20)

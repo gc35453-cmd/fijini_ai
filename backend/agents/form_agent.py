@@ -31,7 +31,7 @@ from backend.ml.b3.constants import (
 from backend.ml.b3.dataset import (
     build_runtime_feature_vector as build_b3_runtime_feature_vector,
 )
-from backend.services.papertrade_b2_model_registry import get_market_bundle
+from backend.services.model_registry import get_market_bundle
 
 
 # ---------------------------------------------------------------------------

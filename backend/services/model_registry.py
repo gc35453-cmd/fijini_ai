@@ -9,11 +9,6 @@ from joblib import load
 
 log = logging.getLogger(__name__)
 
-from backend.ml.b2.constants import (
-    FEATURE_NAMES as B2_FEATURE_NAMES,
-    MARKET_CLASS_CONTRACTS as B2_MARKET_CLASS_CONTRACTS,
-    SCHEMA_VERSION as B2_SCHEMA_VERSION,
-)
 from backend.ml.b3.constants import (
     B3_V1_FEATURE_NAMES,
     B3_V1_SCHEMA_VERSION,
@@ -34,7 +29,6 @@ from backend.ml.b3.constants import (
     SCHEMA_VERSION as B3_SCHEMA_VERSION,
 )
 
-DEFAULT_B2_ARTIFACT_DIR = "ml_model/artifacts/b2"
 DEFAULT_B3_ARTIFACT_DIR = "ml_model/artifacts/b3"
 
 # Supported schema versions in priority order (try newest first).
@@ -87,16 +81,10 @@ _SCHEMA_CONFIGS = {
         "env_key": "PAPERTRADE_B3_ARTIFACT_DIR",
         "default_dir": DEFAULT_B3_ARTIFACT_DIR,
     },
-    B2_SCHEMA_VERSION: {
-        "feature_names": B2_FEATURE_NAMES,
-        "contracts": B2_MARKET_CLASS_CONTRACTS,
-        "env_key": "PAPERTRADE_B2_ARTIFACT_DIR",
-        "default_dir": DEFAULT_B2_ARTIFACT_DIR,
-    },
 }
 
 
-class PapertradeB2ModelRegistry:
+class ModelRegistry:
     def __init__(self) -> None:
         self._cache: Dict[Tuple[int, Optional[int], Optional[float]], Dict[str, Any]] = {}
 
@@ -106,7 +94,7 @@ class PapertradeB2ModelRegistry:
     def _artifact_dir(self, schema_version: str) -> str:
         config = _SCHEMA_CONFIGS.get(schema_version)
         if config is None:
-            return DEFAULT_B2_ARTIFACT_DIR
+            return DEFAULT_B3_ARTIFACT_DIR
         return str(os.getenv(config["env_key"], config["default_dir"]))
 
     def _bundle_path(self, market_id: int, schema_version: str) -> Path:
@@ -116,19 +104,19 @@ class PapertradeB2ModelRegistry:
         self, market_id: int, bundle: Any, schema_version: str
     ) -> Tuple[bool, str]:
         if not isinstance(bundle, Mapping):
-            return False, "B2_MODEL_METADATA_INVALID"
+            return False, "MODEL_METADATA_INVALID"
 
         metadata = bundle.get("metadata")
         model = bundle.get("model")
         if not isinstance(metadata, Mapping) or model is None:
-            return False, "B2_MODEL_METADATA_INVALID"
+            return False, "MODEL_METADATA_INVALID"
 
         if metadata.get("schema_version") != schema_version:
-            return False, "B2_MODEL_METADATA_INVALID"
+            return False, "MODEL_METADATA_INVALID"
 
         config = _SCHEMA_CONFIGS.get(schema_version)
         if config is None:
-            return False, "B2_MODEL_METADATA_INVALID"
+            return False, "MODEL_METADATA_INVALID"
 
         feature_names = list(metadata.get("feature_names") or [])
         schema_features = list(config["feature_names"])
@@ -136,20 +124,20 @@ class PapertradeB2ModelRegistry:
         if feature_names != schema_features:
             schema_set = set(schema_features)
             if not feature_names or not all(f in schema_set for f in feature_names):
-                return False, "B2_MODEL_METADATA_INVALID"
+                return False, "MODEL_METADATA_INVALID"
 
         expected_contract = config["contracts"].get(int(market_id))
         if expected_contract is None:
-            return False, "B2_MODEL_METADATA_INVALID"
+            return False, "MODEL_METADATA_INVALID"
 
         if list(metadata.get("class_order") or []) != list(expected_contract["class_order"]):
-            return False, "B2_MODEL_METADATA_INVALID"
+            return False, "MODEL_METADATA_INVALID"
         if dict(metadata.get("label_to_int") or {}) != dict(expected_contract["label_to_int"]):
-            return False, "B2_MODEL_METADATA_INVALID"
+            return False, "MODEL_METADATA_INVALID"
         if dict(metadata.get("int_to_label") or {}) != dict(expected_contract["int_to_label"]):
-            return False, "B2_MODEL_METADATA_INVALID"
+            return False, "MODEL_METADATA_INVALID"
         if not callable(getattr(model, "predict_proba", None)):
-            return False, "B2_MODEL_METADATA_INVALID"
+            return False, "MODEL_METADATA_INVALID"
         return True, ""
 
     def _try_load_version(
@@ -158,7 +146,7 @@ class PapertradeB2ModelRegistry:
         """Attempt to load and validate a bundle for a specific schema version."""
         bundle_path = self._bundle_path(market_id, schema_version)
         if not bundle_path.exists():
-            return None, "B2_MODEL_NOT_FOUND"
+            return None, "MODEL_NOT_FOUND"
 
         try:
             bundle = load(str(bundle_path))
@@ -167,7 +155,7 @@ class PapertradeB2ModelRegistry:
                 "Failed to load %s model for market %s from %s: %s",
                 schema_version, market_id, bundle_path, exc,
             )
-            return None, "B2_MODEL_LOAD_ERROR"
+            return None, "MODEL_LOAD_ERROR"
 
         is_valid, error_code = self._validate_bundle(market_id, bundle, schema_version)
         if not is_valid:
@@ -188,16 +176,16 @@ class PapertradeB2ModelRegistry:
         """Try loading a league-specific fine-tuned model."""
         config = _SCHEMA_CONFIGS.get(schema_version)
         if config is None:
-            return None, "B2_MODEL_NOT_FOUND"
+            return None, "MODEL_NOT_FOUND"
         base_dir = str(os.getenv(config["env_key"], config["default_dir"]))
         league_path = Path(base_dir) / f"b3_league_{league_id}" / f"market_{int(market_id)}_bundle.joblib"
         if not league_path.exists():
-            return None, "B2_MODEL_NOT_FOUND"
+            return None, "MODEL_NOT_FOUND"
         try:
             bundle = load(str(league_path))
         except Exception as exc:
             log.error("Failed to load league %s model for market %s: %s", league_id, market_id, exc)
-            return None, "B2_MODEL_LOAD_ERROR"
+            return None, "MODEL_LOAD_ERROR"
         is_valid, error_code = self._validate_bundle(market_id, bundle, schema_version)
         if not is_valid:
             return None, error_code
@@ -209,17 +197,17 @@ class PapertradeB2ModelRegistry:
         """Try loading a per-line model (e.g., market_5_line_15_bundle.joblib)."""
         config = _SCHEMA_CONFIGS.get(schema_version)
         if config is None:
-            return None, "B2_MODEL_NOT_FOUND"
+            return None, "MODEL_NOT_FOUND"
         base_dir = str(os.getenv(config["env_key"], config["default_dir"]))
         line_suffix = str(line).replace(".", "")
         line_path = Path(base_dir) / f"market_{market_id}_line_{line_suffix}_bundle.joblib"
         if not line_path.exists():
-            return None, "B2_MODEL_NOT_FOUND"
+            return None, "MODEL_NOT_FOUND"
         try:
             bundle = load(str(line_path))
         except Exception as exc:
             log.error("Failed to load line %s model for market %s: %s", line, market_id, exc)
-            return None, "B2_MODEL_LOAD_ERROR"
+            return None, "MODEL_LOAD_ERROR"
         is_valid, error_code = self._validate_bundle(market_id, bundle, schema_version)
         if not is_valid:
             return None, error_code
@@ -256,8 +244,8 @@ class PapertradeB2ModelRegistry:
                     self._cache[cache_key] = {"bundle": bundle, "error_code": None}
                     return bundle, None
 
-        # Fallback: try schema versions in priority order (b3 first, then b2 fallback).
-        last_error = "B2_MODEL_NOT_FOUND"
+        # Fallback: try schema versions in priority order (newest first).
+        last_error = "MODEL_NOT_FOUND"
         for schema_version in _SCHEMA_CONFIGS:
             bundle, error_code = self._try_load_version(market_id, schema_version)
             if bundle is not None:
@@ -268,7 +256,7 @@ class PapertradeB2ModelRegistry:
                 self._cache[cache_key] = {"bundle": bundle, "error_code": None}
                 return bundle, None
             # Preserve validation/load errors over generic not-found.
-            if error_code and error_code != "B2_MODEL_NOT_FOUND":
+            if error_code and error_code != "MODEL_NOT_FOUND":
                 last_error = error_code
 
         # All versions failed — cache the most informative error.
@@ -276,7 +264,7 @@ class PapertradeB2ModelRegistry:
         return None, last_error
 
 
-_REGISTRY = PapertradeB2ModelRegistry()
+_REGISTRY = ModelRegistry()
 
 
 def clear_registry_cache() -> None:

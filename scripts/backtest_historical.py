@@ -43,7 +43,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from backend.devig import power_devig
-from backend.ml.b2.dataset import load_ft_fixture_rows
+from backend.ml.common.data import load_ft_fixture_rows
 from backend.ml.b3.dataset import (
     _build_referee_profiles,
     _load_fixture_referee_map,
@@ -51,11 +51,11 @@ from backend.ml.b3.dataset import (
     build_feature_rows,
 )
 from backend.ml.b3.elo import compute_elo_state
-from backend.services.papertrade_b2_model_registry import get_market_bundle
+from backend.services.model_registry import get_market_bundle
 from backend.services.value_report_service import (
     _decode_model_probs,
     _derive_asian_handicap_probs,
-    predict_b2_market_probs,
+    predict_market_probs,
 )
 
 log = logging.getLogger(__name__)
@@ -327,7 +327,7 @@ def backtest_fixture_market(
     # 1. Get model predictions (use pre-computed if available).
     if model_probs is None:
         try:
-            model_probs, model_err = predict_b2_market_probs(conn, fixture_id=fid, market_id=market_id)
+            model_probs, model_err = predict_market_probs(conn, fixture_id=fid, market_id=market_id)
         except Exception as exc:
             log.debug("Model prediction failed for fixture %s market %s: %s", fid, market_id, exc)
             return results
@@ -442,7 +442,7 @@ def _backtest_m31(
     # 1. Get M1 model probabilities (M31 derives from M1).
     if m1_probs is None:
         try:
-            m1_probs, m1_err = predict_b2_market_probs(conn, fixture_id=fid, market_id=1)
+            m1_probs, m1_err = predict_market_probs(conn, fixture_id=fid, market_id=1)
         except Exception:
             return results
     if not m1_probs:

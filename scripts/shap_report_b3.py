@@ -24,7 +24,7 @@ from backend.ml.train_b3_models import (
     ensure_existing_sqlite_db_path,
     open_readonly_sqlite,
 )
-from backend.services.papertrade_b2_model_registry import clear_registry_cache, get_market_bundle
+from backend.services.model_registry import clear_registry_cache, get_market_bundle
 
 
 def _parse_args() -> argparse.Namespace:

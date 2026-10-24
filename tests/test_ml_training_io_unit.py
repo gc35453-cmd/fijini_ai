@@ -12,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
     sys.path.append(str(BASE_DIR))
 
-from backend.ml.train_b2_models import (
+from backend.ml.common.training_io import (
     _json_dump,
     _persist_training_outputs,
     ensure_existing_sqlite_db_path,
@@ -76,7 +76,7 @@ def _load_json(path: Path) -> dict:
 
 def _fake_manifest() -> dict:
     return {
-        "version": "b2_v1",
+        "version": "b3_v9",
         "seed": 42,
         "params": {
             "calibration": "sigmoid",
@@ -100,7 +100,7 @@ def _fake_manifest() -> dict:
                 "status": "trained",
                 "market_id": 1,
                 "metadata": {
-                    "schema_version": "b2_v1",
+                    "schema_version": "b3_v9",
                     "market_id": 1,
                     "feature_names": ["league_id", "season"],
                     "class_order": ["home", "draw", "away"],
@@ -145,7 +145,7 @@ def _fake_manifest() -> dict:
                     },
                     "metrics": {"log_loss": np.float64(0.123), "brier_score": np.float64(0.234)},
                 },
-                "bundle": {"model": {"kind": "dummy"}, "metadata": {"schema_version": "b2_v1"}},
+                "bundle": {"model": {"kind": "dummy"}, "metadata": {"schema_version": "b3_v9"}},
             },
             "5": {
                 "status": "skipped",
@@ -175,7 +175,7 @@ def _fake_manifest() -> dict:
 
 
 def test_missing_db_path_fails_fast_and_does_not_create_file(tmp_path) -> None:
-    missing = tmp_path / "missing_b2_train.db"
+    missing = tmp_path / "missing_train.db"
     assert not missing.exists()
 
     with pytest.raises(FileNotFoundError):

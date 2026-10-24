@@ -79,23 +79,23 @@ def _make_partido(
     return p
 
 
-def _b2_kelly_json(
+def _model_kelly_json(
     market_1=None,
     market_5=None,
     market_8=None,
 ) -> str:
-    """Build kelly_json with b2_markets."""
-    b2 = {}
+    """Build kelly_json with model_markets."""
+    markets = {}
     if market_1 is not None:
-        b2["1"] = market_1
+        markets["1"] = market_1
     if market_5 is not None:
-        b2["5"] = market_5
+        markets["5"] = market_5
     if market_8 is not None:
-        b2["8"] = market_8
-    return json.dumps({"b2_markets": b2})
+        markets["8"] = market_8
+    return json.dumps({"model_markets": markets})
 
 
-_FULL_KELLY = _b2_kelly_json(
+_FULL_KELLY = _model_kelly_json(
     market_1={"home": 0.55, "draw": 0.25, "away": 0.20},
     market_5={"over": 0.58, "under": 0.42},
     market_8={"yes": 0.56, "no": 0.44},
@@ -274,50 +274,50 @@ class TestFetchSignalsBatch:
 
 
 # ---------------------------------------------------------------------------
-# Tests: _get_b2_prob_for_signal
+# Tests: _get_model_prob_for_signal
 # ---------------------------------------------------------------------------
 
-class TestGetB2ProbForSignal:
+class TestGetModelProbForSignal:
     def test_extracts_market_1_home(self, db_session):
         partido = _make_partido(db_session)
         analisis = _make_analisis(db_session, partido_id=partido.id, kelly_json=_FULL_KELLY)
-        prob = apuestas_service._get_b2_prob_for_signal(analisis, 1, "Home")
+        prob = apuestas_service._get_model_prob_for_signal(analisis, 1, "Home")
         assert prob == pytest.approx(0.55)
 
     def test_extracts_market_5_over(self, db_session):
         partido = _make_partido(db_session)
         analisis = _make_analisis(db_session, partido_id=partido.id, kelly_json=_FULL_KELLY)
-        prob = apuestas_service._get_b2_prob_for_signal(analisis, 5, "Over 2.5")
+        prob = apuestas_service._get_model_prob_for_signal(analisis, 5, "Over 2.5")
         assert prob == pytest.approx(0.58)
 
     def test_extracts_market_8_yes(self, db_session):
         partido = _make_partido(db_session)
         analisis = _make_analisis(db_session, partido_id=partido.id, kelly_json=_FULL_KELLY)
-        prob = apuestas_service._get_b2_prob_for_signal(analisis, 8, "Yes")
+        prob = apuestas_service._get_model_prob_for_signal(analisis, 8, "Yes")
         assert prob == pytest.approx(0.56)
 
     def test_returns_none_for_old_kelly_json(self, db_session):
         partido = _make_partido(db_session)
         old_kelly = json.dumps({"apuesta_sugerida": 50.0})
         analisis = _make_analisis(db_session, partido_id=partido.id, kelly_json=old_kelly)
-        assert apuestas_service._get_b2_prob_for_signal(analisis, 5, "Over 2.5") is None
+        assert apuestas_service._get_model_prob_for_signal(analisis, 5, "Over 2.5") is None
 
     def test_returns_none_for_empty_kelly_json(self, db_session):
         partido = _make_partido(db_session)
         analisis = _make_analisis(db_session, partido_id=partido.id, kelly_json="{}")
-        assert apuestas_service._get_b2_prob_for_signal(analisis, 1, "Home") is None
+        assert apuestas_service._get_model_prob_for_signal(analisis, 1, "Home") is None
 
     def test_returns_none_for_null_kelly_json(self, db_session):
         partido = _make_partido(db_session)
         analisis = _make_analisis(db_session, partido_id=partido.id, kelly_json=None)
-        assert apuestas_service._get_b2_prob_for_signal(analisis, 1, "Home") is None
+        assert apuestas_service._get_model_prob_for_signal(analisis, 1, "Home") is None
 
     def test_market_5_startswith_over(self, db_session):
         """Market 5 labels are line-dependent: 'Over 3.5' should map to 'over'."""
         partido = _make_partido(db_session)
-        kelly = _b2_kelly_json(market_5={"over": 0.40, "under": 0.60})
+        kelly = _model_kelly_json(market_5={"over": 0.40, "under": 0.60})
         analisis = _make_analisis(db_session, partido_id=partido.id, kelly_json=kelly)
-        assert apuestas_service._get_b2_prob_for_signal(analisis, 5, "Over 3.5") == pytest.approx(0.40)
+        assert apuestas_service._get_model_prob_for_signal(analisis, 5, "Over 3.5") == pytest.approx(0.40)
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +343,7 @@ class TestGetSignalConfianza:
         conf = apuestas_service._get_signal_confianza(analisis, 8)
         assert conf == pytest.approx(0.56)  # max(0.56, 0.44)
 
-    def test_missing_b2_returns_none(self, db_session):
+    def test_missing_model_returns_none(self, db_session):
         partido = _make_partido(db_session)
         analisis = _make_analisis(db_session, partido_id=partido.id, kelly_json="{}")
         assert apuestas_service._get_signal_confianza(analisis, 5) is None
@@ -491,7 +491,7 @@ class TestGenerarRecomendaciones:
             assert rec["id"] >= 1000, f"ID should be compound: {rec['id']}"
 
     def test_signal_no_probability_skipped(self, db_session):
-        """Signal with no B2 and no p_ref_novig is skipped with guardrail."""
+        """Signal with no model prob and no p_ref_novig is skipped with guardrail."""
         partido = _make_partido(db_session, match_id="99999")
         _make_analisis(
             db_session, partido_id=partido.id,
@@ -579,9 +579,9 @@ class TestGenerarRecomendaciones:
         assert recs[0]["mercado"] == "Ambos Anotan"
         assert recs[0]["pick"] == "Sí"
 
-    def test_b2_prob_preferred_over_p_ref_novig(self, db_session):
-        """B2 probability from kelly_json takes priority over p_ref_novig."""
-        kelly = _b2_kelly_json(
+    def test_model_prob_preferred_over_p_ref_novig(self, db_session):
+        """Model probability from kelly_json takes priority over p_ref_novig."""
+        kelly = _model_kelly_json(
             market_1={"home": 0.65, "draw": 0.20, "away": 0.15},
         )
         partido = _make_partido(db_session, match_id="99999")
@@ -610,7 +610,7 @@ class TestGenerarRecomendaciones:
             )
 
         assert len(recs) == 1
-        # B2 says 0.65, not p_ref_novig=0.50
+        # Model says 0.65, not p_ref_novig=0.50
         assert recs[0]["probabilidad"] == pytest.approx(0.65, abs=0.01)
 
     def test_dedupe_multi_market_keeps_all_markets(self, db_session):

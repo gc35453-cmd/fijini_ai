@@ -21,8 +21,6 @@ MARKET_5_LINES: Tuple[float, ...] = (1.5, 2.5, 3.5)  # All supported goal lines
 MARKET_45_ANCHOR_LINE: float = 9.5  # Corners — industry standard, avg~9.76, ~50.8% over
 MARKET_80_ANCHOR_LINE: float = 4.5  # Yellow cards only — avg~4.13, ~39% over
 
-# Markets that have dedicated B2/B3 ML models.
-B2_MODEL_MARKET_IDS: Tuple[int, ...] = (1, 5, 8, 45, 80)
 # Markets derived mathematically from Market 1 probabilities (no dedicated model).
 DERIVED_FROM_MARKET_1: Tuple[int, ...] = (10,)
 # Markets that use baseline bookmaker devig only (no ML model).

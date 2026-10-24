@@ -250,7 +250,7 @@ async def test_value_report_count_chosen_is_closing_warning_and_as_of(monkeypatc
     warning = data["warnings"][0]
     assert warning["reason"] == "incomplete market-line (no complete selection set)"
     assert all(
-        ("[model_source=heuristic_fallback;" in item["reason"]) or ("[model_source=calibrated_b2]" in item["reason"])
+        ("[model_source=heuristic_fallback;" in item["reason"]) or ("[model_source=calibrated_b3]" in item["reason"])
         for item in data["items"]
     )
 

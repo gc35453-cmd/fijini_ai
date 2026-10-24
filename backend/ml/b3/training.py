@@ -9,13 +9,13 @@ from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import log_loss
 from xgboost import XGBClassifier
 
-from backend.ml.b2.training import (
+from backend.ml.common.data import format_utc_z
+from backend.ml.common.splits import (
     CHRONOLOGICAL_SPLIT_STRATEGY,
     ROW_SORT_KEY,
     _cutoff_payload,
     _split_summary,
     _validate_required_classes,
-    format_utc_z,
     split_rows_chronologically,
 )
 from backend.ml.b3.constants import (

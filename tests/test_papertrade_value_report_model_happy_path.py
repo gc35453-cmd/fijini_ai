@@ -21,9 +21,9 @@ if str(BASE_DIR) not in sys.path:
 from backend import database  # noqa: E402
 from backend.deps.auth import get_current_user  # noqa: E402
 from backend.main import app  # noqa: E402
-from backend.ml.b2.constants import FEATURE_NAMES, MARKET_CLASS_CONTRACTS, SCHEMA_VERSION  # noqa: E402
+from backend.ml.b3.constants import FEATURE_NAMES, MARKET_CLASS_CONTRACTS, SCHEMA_VERSION  # noqa: E402
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema  # noqa: E402
-from backend.services.papertrade_b2_model_registry import clear_registry_cache  # noqa: E402
+from backend.services.model_registry import clear_registry_cache  # noqa: E402
 from scripts.ingest_fixtures_results import create_table_and_indexes  # noqa: E402
 
 
@@ -160,7 +160,6 @@ def _write_market_1_artifacts(artifact_dir: Path) -> None:
         "class_order": list(contract["class_order"]),
         "label_to_int": dict(contract["label_to_int"]),
         "int_to_label": dict(contract["int_to_label"]),
-        "last_n": 1,
     }
     bundle = {
         "model": FixedThreeClassModel(),
@@ -202,13 +201,12 @@ def _write_market_1_artifacts(artifact_dir: Path) -> None:
 
 
 @pytest.mark.anyio
-async def test_value_report_uses_calibrated_b2_when_fixtures_results_present(monkeypatch, tmp_path, api_client):
-    db_path = tmp_path / "value_report_b2_happy.db"
-    artifact_dir = tmp_path / "b2_artifacts"
+async def test_value_report_uses_calibrated_model_when_fixtures_results_present(monkeypatch, tmp_path, api_client):
+    db_path = tmp_path / "value_report_model_happy.db"
+    artifact_dir = tmp_path / "b3_artifacts"
 
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
-    monkeypatch.setenv("PAPERTRADE_B2_ARTIFACT_DIR", str(artifact_dir))
-    monkeypatch.setenv("PAPERTRADE_B3_ARTIFACT_DIR", str(tmp_path / "no_b3"))
+    monkeypatch.setenv("PAPERTRADE_B3_ARTIFACT_DIR", str(artifact_dir))
 
     clear_registry_cache()
     try:
@@ -219,7 +217,7 @@ async def test_value_report_uses_calibrated_b2_when_fixtures_results_present(mon
             ensure_odds_snapshots_schema(conn)
             create_table_and_indexes(conn)
 
-            # Prior FT fixture ensures both Alpha and Beta have history for last_n=1.
+            # Prior FT fixture gives both Alpha and Beta some history.
             _insert_fixture_result(
                 conn,
                 fixture_id=1388400,
@@ -288,7 +286,7 @@ async def test_value_report_uses_calibrated_b2_when_fixtures_results_present(mon
         payload = response.json()
 
         assert payload["items"]
-        assert any("model_source=calibrated_b2" in str(item.get("reason") or "") for item in payload["items"])
+        assert any("model_source=calibrated_b3" in str(item.get("reason") or "") for item in payload["items"])
         assert all("model_source=heuristic_fallback" not in str(item.get("reason") or "") for item in payload["items"])
     finally:
         clear_registry_cache()

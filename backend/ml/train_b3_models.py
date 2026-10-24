@@ -11,8 +11,8 @@ from backend.ml.b3.constants import DEFAULT_WINDOWS, TRAINING_LEAGUE_IDS
 from backend.ml.b3.dataset import build_b3_feature_dataset
 from backend.ml.b3.training import train_all_markets
 
-# Reuse CLI utilities from b2 (JSON normalization, persistence, etc.).
-from backend.ml.train_b2_models import (
+# Shared training-CLI utilities (JSON normalization, persistence, etc.).
+from backend.ml.common.training_io import (
     _persist_training_outputs,
     ensure_existing_sqlite_db_path,
     open_readonly_sqlite,

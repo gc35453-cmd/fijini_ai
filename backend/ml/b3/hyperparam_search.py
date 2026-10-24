@@ -11,7 +11,7 @@ from sklearn.calibration import CalibratedClassifierCV
 from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import log_loss
 
-from backend.ml.b2.training import split_rows_chronologically
+from backend.ml.common.splits import split_rows_chronologically
 from backend.ml.b3.constants import (
     FEATURE_NAMES,
     MARKET_CLASS_CONTRACTS,

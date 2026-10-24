@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.ml.b2.dataset import FixtureRow
+from backend.ml.common.data import FixtureRow
 from backend.ml.b3.elo import (
     EloConfig,
     EloSnapshot,

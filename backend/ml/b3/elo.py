@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from backend.ml.b2.dataset import FixtureRow
+from backend.ml.common.data import FixtureRow
 
 
 # ---------------------------------------------------------------------------

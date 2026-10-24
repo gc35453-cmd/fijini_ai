@@ -9,7 +9,7 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
     sys.path.append(str(BASE_DIR))
 
-from backend.ml.b2.constants import FEATURE_NAMES
+from backend.ml.b3.constants import FEATURE_NAMES
 from backend.schemas import WarningReason
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema
 import backend.services.value_report_service as value_report_service
@@ -352,14 +352,13 @@ def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypa
 
     def fake_get_market_bundle(market_id: int, league_id=None, line=None):
         if int(market_id) != 8:
-            return None, "B2_MODEL_NOT_FOUND"
+            return None, "MODEL_NOT_FOUND"
         return (
             {
                 "model": StubModel(),
                 "metadata": {
                     "feature_names": list(FEATURE_NAMES),
                     "class_order": ["yes", "no"],
-                    "last_n": 10,
                 },
             },
             None,
@@ -368,8 +367,8 @@ def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypa
     monkeypatch.setattr(value_report_service, "get_market_bundle", fake_get_market_bundle)
     monkeypatch.setattr(
         value_report_service,
-        "build_b2_runtime_feature_vector",
-        lambda conn, fixture_id, last_n: {feature: float(idx + 1) for idx, feature in enumerate(FEATURE_NAMES)},
+        "build_b3_runtime_feature_vector",
+        lambda conn, fixture_id, windows: {feature: float(idx + 1) for idx, feature in enumerate(FEATURE_NAMES)},
     )
 
     out_model = build_value_report(
@@ -383,9 +382,9 @@ def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypa
     probs_by_sel = {item["selection_key"]: item["model_prob"] for item in out_model["items"]}
     assert probs_by_sel["yes"] == pytest.approx(0.7)
     assert probs_by_sel["no"] == pytest.approx(0.3)
-    assert all(item["reason"].endswith("[model_source=calibrated_b2]") for item in out_model["items"])
+    assert all(item["reason"].endswith("[model_source=calibrated_b3]") for item in out_model["items"])
 
-    monkeypatch.setattr(value_report_service, "get_market_bundle", lambda market_id, league_id=None, line=None: (None, "B2_MODEL_NOT_FOUND"))
+    monkeypatch.setattr(value_report_service, "get_market_bundle", lambda market_id, league_id=None, line=None: (None, "MODEL_NOT_FOUND"))
 
     out_fallback = build_value_report(
         conn,
@@ -396,7 +395,7 @@ def test_value_report_uses_calibrated_model_or_fallback_with_provenance(monkeypa
         min_prob=0.40,
     )
     assert all(
-        "[model_source=heuristic_fallback; fallback_reason=B2_MODEL_NOT_FOUND]" in item["reason"]
+        "[model_source=heuristic_fallback; fallback_reason=MODEL_NOT_FOUND]" in item["reason"]
         for item in out_fallback["items"]
     )
 
