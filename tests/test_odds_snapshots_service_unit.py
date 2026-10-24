@@ -7,6 +7,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from backend.services.odds_snapshots_service import (  # noqa: E402
+    API_FOOTBALL_ODDS_FIXTURE_ID_MAX_DIGITS,
     canonicalize_provider_selection,
     compute_odds_hash,
     ensure_odds_snapshots_schema,
@@ -383,6 +384,67 @@ def test_compute_odds_hash_deterministic():
 
 def test_compute_odds_hash_different_for_different_odds():
     assert compute_odds_hash(1.95) != compute_odds_hash(1.96)
+
+
+def test_sync_odds_reports_incompatible_fixture_ids_without_calling_provider():
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+    calls: list[int] = []
+
+    def fake_fetch(fixture_id: int):
+        calls.append(int(fixture_id))
+        return {
+            "payload": {
+                "response": [
+                    {
+                        "fixture": {"id": fixture_id},
+                        "bookmakers": [
+                            {
+                                "id": 11,
+                                "name": "1xBet",
+                                "bets": [
+                                    {
+                                        "id": 1,
+                                        "name": "Match Winner",
+                                        "values": [
+                                            {"value": "Home", "odd": "1.90"},
+                                            {"value": "X", "odd": "3.20"},
+                                            {"value": "Away", "odd": "4.00"},
+                                        ],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            },
+            "api_error": None,
+        }
+
+    out = sync_odds_for_fixture_ids(
+        conn=conn,
+        fixture_ids=[12001, 1234567890123],
+        fetch_fixture_odds=fake_fetch,
+        source="api_football",
+        captured_at_utc="2026-02-07T10:00:00Z",
+        is_closing=False,
+        fixture_teams_by_id={12001: ("Home", "Away"), 1234567890123: ("Long", "Fixture")},
+        max_fixture_id_digits=API_FOOTBALL_ODDS_FIXTURE_ID_MAX_DIGITS,
+    )
+    conn.commit()
+
+    assert calls == [12001]
+    assert out["requested"] == 2
+    assert out["eligible"] == 1
+    assert out["processed"] == 1
+    assert out["inserted"] == 3
+    assert out["incompatible_fixture_ids_count"] == 1
+    assert out["incompatible_fixture_ids"] == [1234567890123]
+    assert out["remote_error_count"] == 0
+    assert out["local_error_count"] == 0
+    assert out["provider_fixture_id_constraint"] == "fixture_id_digits <= 10"
+    assert out["errors"][0]["error"]["reason"] == "incompatible_fixture_id"
+    assert out["errors"][0]["error"]["source"] == "local_validation"
 
 
 def _make_row(**overrides):

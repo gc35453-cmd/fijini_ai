@@ -657,9 +657,9 @@ async def test_analizar_partido_requiere_auth(api_client):
     assert resp.status_code == 401, resp.text
 
 
-async def test_analizar_partido_ok_with_b2_model(monkeypatch, api_client, auth_headers):
+async def test_analizar_partido_ok_with_model(monkeypatch, api_client, auth_headers):
     """
-    When a partido with match_id exists and B2 returns predictions,
+    When a partido with match_id exists and the model returns predictions,
     endpoint should return 200 with correct probabilities.
     """
     from backend.models import Partido
@@ -685,7 +685,7 @@ async def test_analizar_partido_ok_with_b2_model(monkeypatch, api_client, auth_h
         }
 
     monkeypatch.setattr(
-        "backend.routers.partidos._run_b2_all_markets",
+        "backend.routers.partidos._run_model_all_markets",
         fake_all_markets,
     )
 
@@ -716,9 +716,9 @@ async def test_analizar_partido_no_fixture_mapping(api_client, auth_headers):
     assert "fixture mapping" in data["detail"].lower()
 
 
-async def test_analizar_partido_b2_prediction_fails(monkeypatch, api_client, auth_headers):
+async def test_analizar_partido_model_prediction_fails(monkeypatch, api_client, auth_headers):
     """
-    When B2 model fails, return 500 with error detail.
+    When the model fails, return 500 with error detail.
     """
     from backend.models import Partido
     from backend.database import SessionLocal
@@ -738,7 +738,7 @@ async def test_analizar_partido_b2_prediction_fails(monkeypatch, api_client, aut
         return {}  # Empty = no market succeeded
 
     monkeypatch.setattr(
-        "backend.routers.partidos._run_b2_all_markets",
+        "backend.routers.partidos._run_model_all_markets",
         fake_all_markets_fail,
     )
 
@@ -747,4 +747,4 @@ async def test_analizar_partido_b2_prediction_fails(monkeypatch, api_client, aut
     assert response.status_code == 500
 
     data = response.json()
-    assert "b2" in data["detail"].lower() or "market" in data["detail"].lower()
+    assert "modelo" in data["detail"].lower() or "market" in data["detail"].lower()

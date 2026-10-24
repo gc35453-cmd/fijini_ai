@@ -1,16 +1,25 @@
 {
-  "dependencies": {
-    "axios": "^1.13.2",
-    "clsx": "^2.1.1",
-    "lucide-react": "^0.555.0",
-    "react-router-dom": "^7.10.1",
-    "tailwind-merge": "^3.4.0"
+  "name": "fijini_ai_web",
+  "version": "1.0.0",
+  "description": "[![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](#) [![Python](https://img.shields.io/badge/python-3.12-green.svg)](https://www.python.org/) [![FastAPI](https://img.shields.io/badge/FastAPI-0.104+-teal.svg)](https://fastapi.tiangolo.com/)",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
   },
-  "devDependencies": {
-    "@types/react": "^19.2.7",
-    "@types/react-dom": "^19.2.3",
-    "autoprefixer": "^10.4.22",
-    "postcss": "^8.5.6",
-    "tailwindcss": "^4.1.17"
-  }
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gc35453-cmd/fijini_ai.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/gc35453-cmd/fijini_ai/issues"
+  },
+  "homepage": "https://github.com/gc35453-cmd/fijini_ai#readme"
 }

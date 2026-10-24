@@ -271,6 +271,11 @@ async def test_sync_results_then_settle_happy_path(monkeypatch, tmp_path, api_cl
     assert sync_data["updated"] == 1
     assert sync_data["missing_fixture_ids"] == []
 
+    # Mark bets as executed so settlement can proceed
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE paper_bets SET execution_status = 'executed' WHERE execution_status = 'pending_execution'")
+        conn.commit()
+
     settle_response = await api_client.post("/papertrade/settle", headers=headers)
     assert settle_response.status_code == 200, settle_response.text
     assert settle_response.json()["settled_count"] >= 1

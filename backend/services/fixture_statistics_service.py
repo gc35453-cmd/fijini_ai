@@ -24,11 +24,19 @@ def ensure_fixture_statistics_schema(conn: sqlite3.Connection) -> None:
             red_cards INTEGER,
             expected_goals REAL,
             pass_accuracy REAL,
+            fouls INTEGER,
             ingested_at_utc TEXT NOT NULL,
             PRIMARY KEY (fixture_id, team_id)
         )
         """
     )
+    # Migrate existing tables missing the fouls column.
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(fixture_statistics)").fetchall()}
+        if "fouls" not in cols:
+            conn.execute("ALTER TABLE fixture_statistics ADD COLUMN fouls INTEGER")
+    except sqlite3.OperationalError:
+        pass
 
 
 def _parse_percentage(raw: Any) -> Optional[float]:
@@ -101,6 +109,7 @@ def parse_api_team_statistics(team_block: Dict[str, Any]) -> Dict[str, Any]:
             stats_map.get("expected_goals") or stats_map.get("Expected Goals")
         ),
         "pass_accuracy": _parse_percentage(stats_map.get("Passes %")),
+        "fouls": _parse_int(stats_map.get("Fouls")),
     }
 
 
@@ -118,8 +127,8 @@ def upsert_fixture_statistics(
             (fixture_id, team_id, team_name,
              shots_on_goal, total_shots, ball_possession,
              corner_kicks, yellow_cards, red_cards,
-             expected_goals, pass_accuracy, ingested_at_utc)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             expected_goals, pass_accuracy, fouls, ingested_at_utc)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             int(fixture_id),
@@ -133,6 +142,7 @@ def upsert_fixture_statistics(
             stats.get("red_cards"),
             stats.get("expected_goals"),
             stats.get("pass_accuracy"),
+            stats.get("fouls"),
             str(ingested_at_utc),
         ),
     )

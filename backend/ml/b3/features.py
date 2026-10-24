@@ -24,10 +24,13 @@ class TeamViewMatch:
     total_shots: Optional[int] = field(default=None)
     expected_goals: Optional[float] = field(default=None)
     pass_accuracy: Optional[float] = field(default=None)
+    # Opponent stats (for conceded/dominance features).
+    opp_corner_kicks: Optional[int] = field(default=None)
+    opp_yellow_cards: Optional[int] = field(default=None)
 
 
-# -- Re-export shared helpers from b2 (they are data-format utilities). ------
-from backend.ml.b2.features import (  # noqa: E402
+# -- Re-export shared helpers from ml.common (data-format utilities). -------
+from backend.ml.common.data import (  # noqa: E402
     kickoff_to_utc_z,
     normalize_team_name,
     parse_kickoff_utc,
@@ -43,6 +46,7 @@ __all__ = [
     "build_streak_features",
     "build_exp_decay_goal_diff",
     "build_team_stats_window_features",
+    "build_corner_card_features",
     "build_h2h_features",
 ]
 
@@ -135,6 +139,19 @@ def compute_days_since_last_match(
         return NO_HISTORY_DAYS_SINCE_LAST_MATCH
     last_match_dt = history[-1].kickoff_utc_dt
     return max(0.0, float((current_kickoff_utc_dt - last_match_dt).total_seconds()) / 86400.0)
+
+
+def compute_matches_last_n_days(
+    history: Sequence[TeamViewMatch],
+    *,
+    current_kickoff_utc_dt: datetime,
+    days: int = 14,
+) -> float:
+    """Count matches played in the last *days* before current kickoff."""
+    from datetime import timedelta
+
+    cutoff = current_kickoff_utc_dt - timedelta(days=days)
+    return float(sum(1 for m in history if cutoff <= m.kickoff_utc_dt < current_kickoff_utc_dt))
 
 
 # ---------------------------------------------------------------------------
@@ -298,6 +315,51 @@ def build_team_stats_window_features(
     return out
 
 
+def build_corner_card_features(
+    history: Sequence[TeamViewMatch],
+    *,
+    last_n: int,
+) -> Dict[str, float]:
+    """Corner/card-specific features: conceded averages and dominance ratios.
+
+    Requires ``opp_corner_kicks`` / ``opp_yellow_cards`` on TeamViewMatch.
+    Returns keys like ``avg_corners_conceded_last_{N}``, ``corner_dominance_last_{N}``.
+    """
+    suffix = f"_last_{last_n}"
+    window = list(history[-last_n:])
+    out: Dict[str, float] = {}
+
+    # Corners conceded (opponent's corners in matches where this team played).
+    opp_corner_vals = [
+        float(m.opp_corner_kicks) for m in window
+        if m.opp_corner_kicks is not None
+    ]
+    out[f"avg_corners_conceded{suffix}"] = (
+        (sum(opp_corner_vals) / len(opp_corner_vals)) if opp_corner_vals else 0.0
+    )
+
+    # Corner dominance: own / (own + opponent). 0.5 = neutral.
+    own_corners = [float(m.corner_kicks) for m in window if m.corner_kicks is not None]
+    if own_corners and opp_corner_vals and len(own_corners) == len(opp_corner_vals):
+        total_own = sum(own_corners)
+        total_opp = sum(opp_corner_vals)
+        denom = total_own + total_opp
+        out[f"corner_dominance{suffix}"] = (total_own / denom) if denom > 0 else 0.5
+    else:
+        out[f"corner_dominance{suffix}"] = 0.5
+
+    # Cards conceded (opponent's yellow cards).
+    opp_card_vals = [
+        float(m.opp_yellow_cards) for m in window
+        if m.opp_yellow_cards is not None
+    ]
+    out[f"avg_cards_conceded{suffix}"] = (
+        (sum(opp_card_vals) / len(opp_card_vals)) if opp_card_vals else 0.0
+    )
+
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Head-to-head features.
 # ---------------------------------------------------------------------------
@@ -394,13 +456,17 @@ def build_h2h_features(
         else:
             away_wins += 1
 
+    # Scale rate-based features by sample-size confidence so that 1 match
+    # counts less than 5.  Factor = min(1, sqrt(n) / sqrt(last_n)).
+    confidence = min(1.0, math.sqrt(n) / math.sqrt(last_n)) if last_n > 0 else 0.0
+
     return {
         "h2h_matches_played": float(n),
         "h2h_home_wins": float(home_wins),
         "h2h_draws": float(draws),
         "h2h_away_wins": float(away_wins),
-        "h2h_home_win_rate": _safe_rate(float(home_wins), n),
-        "h2h_avg_total_goals": _safe_rate(total_goals, n),
-        "h2h_home_avg_goals": _safe_rate(home_goals, n),
-        "h2h_away_avg_goals": _safe_rate(away_goals, n),
+        "h2h_home_win_rate": _safe_rate(float(home_wins), n) * confidence,
+        "h2h_avg_total_goals": _safe_rate(total_goals, n) * confidence,
+        "h2h_home_avg_goals": _safe_rate(home_goals, n) * confidence,
+        "h2h_away_avg_goals": _safe_rate(away_goals, n) * confidence,
     }

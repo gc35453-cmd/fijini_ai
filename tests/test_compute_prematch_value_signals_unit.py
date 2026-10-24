@@ -571,3 +571,420 @@ def test_compute_backfills_legacy_null_p_ref_novig_for_markets_1_5_8() -> None:
     assert len(market5_rows) == 2
     total_market5 = float(sum(float(row[1]) for row in market5_rows))
     assert abs(total_market5 - 1.0) < 1e-9
+
+
+def _prepare_multi_exec_fixture(conn: sqlite3.Connection, *, fixture_id: int, snapshot_date: str) -> None:
+    ensure_odds_snapshots_schema(conn)
+    _create_fixtures_results_schema(conn)
+
+    conn.execute(
+        """
+        INSERT INTO fixtures_results (
+            fixture_id, league_id, season, kickoff_utc, home_team, away_team,
+            status, goals_home, goals_away, updated_at_utc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            fixture_id,
+            78,
+            2025,
+            "2026-02-18T19:30:00Z",
+            "Alpha",
+            "Beta",
+            "NS",
+            None,
+            None,
+            "2026-02-18T00:00:00Z",
+        ),
+    )
+    conn.commit()
+
+
+def _insert_m5_snapshot(
+    conn: sqlite3.Connection,
+    *,
+    fixture_id: int,
+    bookmaker_id: int,
+    odds: float,
+    source: str = "api_football",
+    captured_at_utc: str = "2026-02-18T12:00:00Z",
+) -> None:
+    _insert_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        market_id=5,
+        line=2.5,
+        selection_key="over",
+        provider_selection="Over 2.5",
+        bookmaker_id=bookmaker_id,
+        odds=odds,
+        captured_at_utc=captured_at_utc,
+        source=source,
+    )
+
+
+def test_compute_and_upsert_writes_one_row_per_exec_bookmaker(monkeypatch) -> None:
+    conn = sqlite3.connect(":memory:")
+    fixture_id = 2000001
+    snapshot_date = "2026-02-18"
+    _prepare_multi_exec_fixture(conn, fixture_id=fixture_id, snapshot_date=snapshot_date)
+    # 11 lives on api_football; 100 lives on betfair_exchange.
+    _insert_m5_snapshot(conn, fixture_id=fixture_id, bookmaker_id=11, odds=1.93, source="api_football")
+    _insert_m5_snapshot(conn, fixture_id=fixture_id, bookmaker_id=100, odds=1.98, source="betfair_exchange")
+
+    calls: list[tuple[int, str]] = []
+
+    def fake_build_value_report(conn, *, fixture_id, bookmaker_id, source, prefer_is_closing, min_prob):
+        calls.append((int(bookmaker_id), str(source)))
+        odds_by_bookmaker = {11: 1.93, 100: 1.98}
+        if int(bookmaker_id) not in odds_by_bookmaker:
+            return {"items": []}
+        return {
+            "items": [
+                {
+                    "market_id": 5,
+                    "line": 2.5,
+                    "selection_key": "over",
+                    "provider_selection": "Over 2.5",
+                    "odds": odds_by_bookmaker[int(bookmaker_id)],
+                    "model_prob": 0.55,
+                    "ev": 0.05,
+                    "reason": "recommend: test",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(compute_signals, "build_value_report", fake_build_value_report)
+
+    summary = compute_signals.compute_and_upsert(
+        conn,
+        snapshot_date=snapshot_date,
+        exec_book_ids=(100, 11),
+        source="api_football",
+    )
+    assert summary["fixtures_seen"] == 1
+    assert summary["rows_upserted"] == 2
+    # Each exec_id called with its mapped source.
+    assert sorted(calls) == [(11, "api_football"), (100, "betfair_exchange")]
+
+    rows = conn.execute(
+        """
+        SELECT bookmaker_exec_id, bookmaker_exec_name, odd_exec
+        FROM prematch_value_signals
+        WHERE snapshot_date = ?
+          AND fixture_id = ?
+          AND market_id = 5
+          AND selection = 'Over 2.5'
+        ORDER BY bookmaker_exec_id ASC
+        """,
+        (snapshot_date, fixture_id),
+    ).fetchall()
+    assert len(rows) == 2
+    assert rows[0][0] == 11
+    assert rows[0][1] == "1xBet"
+    assert abs(float(rows[0][2]) - 1.93) < 1e-9
+    assert rows[1][0] == 100
+    assert rows[1][1] == "Betfair Exchange"
+    assert abs(float(rows[1][2]) - 1.98) < 1e-9
+
+
+def test_compute_and_upsert_skips_exec_bookmaker_with_no_items(monkeypatch) -> None:
+    conn = sqlite3.connect(":memory:")
+    fixture_id = 2000002
+    snapshot_date = "2026-02-18"
+    _prepare_multi_exec_fixture(conn, fixture_id=fixture_id, snapshot_date=snapshot_date)
+    # Only 1xBet has an odds snapshot — fixture_meta must still discover the fixture.
+    _insert_m5_snapshot(conn, fixture_id=fixture_id, bookmaker_id=11, odds=1.93)
+
+    def fake_build_value_report(conn, *, fixture_id, bookmaker_id, source, prefer_is_closing, min_prob):
+        if int(bookmaker_id) == 11:
+            return {
+                "items": [
+                    {
+                        "market_id": 5,
+                        "line": 2.5,
+                        "selection_key": "over",
+                        "provider_selection": "Over 2.5",
+                        "odds": 1.93,
+                        "model_prob": 0.55,
+                        "ev": 0.05,
+                        "reason": "recommend: test",
+                    }
+                ]
+            }
+        # Betfair has no items for this fixture — must be skipped silently.
+        return {"items": []}
+
+    monkeypatch.setattr(compute_signals, "build_value_report", fake_build_value_report)
+
+    summary = compute_signals.compute_and_upsert(
+        conn,
+        snapshot_date=snapshot_date,
+        exec_book_ids=(100, 11),
+        source="api_football",
+    )
+    assert summary["rows_upserted"] == 1
+
+    rows = conn.execute(
+        """
+        SELECT bookmaker_exec_id
+        FROM prematch_value_signals
+        WHERE snapshot_date = ?
+          AND fixture_id = ?
+        """,
+        (snapshot_date, fixture_id),
+    ).fetchall()
+    assert [int(r[0]) for r in rows] == [11]
+
+
+def test_compute_and_upsert_fallback_ref_matches_current_exec_id(monkeypatch) -> None:
+    conn = sqlite3.connect(":memory:")
+    fixture_id = 2000003
+    snapshot_date = "2026-02-18"
+    _prepare_multi_exec_fixture(conn, fixture_id=fixture_id, snapshot_date=snapshot_date)
+    _insert_m5_snapshot(conn, fixture_id=fixture_id, bookmaker_id=100, odds=1.98, source="betfair_exchange")
+
+    def fake_build_value_report(conn, *, fixture_id, bookmaker_id, source, prefer_is_closing, min_prob):
+        if int(bookmaker_id) == 100:
+            return {
+                "items": [
+                    {
+                        "market_id": 5,
+                        "line": 2.5,
+                        "selection_key": "over",
+                        "provider_selection": "Over 2.5",
+                        "odds": 1.98,
+                        "model_prob": 0.55,
+                        "ev": 0.05,
+                        "reason": "recommend: test",
+                    }
+                ]
+            }
+        return {"items": []}
+
+    monkeypatch.setattr(compute_signals, "build_value_report", fake_build_value_report)
+    # No Pinnacle data → fallback path must fire.
+    monkeypatch.setattr(
+        compute_signals,
+        "load_pinnacle_devigged_probs",
+        lambda *args, **kwargs: {},
+    )
+
+    summary = compute_signals.compute_and_upsert(
+        conn,
+        snapshot_date=snapshot_date,
+        exec_book_ids=(100,),
+        source="api_football",
+    )
+    assert summary["rows_upserted"] == 1
+    assert summary["rows_with_pinnacle_ref"] == 0
+
+    row = conn.execute(
+        """
+        SELECT bookmaker_ref_id, bookmaker_ref_name, bookmaker_exec_id, bookmaker_exec_name, note
+        FROM prematch_value_signals
+        WHERE snapshot_date = ?
+          AND fixture_id = ?
+        """,
+        (snapshot_date, fixture_id),
+    ).fetchone()
+    assert row is not None
+    # Fallback branch must reflect the current exec_id (100), NOT the hardcoded 11.
+    assert int(row[0]) == 100
+    assert row[1] == "Betfair Exchange"
+    assert int(row[2]) == 100
+    assert row[3] == "Betfair Exchange"
+    assert compute_signals.STAGE_B_NOTE in str(row[4])
+
+
+def test_compute_and_upsert_discovers_fixture_with_only_betfair_snapshot(monkeypatch) -> None:
+    """Fixture with ONLY (100, betfair_exchange) snapshot must enter the scope
+    and produce a bookmaker_exec_id=100 row, even though no 1xBet snapshot exists."""
+    conn = sqlite3.connect(":memory:")
+    fixture_id = 2000004
+    snapshot_date = "2026-02-18"
+    _prepare_multi_exec_fixture(conn, fixture_id=fixture_id, snapshot_date=snapshot_date)
+    # Only Betfair snapshot on betfair_exchange; NO 1xBet rows at all.
+    _insert_m5_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        bookmaker_id=100,
+        odds=2.05,
+        source="betfair_exchange",
+    )
+
+    calls: list[tuple[int, str]] = []
+
+    def fake_build_value_report(conn, *, fixture_id, bookmaker_id, source, prefer_is_closing, min_prob):
+        calls.append((int(bookmaker_id), str(source)))
+        if int(bookmaker_id) == 100:
+            assert source == "betfair_exchange"
+            return {
+                "items": [
+                    {
+                        "market_id": 5,
+                        "line": 2.5,
+                        "selection_key": "over",
+                        "provider_selection": "Over 2.5",
+                        "odds": 2.05,
+                        "model_prob": 0.52,
+                        "ev": 0.066,
+                        "reason": "recommend: test",
+                    }
+                ]
+            }
+        # 1xBet has no items — silently skipped.
+        return {"items": []}
+
+    monkeypatch.setattr(compute_signals, "build_value_report", fake_build_value_report)
+
+    summary = compute_signals.compute_and_upsert(
+        conn,
+        snapshot_date=snapshot_date,
+        exec_book_ids=(100,),
+        source="api_football",
+    )
+    assert summary["fixtures_seen"] == 1
+    assert summary["rows_upserted"] == 1
+    assert (100, "betfair_exchange") in calls
+
+    rows = conn.execute(
+        """
+        SELECT bookmaker_exec_id, bookmaker_exec_name, odd_exec
+        FROM prematch_value_signals
+        WHERE snapshot_date = ?
+          AND fixture_id = ?
+        """,
+        (snapshot_date, fixture_id),
+    ).fetchall()
+    assert len(rows) == 1
+    assert int(rows[0][0]) == 100
+    assert rows[0][1] == "Betfair Exchange"
+    assert abs(float(rows[0][2]) - 2.05) < 1e-9
+
+
+def test_get_latest_snapshot_date_mixed_source_pair_union() -> None:
+    """get_latest_snapshot_date must accept the UNION of (bookmaker_id, source) pairs
+    so that 11/api_football and 100/betfair_exchange both count toward MAX(captured_at_utc)."""
+    conn = sqlite3.connect(":memory:")
+    ensure_odds_snapshots_schema(conn)
+
+    # 1xBet on api_football — older.
+    _insert_snapshot(
+        conn,
+        fixture_id=9501,
+        market_id=5,
+        line=2.5,
+        selection_key="over",
+        provider_selection="Over 2.5",
+        bookmaker_id=11,
+        odds=1.90,
+        captured_at_utc="2026-04-10T10:00:00Z",
+        source="api_football",
+    )
+    # Betfair on betfair_exchange — newer; must win when pair (100, betfair_exchange) is honored.
+    _insert_snapshot(
+        conn,
+        fixture_id=9502,
+        market_id=5,
+        line=2.5,
+        selection_key="over",
+        provider_selection="Over 2.5",
+        bookmaker_id=100,
+        odds=2.01,
+        captured_at_utc="2026-04-12T09:00:00Z",
+        source="betfair_exchange",
+    )
+    # Would dominate if source filter was naive (100 on api_football) — must be IGNORED
+    # because 100 is mapped to betfair_exchange.
+    _insert_snapshot(
+        conn,
+        fixture_id=9503,
+        market_id=5,
+        line=2.5,
+        selection_key="over",
+        provider_selection="Over 2.5",
+        bookmaker_id=100,
+        odds=2.10,
+        captured_at_utc="2026-04-20T09:00:00Z",
+        source="api_football",
+    )
+    # Would dominate if source filter was naive (11 on betfair_exchange) — must be IGNORED.
+    _insert_snapshot(
+        conn,
+        fixture_id=9504,
+        market_id=5,
+        line=2.5,
+        selection_key="over",
+        provider_selection="Over 2.5",
+        bookmaker_id=11,
+        odds=1.88,
+        captured_at_utc="2026-04-21T09:00:00Z",
+        source="betfair_exchange",
+    )
+    conn.commit()
+
+    latest = compute_signals.get_latest_snapshot_date(
+        conn,
+        exec_book_ids=(11, 100),
+        source="api_football",
+    )
+    assert latest == "2026-04-12"
+
+
+def test_compute_and_upsert_pinnacle_ref_stays_api_football_when_exec_is_betfair(monkeypatch) -> None:
+    """When the execution bookmaker is Betfair (betfair_exchange), Pinnacle sharp-reference
+    odds must still be loaded from api_football, not from betfair_exchange."""
+    conn = sqlite3.connect(":memory:")
+    fixture_id = 2000005
+    snapshot_date = "2026-02-18"
+    _prepare_multi_exec_fixture(conn, fixture_id=fixture_id, snapshot_date=snapshot_date)
+    _insert_m5_snapshot(
+        conn,
+        fixture_id=fixture_id,
+        bookmaker_id=100,
+        odds=2.05,
+        source="betfair_exchange",
+    )
+
+    pinnacle_source_calls: list[str] = []
+
+    def fake_load_pinnacle(conn_arg, fid, source=compute_signals.SOURCE_ACTIVE):
+        pinnacle_source_calls.append(str(source))
+        # Return empty — this test is only about the source argument, not the payload.
+        return {}
+
+    monkeypatch.setattr(compute_signals, "load_pinnacle_devigged_probs", fake_load_pinnacle)
+
+    def fake_build_value_report(conn, *, fixture_id, bookmaker_id, source, prefer_is_closing, min_prob):
+        if int(bookmaker_id) == 100:
+            return {
+                "items": [
+                    {
+                        "market_id": 5,
+                        "line": 2.5,
+                        "selection_key": "over",
+                        "provider_selection": "Over 2.5",
+                        "odds": 2.05,
+                        "model_prob": 0.52,
+                        "ev": 0.066,
+                        "reason": "recommend: test",
+                    }
+                ]
+            }
+        return {"items": []}
+
+    monkeypatch.setattr(compute_signals, "build_value_report", fake_build_value_report)
+
+    compute_signals.compute_and_upsert(
+        conn,
+        snapshot_date=snapshot_date,
+        exec_book_ids=(100,),
+        source="api_football",
+    )
+
+    # Pinnacle helper must have been called EXACTLY with api_football, never with
+    # betfair_exchange (Betfair has no Pinnacle odds in odds_snapshots).
+    assert pinnacle_source_calls, "load_pinnacle_devigged_probs was never called"
+    assert all(src == compute_signals.REF_BOOKMAKER_SOURCE for src in pinnacle_source_calls)
+    assert all(src == "api_football" for src in pinnacle_source_calls)

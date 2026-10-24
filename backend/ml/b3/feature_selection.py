@@ -153,3 +153,32 @@ def generate_shap_report(
         json.dump(report, f, indent=2)
 
     return report
+
+
+def load_shap_feature_subsets(
+    reports_dir: str = "ml_model/shap_reports",
+    *,
+    cumulative_threshold: float = 90.0,
+) -> Dict[int, Optional[List[str]]]:
+    """Load SHAP reports and build per-market feature subsets.
+
+    Returns a dict mapping market_id → list of feature names covering
+    ``cumulative_threshold``% of importance (or None if no report exists).
+    """
+    subsets: Dict[int, Optional[List[str]]] = {}
+    if not os.path.isdir(reports_dir):
+        return subsets
+    for fname in os.listdir(reports_dir):
+        if not fname.startswith("shap_report_market_") or not fname.endswith(".json"):
+            continue
+        path = os.path.join(reports_dir, fname)
+        with open(path) as f:
+            report = json.load(f)
+        mid = int(report["market_id"])
+        features: List[str] = []
+        for r in report["rankings"]:
+            features.append(r["feature"])
+            if r["cumulative_pct"] >= cumulative_threshold:
+                break
+        subsets[mid] = features if features else None
+    return subsets

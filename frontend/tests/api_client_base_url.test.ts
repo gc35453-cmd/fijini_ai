@@ -10,14 +10,14 @@ test("usa VITE_API_BASE_URL cuando esta definido", () => {
   );
 });
 
-test("en localhost apunta al backend en :8000", () => {
+test("en localhost sin VITE_API_URL usa same-origin (Caddy proxy)", () => {
   assert.equal(
     resolveApiBaseUrl(undefined, {
       hostname: "localhost",
       origin: "http://localhost:5173",
       protocol: "http:",
     }),
-    "http://localhost:8000",
+    "http://localhost:5173",
   );
 });
 

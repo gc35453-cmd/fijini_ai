@@ -13,7 +13,7 @@ export function humanizeSignalNote(note: string | null | undefined): string {
     messages.push("No recomendada por reglas de riesgo.");
   }
 
-  if (lower.includes("model_source=calibrated_b2")) {
+  if (lower.includes("model_source=calibrated_")) {
     messages.push("Probabilidad estimada con modelo calibrado.");
   } else if (lower.includes("model_source=baseline_bookmaker_4")) {
     messages.push("Probabilidad basada en referencia de mercado.");

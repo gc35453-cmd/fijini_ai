@@ -1,171 +1,107 @@
-version: '3.8'
+# =============================================================================
+# Avenor.ai — Production Docker Compose
+# =============================================================================
+# Quick start:
+#   cp .env.example .env && nano .env && docker compose up -d
+#
+# Dev mode (hot-reload):
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+#
+# Mac Mini with external SSD:
+#   DATA_DIR=/Volumes/SSD/avenor docker compose up -d
+#
+# Run pipeline manually:
+#   docker compose exec avenor-api python scripts/daily_pipeline.py --snapshot-date 2026-03-20
+# =============================================================================
 
 services:
-  # =============================================================================
-  # Servicio Principal: Avenor.ai API
-  # =============================================================================
+  # ===========================================================================
+  # Backend API (FastAPI + Gunicorn + ML models)
+  # ===========================================================================
   avenor-api:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: avenor-ai
-    ports:
-      - "8000:8000"
+    container_name: avenor-api
+    env_file: .env
     environment:
       - DATABASE_URL=sqlite:///./database/avenor.db
-      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set}
-      - DEBUG=${DEBUG:-False}
-      - API_FOOTBALL_KEY=${API_FOOTBALL_KEY:-your_api_key}
-      - LOG_LEVEL=INFO
-      - 'ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-["http://localhost:5173"]}'
-      - SCHEDULER_ENABLED=${SCHEDULER_ENABLED:-false}
-      - ML_ENABLED=${ML_ENABLED:-false}
+      - REDIS_URL=redis://redis:6379/0
     volumes:
-      # Persistir base de datos
+      # Canonical DB path: host ./database == container /app/database.
+      # Keep this as a fixed bind-mount so host scripts (pipelines, tests)
+      # and the containerized API always hit the same avenor.db file.
       - ./database:/app/database
-      # Persistir logs
-      - ./logs:/app/logs
-      # Hot reload para desarrollo (comentar en producción)
-      # - ./backend:/app/backend
+      - ${DATA_DIR:-./data}/logs:/app/logs
+      - ./certs:/app/certs:ro
+    depends_on:
+      redis:
+        condition: service_healthy
     restart: unless-stopped
     networks:
-      - avenor-network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/system/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
+      - avenor-internal
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 512M
 
-  # =============================================================================
-  # Servicio Opcional: Nginx Reverse Proxy
-  # =============================================================================
-  nginx:
-    image: nginx:alpine
-    container_name: avenor-nginx
-    ports:
-      - "80:80"
-      - "443:443"
+  # ===========================================================================
+  # Redis (agent debate cache + API response cache)
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: avenor-redis
+    command: >
+      redis-server
+        --save 60 1
+        --loglevel warning
+        --maxmemory 128mb
+        --maxmemory-policy allkeys-lru
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - redis_data:/data
+    restart: unless-stopped
+    networks:
+      - avenor-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # ===========================================================================
+  # Caddy (reverse proxy + frontend SPA + auto-TLS)
+  # ===========================================================================
+  caddy:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    container_name: avenor-caddy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      - SITE_ADDRESS=${SITE_ADDRESS:-localhost}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
     depends_on:
       - avenor-api
     restart: unless-stopped
     networks:
-      - avenor-network
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/system/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
-
-  # =============================================================================
-  # Servicio Opcional: PostgreSQL (para producción)
-  # =============================================================================
-  # postgres:
-  #   image: postgres:15-alpine
-  #   container_name: avenor-db
-  #   environment:
-  #     - POSTGRES_DB=avenor
-  #     - POSTGRES_USER=avenor_user
-  #     - POSTGRES_PASSWORD=${DB_PASSWORD}
-  #   volumes:
-  #     - postgres_data:/var/lib/postgresql/data
-  #   ports:
-  #     - "5432:5432"
-  #   restart: unless-stopped
-  #   networks:
-  #     - avenor-network
-
-  # =============================================================================
-  # Servicio Opcional: Redis (para caché y colas)
-  # =============================================================================
-  # redis:
-  #   image: redis:7-alpine
-  #   container_name: avenor-redis
-  #   ports:
-  #     - "6379:6379"
-  #   volumes:
-  #     - redis_data:/data
-  #   restart: unless-stopped
-  #   networks:
-  #     - avenor-network
-
-  # =============================================================================
-  # Servicio Opcional: Prometheus (monitoreo)
-  # =============================================================================
-  # prometheus:
-  #   image: prom/prometheus:latest
-  #   container_name: avenor-prometheus
-  #   ports:
-  #     - "9090:9090"
-  #   volumes:
-  #     - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
-  #     - prometheus_data:/prometheus
-  #   command:
-  #     - '--config.file=/etc/prometheus/prometheus.yml'
-  #     - '--storage.tsdb.path=/prometheus'
-  #   restart: unless-stopped
-  #   networks:
-  #     - avenor-network
-
-  # =============================================================================
-  # Servicio Opcional: Grafana (visualización)
-  # =============================================================================
-  # grafana:
-  #   image: grafana/grafana:latest
-  #   container_name: avenor-grafana
-  #   ports:
-  #     - "3000:3000"
-  #   environment:
-  #     - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
-  #   volumes:
-  #     - grafana_data:/var/lib/grafana
-  #   depends_on:
-  #     - prometheus
-  #   restart: unless-stopped
-  #   networks:
-  #     - avenor-network
+      - avenor-internal
 
 networks:
-  avenor-network:
+  avenor-internal:
     driver: bridge
 
 volumes:
-  postgres_data:
   redis_data:
-  prometheus_data:
-  grafana_data:
-
-# =============================================================================
-# Comandos útiles
-# =============================================================================
-#
-# Iniciar todos los servicios:
-#   docker-compose up -d
-#
-# Ver logs:
-#   docker-compose logs -f
-#   docker-compose logs -f avenor-api
-#
-# Detener servicios:
-#   docker-compose down
-#
-# Detener y eliminar volúmenes:
-#   docker-compose down -v
-#
-# Reconstruir imágenes:
-#   docker-compose build --no-cache
-#   docker-compose up -d --build
-#
-# Escalar servicios:
-#   docker-compose up -d --scale avenor-api=3
-#
-# Verificar estado:
-#   docker-compose ps
-#
-# Ejecutar comando en contenedor:
-#   docker-compose exec avenor-api bash
-#   docker-compose exec avenor-api python scripts/init_db.py
+  caddy_data:
+  caddy_config:

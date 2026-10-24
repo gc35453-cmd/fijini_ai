@@ -226,3 +226,42 @@ async def test_pipeline_observability_reports_failed_last_run(api_client, monkey
     assert int(payload["failed_runs_streak"]) >= 1
     assert isinstance(payload["matches_for_operating_day"], int)
     assert "latest_run_failed" in payload["alerts"]
+
+
+@pytest.mark.anyio
+async def test_pipeline_run_supports_warning_status(api_client, monkeypatch):
+    admin_token = _register_and_login_token(monkeypatch, admin=True)
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    def _fake_warning_process(run: dict) -> None:
+        pipeline_runs_service._update_run_completion(  # type: ignore[attr-defined]
+            run_id=int(run["id"]),
+            status="warning",
+            summary={
+                "run_id": int(run["id"]),
+                "success": True,
+                "status": "warning",
+                "degraded": True,
+                "warning_step_count": 1,
+                "steps": [
+                    {
+                        "name": "fake_step",
+                        "status": "warning",
+                        "details": {"bookmaker_11": {"status": "ok", "errors": [{"fixture_id": 1}]}},
+                    }
+                ],
+            },
+            logs=[{"ts": datetime.now(timezone.utc).isoformat(), "level": "warning", "message": "partial failure"}],
+            error_message=None,
+        )
+
+    monkeypatch.setattr(pipeline_runs_service, "_process_claimed_run", _fake_warning_process)
+
+    create_resp = await api_client.post("/pipeline/runs", json={"dry_run": True}, headers=headers)
+    assert create_resp.status_code == 200, create_resp.text
+    run_id = int(create_resp.json()["id"])
+
+    finished = await _wait_run_status(api_client, headers, run_id, "warning")
+    assert finished["summary"]["success"] is True
+    assert finished["summary"]["degraded"] is True
+    assert finished["summary"]["warning_step_count"] == 1

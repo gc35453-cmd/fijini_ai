@@ -9,18 +9,20 @@ from sklearn.frozen import FrozenEstimator
 from sklearn.metrics import log_loss
 from xgboost import XGBClassifier
 
-from backend.ml.b2.training import (
+from backend.ml.common.data import format_utc_z
+from backend.ml.common.splits import (
     CHRONOLOGICAL_SPLIT_STRATEGY,
     ROW_SORT_KEY,
     _cutoff_payload,
     _split_summary,
     _validate_required_classes,
-    format_utc_z,
     split_rows_chronologically,
 )
 from backend.ml.b3.constants import (
     DEFAULT_WINDOWS,
     FEATURE_NAMES,
+    MARKET_5_ANCHOR_LINE,
+    MARKET_5_LINES,
     MARKET_CLASS_CONTRACTS,
     SCHEMA_VERSION,
     TARGET_MARKET_IDS,
@@ -35,13 +37,19 @@ _DEFAULT_HYPERPARAMS: Dict[str, Any] = {
 }
 
 
-def _label_key_for_market(market_id: int) -> str:
+def _label_key_for_market(market_id: int, *, line: Optional[float] = None) -> str:
     if int(market_id) == 1:
         return "label_market_1"
     if int(market_id) == 5:
+        if line is not None:
+            return f"label_market_5_line_{str(line).replace('.', '')}"
         return "label_market_5"
     if int(market_id) == 8:
         return "label_market_8"
+    if int(market_id) == 45:
+        return "label_market_45"
+    if int(market_id) == 80:
+        return "label_market_80"
     raise ValueError(f"Unsupported market_id for B3 training: {market_id}")
 
 
@@ -125,6 +133,7 @@ def train_market_calibrated_model(
     use_ensemble: bool = False,
     ensemble_method: str = "weighted_average",
     feature_subset: Optional[List[str]] = None,
+    line: Optional[float] = None,
 ) -> Dict[str, Any]:
     market_id = int(market_id)
     if market_id not in TARGET_MARKET_IDS:
@@ -134,7 +143,17 @@ def train_market_calibrated_model(
     class_order = list(contract["class_order"])
     label_to_int = dict(contract["label_to_int"])
     int_to_label = dict(contract["int_to_label"])
-    label_key = _label_key_for_market(market_id)
+    label_key = _label_key_for_market(market_id, line=line)
+
+    # Filter out rows with None labels (markets 45/80 may lack fixture_statistics).
+    rows = [r for r in rows if r.get(label_key) is not None]
+    if not rows:
+        return {
+            "status": "skipped",
+            "market_id": int(market_id),
+            "skip_reason": "NO_LABELED_ROWS",
+            "metadata": {},
+        }
 
     split = split_rows_chronologically(rows)
     train_rows = list(split["train_rows"])
@@ -178,8 +197,16 @@ def train_market_calibrated_model(
                 "metadata": {"split": split_summary},
             }
 
+    # Sub-split calibrate_rows chronologically into two halves:
+    # first half for early stopping validation, second half for post-hoc calibration.
+    # This prevents the calibrator from being fit on data the model was tuned to.
+    es_split_idx = len(calibrate_rows) // 2
+    early_stop_rows = calibrate_rows[:es_split_idx] if es_split_idx > 0 else calibrate_rows
+    calibrate_only_rows = calibrate_rows[es_split_idx:] if es_split_idx > 0 else calibrate_rows
+
     X_train, y_train, _ = _rows_to_xy(train_rows, label_key, label_to_int, feature_subset)
-    X_calibrate, y_calibrate, _ = _rows_to_xy(calibrate_rows, label_key, label_to_int, feature_subset)
+    X_early_stop, y_early_stop, _ = _rows_to_xy(early_stop_rows, label_key, label_to_int, feature_subset)
+    X_calibrate, y_calibrate, _ = _rows_to_xy(calibrate_only_rows, label_key, label_to_int, feature_subset)
     X_test, y_test, _ = _rows_to_xy(test_rows, label_key, label_to_int, feature_subset)
 
     n_classes = len(class_order)
@@ -202,10 +229,10 @@ def train_market_calibrated_model(
             hyperparams=hyperparams,
         )
         model_type = "xgboost"
-    # Use calibration set as eval set for early stopping (XGBoost only, not ensemble).
+    # Use dedicated early-stop split for XGBoost validation (separate from calibration).
     if not use_ensemble:
         base_model.set_params(early_stopping_rounds=20)
-        base_model.fit(X_train, y_train, eval_set=[(X_calibrate, y_calibrate)])
+        base_model.fit(X_train, y_train, eval_set=[(X_early_stop, y_early_stop)])
     else:
         base_model.fit(X_train, y_train)
 
@@ -237,6 +264,7 @@ def train_market_calibrated_model(
     metadata = {
         "schema_version": SCHEMA_VERSION,
         "market_id": int(market_id),
+        "line": float(line) if line is not None else None,
         "model_type": model_type,
         "feature_names": list(feature_subset if feature_subset else FEATURE_NAMES),
         "class_order": class_order,
@@ -286,18 +314,56 @@ def train_all_markets(
         # Per-market params take priority over global hyperparams.
         mk_params = (per_market_hyperparams or {}).get(int(market_id), hyperparams)
         mk_features = (per_market_features or {}).get(int(market_id))
-        result = train_market_calibrated_model(
-            rows,
-            market_id=market_id,
-            seed=int(seed),
-            windows=windows,
-            calibration=str(calibration),
-            hyperparams=mk_params,
-            use_ensemble=use_ensemble,
-            ensemble_method=str(ensemble_method),
-            feature_subset=mk_features,
-        )
+        try:
+            result = train_market_calibrated_model(
+                rows,
+                market_id=market_id,
+                seed=int(seed),
+                windows=windows,
+                calibration=str(calibration),
+                hyperparams=mk_params,
+                use_ensemble=use_ensemble,
+                ensemble_method=str(ensemble_method),
+                feature_subset=mk_features,
+            )
+        except ValueError:
+            # Derived markets (10, 31) have no dedicated labels — skip gracefully.
+            result = {
+                "status": "skipped",
+                "market_id": int(market_id),
+                "skip_reason": "DERIVED_MARKET_NO_DEDICATED_MODEL",
+                "metadata": {},
+            }
         market_results[str(market_id)] = result
+
+    # Train per-line M5 models for non-anchor lines (1.5, 3.5).
+    mk5_params = (per_market_hyperparams or {}).get(5, hyperparams)
+    mk5_features = (per_market_features or {}).get(5)
+    for goal_line in MARKET_5_LINES:
+        if abs(goal_line - MARKET_5_ANCHOR_LINE) < 1e-9:
+            continue  # Anchor line already trained as market_id=5
+        line_key = f"5_line_{str(goal_line).replace('.', '')}"
+        try:
+            result = train_market_calibrated_model(
+                rows,
+                market_id=5,
+                seed=int(seed),
+                windows=windows,
+                calibration=str(calibration),
+                hyperparams=mk5_params,
+                use_ensemble=use_ensemble,
+                ensemble_method=str(ensemble_method),
+                feature_subset=mk5_features,
+                line=goal_line,
+            )
+        except ValueError:
+            result = {
+                "status": "skipped",
+                "market_id": 5,
+                "skip_reason": f"LINE_{goal_line}_TRAINING_FAILED",
+                "metadata": {},
+            }
+        market_results[line_key] = result
 
     return {
         "version": SCHEMA_VERSION,

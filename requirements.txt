@@ -1,46 +1,51 @@
 # =============================================================================
-# Avenor.ai - Requirements.txt
+# Avenor.ai - Production Requirements
 # Compatible con Python 3.12.8
-# Actualizado: Noviembre 2025
 # =============================================================================
 
 # =============================================================================
 # CORE (Backend principal FastAPI + DB)
 # =============================================================================
-fastapi==0.104.1
-uvicorn[standard]==0.24.0
-python-multipart==0.0.6
-sqlalchemy==2.0.23
-alembic==1.12.1
-pydantic[email]==2.5.0
-pydantic-settings==2.1.0
-python-dotenv==1.0.0
-python-dateutil==2.8.2
-typing-extensions==4.8.0
+fastapi>=0.115.0
+uvicorn[standard]>=0.34.0
+gunicorn>=22.0.0
+python-multipart>=0.0.6
+sqlalchemy>=2.0.23
+alembic>=1.12.1
+pydantic[email]>=2.7.0
+pydantic-settings>=2.3.0
+python-dotenv>=1.0.0
+python-dateutil>=2.8.2
+typing-extensions>=4.14.0
 
 # =============================================================================
-# SECURITY (Autenticación y encriptación)
+# SECURITY (Autenticacion y encriptacion)
 # =============================================================================
-bcrypt==4.1.1
+bcrypt==4.0.1
 passlib[bcrypt]==1.7.4
-PyJWT==2.10.1
+PyJWT>=2.10.1
 
 # =============================================================================
 # NETWORKING & HTTP
 # =============================================================================
-requests==2.31.0
-httpx==0.25.1
+requests>=2.31.0
+httpx>=0.28.1
 
 # =============================================================================
-# MACHINE LEARNING (IA Fase 2+3 – B2/B3 models)
+# CACHING
 # =============================================================================
-numpy==1.26.2
-pandas==2.1.3
+redis>=5.0.1
+
+# =============================================================================
+# MACHINE LEARNING (B2/B3 models)
+# =============================================================================
+numpy>=1.26.2
+pandas>=2.1.3
 scikit-learn>=1.8.0
 xgboost>=3.2.0
-scipy==1.11.3
-optuna==3.4.0
-lightgbm==4.1.0
+scipy>=1.11.3
+optuna>=3.4.0
+lightgbm>=4.1.0
 shap>=0.43.0
 soccerdata>=0.3.0
 
@@ -50,52 +55,11 @@ soccerdata>=0.3.0
 google-genai>=1.67.0
 
 # =============================================================================
-# UTILS (tareas automáticas, logs, herramientas auxiliares)
+# UTILS (tareas automaticas)
 # =============================================================================
-apscheduler==3.11.1
+apscheduler>=3.11.1
 
 # =============================================================================
-# DEV (Testing, linting, documentación)
+# BOOKMAKERS (Betfair Exchange API)
 # =============================================================================
-pytest==7.4.3
-pytest-asyncio==0.21.1
-pytest-cov==4.1.0
-black==23.11.0
-flake8==6.1.0
-isort==5.12.0
-mypy==1.7.1
-mkdocs==1.5.3
-mkdocs-material==9.4.14
-
-# =============================================================================
-# FUTURE / OPCIONAL (mantener comentado hasta integración)
-# =============================================================================
-# torch==2.1.1
-# tensorflow==2.15.0
-# plotly==5.18.0
-# beautifulsoup4==4.12.2
-# selenium==4.15.2
-# scrapy==2.11.0
-# lxml==4.9.3
-# prometheus-client==0.19.0
-# sentry-sdk[fastapi]==1.38.0
-# redis==5.0.1
-# celery==5.3.4
-# psycopg2-binary==2.9.9
-# asyncpg==0.29.0
-# sqlalchemy-utils==0.41.1
-# gunicorn==21.2.0
-
-# =============================================================================
-# NOTAS DE USO
-# =============================================================================
-# Instalación base:
-#   pip install -r requirements.txt
-#
-# Instalación con dependencias de desarrollo:
-#   pip install -r requirements.txt --extra-index-url dev
-#
-# Para reentrenar IA:
-#   pip install numpy pandas scikit-learn xgboost
-#
-# =============================================================================
+betfairlightweight>=2.23.2

@@ -125,13 +125,18 @@ def _load_dataset(
     ).fetchall()
     result_map = {r["fixture_id"]: r for r in result_rows}
 
-    # Step 4: Load home odds (take max if multiple snapshots)
+    # Step 4: Load home odds (take max if multiple snapshots).
+    # source='api_football' prevents cross-source contamination from the
+    # free_tier -> api_football cutover period, where the same semantic
+    # observation can live under two source strings and MAX() would bias
+    # tuning by picking whichever source happens to carry the higher odds.
     odds_rows = conn.execute(
         f"""
         SELECT fixture_id, MAX(odds) as odds
         FROM odds_snapshots
         WHERE market_id = ? AND selection_key = 'home'
-          AND bookmaker_id = ? AND fixture_id IN ({placeholders})
+          AND bookmaker_id = ? AND source = 'api_football'
+          AND fixture_id IN ({placeholders})
         GROUP BY fixture_id
         """,
         [market_id, bookmaker_id] + fixture_ids,

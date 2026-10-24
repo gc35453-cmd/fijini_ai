@@ -42,7 +42,7 @@ def _get_redis_client():
         import redis
         return redis.from_url(url, decode_responses=True)
     except Exception:
-        logger.debug("Redis unavailable, running without cache")
+        logger.warning("Redis unavailable, running without cache")
         return None
 
 
@@ -58,7 +58,7 @@ def _get_database_path() -> str:
 async def predict(
     match_id: int,
     market_id: int = Query(default=1, description="Market: 1=MW, 5=O/U2.5, 8=BTTS"),
-    decimal_odds: float = Query(..., gt=1.0, description="Execution bookmaker decimal odds"),
+    decimal_odds: float = Query(..., gt=1.0, le=100.0, description="Execution bookmaker decimal odds"),
     skip_context: bool = Query(default=False, description="Skip ContextAgent (Round 2) for backtesting"),
 ):
     """Invoke the DebateOrchestrator for a single fixture + market.
@@ -79,7 +79,8 @@ async def predict(
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA synchronous=NORMAL;")
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Database error: {exc}")
+        logger.error("Database connection failed: %s", exc)
+        raise HTTPException(status_code=500, detail="Internal database error")
 
     try:
         orchestrator = DebateOrchestrator(redis_client=redis_client)
@@ -135,7 +136,8 @@ async def agent_log(
         conn = sqlite3.connect(db_path, timeout=20)
         conn.row_factory = sqlite3.Row
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Database error: {exc}")
+        logger.error("Database connection failed: %s", exc)
+        raise HTTPException(status_code=500, detail="Internal database error")
 
     try:
         rows = conn.execute(

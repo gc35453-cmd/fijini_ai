@@ -67,6 +67,13 @@ def power_devig(
     k = 1.0  # starting point: f(1) = overround - 1 > 0
 
     for _ in range(max_iter):
+        if k <= 0:
+            logger.warning(
+                "power_devig: k went non-positive (%.6f), falling back to proportional.",
+                k,
+            )
+            return proportional_devig(implied_probs)
+
         inv_k = 1.0 / k
         pk = [p ** inv_k for p in probs]
         f_val = sum(pk) - 1.0
@@ -93,6 +100,9 @@ def power_devig(
         return proportional_devig(implied_probs)
 
     # Compute final fair probabilities.
+    if k <= 0:
+        logger.warning("power_devig: final k non-positive (%.6f), falling back.", k)
+        return proportional_devig(implied_probs)
     inv_k = 1.0 / k
     return {key: p ** inv_k for key, p in zip(keys, probs)}
 

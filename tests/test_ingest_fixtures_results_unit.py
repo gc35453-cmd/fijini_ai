@@ -32,6 +32,8 @@ def test_create_fixtures_results_table_schema_smoke():
         "goals_home",
         "goals_away",
         "updated_at_utc",
+        "referee_id",
+        "referee_name",
     }
 
     fixture_id_col = next(row for row in columns if row[1] == "fixture_id")

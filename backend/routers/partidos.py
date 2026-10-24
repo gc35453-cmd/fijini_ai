@@ -30,7 +30,7 @@ from backend.services import (
     recommendation_guardrails_metrics,
 )
 from backend.services.analisis_service import guardar_analisis_en_db
-from backend.services.value_report_service import predict_b2_market_probs
+from backend.services.value_report_service import predict_market_probs
 from backend.services import match_status_service
 from backend.utils import safe_float, _to_utc_datetime, resolve_operating_day, is_missing_fixtures_results_error
 
@@ -150,24 +150,24 @@ def _to_operating_day_utc(value: object) -> date | None:
     return dt.date() if dt is not None else None
 
 
-def _run_b2_prediction(fixture_id: int, market_id: int = 1):
-    """Run B2 model prediction for a fixture. Separated for testability."""
+def _run_model_prediction(fixture_id: int, market_id: int = 1):
+    """Run the ML model prediction for a fixture. Separated for testability."""
     with sqlite3.connect(_database.DATABASE_PATH) as conn:
-        return predict_b2_market_probs(conn, fixture_id=fixture_id, market_id=market_id)
+        return predict_market_probs(conn, fixture_id=fixture_id, market_id=market_id)
 
 
-_B2_MARKET_IDS = (1, 5, 8)
+_MODEL_MARKET_IDS = (1, 5, 8)
 
 
-def _run_b2_all_markets(fixture_id: int) -> dict:
-    """Run B2 for markets 1 (1X2), 5 (O/U 2.5), 8 (BTTS).
+def _run_model_all_markets(fixture_id: int) -> dict:
+    """Run the ML model for markets 1 (1X2), 5 (O/U 2.5), 8 (BTTS).
 
     Returns ``{1: {"home": ..., "draw": ..., "away": ...}, 5: {...}, 8: {...}}``.
     Markets that fail are silently omitted.
     """
     results: dict = {}
-    for mid in _B2_MARKET_IDS:
-        probs, err = _run_b2_prediction(fixture_id, market_id=mid)
+    for mid in _MODEL_MARKET_IDS:
+        probs, err = _run_model_prediction(fixture_id, market_id=mid)
         if probs and not err:
             results[mid] = probs
     return results
@@ -196,19 +196,19 @@ def _ensure_recent_analysis_for_partido(
             }
 
     if not partido.match_id:
-        logger.warning("partido_id=%s has no match_id; cannot run B2 inference", partido.id)
+        logger.warning("partido_id=%s has no match_id; cannot run model inference", partido.id)
         return {"generated": False, "analisis_id": None, "reason": "no_fixture_mapping"}
 
     fixture_id = int(partido.match_id)
-    all_markets = _run_b2_all_markets(fixture_id)
+    all_markets = _run_model_all_markets(fixture_id)
 
     probs = all_markets.get(1)
     if not probs:
         logger.warning(
-            "B2 market-1 prediction failed for partido_id=%s fixture_id=%s",
+            "Model market-1 prediction failed for partido_id=%s fixture_id=%s",
             partido.id, fixture_id,
         )
-        return {"generated": False, "analisis_id": None, "reason": "b2_market1_failed"}
+        return {"generated": False, "analisis_id": None, "reason": "model_market1_failed"}
 
     stats_local = _stats_default()
     stats_visitante = _stats_default()
@@ -225,7 +225,7 @@ def _ensure_recent_analysis_for_partido(
         "stats_local": stats_local,
         "stats_visitante": stats_visitante,
         "kelly": {
-            "b2_markets": {str(k): v for k, v in all_markets.items()},
+            "model_markets": {str(k): v for k, v in all_markets.items()},
         },
         "timestamp": now_utc.isoformat(),
     }
@@ -504,7 +504,7 @@ def obtener_partido_endpoint(partido_id: int, db: Session = Depends(get_db)):
 @router.post("/analizar", response_model=PartidoAnalisisResponse)
 def analizar_partido_endpoint(data: PartidoAnalisisRequest, db: Session = Depends(get_db)) -> PartidoAnalisisResponse:
     """
-    Analiza un partido entre dos equipos usando el modelo B2 (XGBoost calibrado).
+    Analiza un partido entre dos equipos usando el modelo B3 (XGBoost calibrado).
     Requiere que el partido exista en la DB con un match_id válido.
     Guarda automáticamente el resultado en la base de datos.
     """
@@ -527,13 +527,13 @@ def analizar_partido_endpoint(data: PartidoAnalisisRequest, db: Session = Depend
             )
 
         fixture_id = int(partido.match_id)
-        all_markets = _run_b2_all_markets(fixture_id)
+        all_markets = _run_model_all_markets(fixture_id)
 
         probs = all_markets.get(1)
         if not probs:
             raise HTTPException(
                 status_code=500,
-                detail="Error en predicción B2: market 1 (1X2) sin probabilidades",
+                detail="Error en predicción del modelo: market 1 (1X2) sin probabilidades",
             )
 
         stats_local = _stats_default()
@@ -543,7 +543,7 @@ def analizar_partido_endpoint(data: PartidoAnalisisRequest, db: Session = Depend
 
         now_utc = datetime.now(timezone.utc)
         kelly_payload = {
-            "b2_markets": {str(k): v for k, v in all_markets.items()},
+            "model_markets": {str(k): v for k, v in all_markets.items()},
         }
         resultado = {
             "prediccion": {

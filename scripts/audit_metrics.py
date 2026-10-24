@@ -40,8 +40,8 @@ PHASE_DEFINITIONS: Sequence[Tuple[str, Sequence[Gate]]] = (
         "Fase 1 - Calidad de Datos",
         (
             Gate("signals_total", "Senales disponibles", ">=", 1000.0, "count"),
-            Gate("data_coverage", "Cobertura de datos completos", ">=", 0.985, "ratio"),
-            Gate("null_rate", "Tasa global de nulos", "<=", 0.010, "ratio"),
+            Gate("data_coverage", "Cobertura de datos prematch completos", ">=", 0.985, "ratio"),
+            Gate("null_rate", "Tasa global de nulos prematch", "<=", 0.010, "ratio"),
             Gate("freshness_hours", "Freshness de senales (horas)", "<=", 24.0, "hours"),
         ),
     ),
@@ -285,7 +285,6 @@ def compute_data_quality_metrics(
             SUM(CASE WHEN odd_exec IS NOT NULL
                       AND edge IS NOT NULL
                       AND ev_market IS NOT NULL
-                      AND outcome IS NOT NULL
                       AND p_ref_raw IS NOT NULL
                       AND kickoff_utc IS NOT NULL
                 THEN 1 ELSE 0 END) AS complete_rows,
@@ -305,12 +304,20 @@ def compute_data_quality_metrics(
 
     total_rows = int(row[0] or 0)
     complete_rows = int(row[1] or 0)
-    null_counts = [int(row[2] or 0), int(row[3] or 0), int(row[4] or 0), int(row[5] or 0), int(row[6] or 0), int(row[7] or 0)]
-    fields_tracked = 6
+    odd_exec_nulls = int(row[2] or 0)
+    edge_nulls = int(row[3] or 0)
+    ev_nulls = int(row[4] or 0)
+    outcome_nulls = int(row[5] or 0)
+    p_ref_raw_nulls = int(row[6] or 0)
+    kickoff_nulls = int(row[7] or 0)
+    null_counts = [odd_exec_nulls, edge_nulls, ev_nulls, p_ref_raw_nulls, kickoff_nulls]
+    fields_tracked = 5
     null_cells = sum(null_counts)
 
     coverage = (complete_rows / total_rows) if total_rows > 0 else None
     null_rate = (null_cells / (total_rows * fields_tracked)) if total_rows > 0 else None
+    resolution_complete_rows = total_rows - outcome_nulls
+    resolution_coverage = (resolution_complete_rows / total_rows) if total_rows > 0 else None
 
     freshness_hours: Optional[float] = None
     last_computed = row[8]
@@ -321,17 +328,20 @@ def compute_data_quality_metrics(
     return {
         "signals_total": total_rows,
         "data_complete_rows": complete_rows,
+        "data_prematch_complete_rows": complete_rows,
         "data_coverage": coverage,
         "null_rate": null_rate,
+        "resolution_complete_rows": resolution_complete_rows,
+        "resolution_coverage": resolution_coverage,
         "data_freshness_timestamp": str(last_computed) if last_computed is not None else None,
         "freshness_hours": freshness_hours,
         "data_null_breakdown": {
-            "odd_exec_nulls": null_counts[0],
-            "edge_nulls": null_counts[1],
-            "ev_market_nulls": null_counts[2],
-            "outcome_nulls": null_counts[3],
-            "p_ref_raw_nulls": null_counts[4],
-            "kickoff_utc_nulls": null_counts[5],
+            "odd_exec_nulls": odd_exec_nulls,
+            "edge_nulls": edge_nulls,
+            "ev_market_nulls": ev_nulls,
+            "outcome_nulls": outcome_nulls,
+            "p_ref_raw_nulls": p_ref_raw_nulls,
+            "kickoff_utc_nulls": kickoff_nulls,
         },
     }
 
@@ -440,9 +450,11 @@ def _build_paper_query(columns: set[str], *, start_date: Optional[str], end_date
         "pb.result",
         "pb.roi",
         "pb.fair_odds AS pb_fair_odds",
-        "pvs.fair_odds AS pvs_fair_odds",
-        "pvs.p_ref_raw AS pvs_p_ref_raw",
     ]
+    if "model_prob" in columns:
+        select_cols.append("pb.model_prob AS pb_model_prob")
+    else:
+        select_cols.append("NULL AS pb_model_prob")
     if "stake" in columns:
         select_cols.append("pb.stake")
     else:
@@ -457,11 +469,6 @@ def _build_paper_query(columns: set[str], *, start_date: Optional[str], end_date
     SELECT
         {", ".join(select_cols)}
     FROM paper_bets pb
-    LEFT JOIN prematch_value_signals pvs
-      ON pvs.snapshot_date = pb.snapshot_date
-     AND pvs.fixture_id = pb.fixture_id
-     AND pvs.market_id = pb.market_id
-     AND lower(pvs.selection) = lower(pb.selection)
     WHERE pb.result IS NOT NULL
     {where_sql}
     ORDER BY pb.snapshot_date ASC, pb.id ASC
@@ -476,15 +483,9 @@ def _prob_from_paper_row(row: sqlite3.Row) -> Optional[float]:
         if 0.0 <= p <= 1.0:
             return p
 
-    pvs_fair = _safe_float(row["pvs_fair_odds"])
-    if pvs_fair is not None and pvs_fair > 0:
-        p = 1.0 / pvs_fair
-        if 0.0 <= p <= 1.0:
-            return p
-
-    p_ref = _safe_float(row["pvs_p_ref_raw"])
-    if p_ref is not None and 0.0 <= p_ref <= 1.0:
-        return p_ref
+    pb_model_prob = _safe_float(row["pb_model_prob"])
+    if pb_model_prob is not None and 0.0 <= pb_model_prob <= 1.0:
+        return pb_model_prob
     return None
 
 

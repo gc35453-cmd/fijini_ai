@@ -61,7 +61,7 @@ def test_partidos_endpoint_hides_unexpected_error_details(monkeypatch):
     def _raise_runtime_error(*args, **kwargs):
         raise RuntimeError("sensitive internal detail")
 
-    monkeypatch.setattr(partidos, "_run_b2_all_markets", _raise_runtime_error)
+    monkeypatch.setattr(partidos, "_run_model_all_markets", _raise_runtime_error)
 
     payload = PartidoAnalisisRequest(equipo_local="Team A", equipo_visitante="Team B")
     with pytest.raises(HTTPException) as exc_info:

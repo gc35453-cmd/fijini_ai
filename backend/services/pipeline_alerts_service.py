@@ -316,6 +316,30 @@ def _parse_csv_env(name: str) -> List[str]:
     return [item.strip() for item in str(raw).split(",") if item.strip()]
 
 
+def _default_alert_file_path() -> str:
+    return os.getenv("PIPELINE_ALERT_FILE_PATH", "data/logs/alerts.log").strip() or "data/logs/alerts.log"
+
+
+def _send_file_alert(payload: Dict[str, Any]) -> bool:
+    """Always-on JSONL sink so every alert leaves a trace independent of external channels."""
+    file_path = _default_alert_file_path()
+    try:
+        dir_path = os.path.dirname(os.path.abspath(file_path))
+        if dir_path:
+            os.makedirs(dir_path, exist_ok=True)
+        line = json.dumps(
+            {"logged_at_utc": _utc_now_z(), "payload": payload},
+            ensure_ascii=True,
+            separators=(",", ":"),
+        )
+        with open(file_path, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+        return True
+    except OSError as exc:
+        logger.warning("Failed writing alert to file %s: %s", file_path, exc)
+        return False
+
+
 def _send_email_alert(payload: Dict[str, Any]) -> bool:
     smtp_host = str(os.getenv("PIPELINE_ALERT_SMTP_HOST", "")).strip()
     smtp_port = _env_int("PIPELINE_ALERT_SMTP_PORT", 587, minimum=1)
@@ -596,6 +620,7 @@ def dispatch_operational_alert(observability: Dict[str, Any]) -> Dict[str, Any]:
         errors: List[str] = []
 
         for channel_name, sender in (
+            ("file", _send_file_alert),
             ("webhook", _send_webhook_alert),
             ("slack", _send_slack_alert),
             ("email", _send_email_alert),
@@ -607,6 +632,16 @@ def dispatch_operational_alert(observability: Dict[str, Any]) -> Dict[str, Any]:
                 logger.exception("Failed sending pipeline alert via %s", channel_name)
                 errors.append(f"{channel_name}:{exc}")
 
+        # Always record so every triggered alert leaves an auditable trace,
+        # even when no external channel accepted it.
+        _record_alert_event(
+            conn,
+            fingerprint=fingerprint,
+            alerts=list(evaluation["alerts"]),
+            channels=sent_channels,
+            payload=payload,
+        )
+
         if not sent_channels:
             return {
                 "enabled": True,
@@ -616,14 +651,6 @@ def dispatch_operational_alert(observability: Dict[str, Any]) -> Dict[str, Any]:
                 "errors": errors,
                 "fingerprint": fingerprint,
             }
-
-        _record_alert_event(
-            conn,
-            fingerprint=fingerprint,
-            alerts=list(evaluation["alerts"]),
-            channels=sent_channels,
-            payload=payload,
-        )
 
     return {
         "enabled": True,

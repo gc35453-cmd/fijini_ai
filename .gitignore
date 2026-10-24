@@ -11,6 +11,7 @@ venv_FIJI_ai/
 .env.*
 !.env.example
 *.key
+certs/
 
 # ============================
 # 🧠 BASES DE DATOS
@@ -18,6 +19,7 @@ venv_FIJI_ai/
 database/*.db
 *.db:Zone.Identifier
 papertrade.db
+data/app.db
 
 # ============================
 # 🌐 LOGS Y TEMPORALES
@@ -27,6 +29,11 @@ __pycache__/
 *.pyo
 *.pyd
 *.log
+nohup.out
+.codex
+claude-code-source-code-main/
+current_audit.md
+ml_model/shap_reports_v8_backup/
 *.tmp
 *.bak
 
@@ -57,10 +64,17 @@ ml_model/config/*
 !ml_model/*.py
 
 # ============================
-# 📁 DATASETS Y OTROS
+# DATASETS Y OTROS
 # ============================
-data/
 /datasets/
+
+# Docker persistent data (keep directory structure, ignore contents)
+data/database/*.db
+data/database/*.db-wal
+data/database/*.db-shm
+data/logs/*.log
+!data/database/.gitkeep
+!data/logs/.gitkeep
 
 # ============================
 # 🔧 EDITORES / SISTEMA

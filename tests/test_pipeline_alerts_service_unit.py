@@ -15,12 +15,17 @@ _CHANNEL_ENV_KEYS = (
     "PIPELINE_ALERT_SMTP_FROM",
     "PIPELINE_ALERT_SMTP_TO",
     "PIPELINE_ALERT_SMTP_USE_STARTTLS",
+    "PIPELINE_ALERT_FILE_PATH",
 )
 
 
 def _clear_channel_env(monkeypatch) -> None:
     for key in _CHANNEL_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
+
+
+def _disable_file_sink(monkeypatch) -> None:
+    monkeypatch.setattr(pipeline_alerts_service, "_send_file_alert", lambda payload: False)
 
 
 def _observability_payload(
@@ -76,6 +81,7 @@ def test_evaluate_operational_alerts_applies_thresholds() -> None:
 
 def test_dispatch_operational_alert_records_event(monkeypatch, isolated_database) -> None:
     _clear_channel_env(monkeypatch)
+    _disable_file_sink(monkeypatch)
     monkeypatch.setenv("PIPELINE_ALERTS_ENABLED", "true")
     monkeypatch.setenv("PIPELINE_ALERT_WEBHOOK_URL", "https://alerts.example.test/hook")
     monkeypatch.setenv("PIPELINE_ALERT_FAILED_RUNS_STREAK", "1")
@@ -110,6 +116,7 @@ def test_dispatch_operational_alert_records_event(monkeypatch, isolated_database
 
 def test_dispatch_operational_alert_deduplicates(monkeypatch, isolated_database) -> None:
     _clear_channel_env(monkeypatch)
+    _disable_file_sink(monkeypatch)
     monkeypatch.setenv("PIPELINE_ALERTS_ENABLED", "true")
     monkeypatch.setenv("PIPELINE_ALERT_WEBHOOK_URL", "https://alerts.example.test/hook")
     monkeypatch.setenv("PIPELINE_ALERT_FAILED_RUNS_STREAK", "1")
@@ -137,8 +144,41 @@ def test_dispatch_operational_alert_deduplicates(monkeypatch, isolated_database)
     assert len(sent_payloads) == 1
 
 
-def test_dispatch_operational_alert_requires_any_channel(monkeypatch, isolated_database) -> None:
+def test_dispatch_operational_alert_records_event_even_without_external_channels(
+    monkeypatch, isolated_database, tmp_path
+) -> None:
     _clear_channel_env(monkeypatch)
+    monkeypatch.setenv("PIPELINE_ALERTS_ENABLED", "true")
+    monkeypatch.setenv("PIPELINE_ALERT_FAILED_RUNS_STREAK", "1")
+    monkeypatch.setenv("PIPELINE_ALERT_MIN_MATCHES_FOR_OPERATING_DAY", "1")
+    alert_file = tmp_path / "alerts.log"
+    monkeypatch.setenv("PIPELINE_ALERT_FILE_PATH", str(alert_file))
+
+    result = pipeline_alerts_service.dispatch_operational_alert(
+        _observability_payload(
+            failed_runs_streak=1,
+            matches_for_operating_day=0,
+            stale=False,
+        )
+    )
+
+    assert result["enabled"] is True
+    assert result["sent"] is True
+    assert result["channels"] == ["file"]
+    assert alert_file.exists()
+    lines = alert_file.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines) == 1
+
+    with sqlite3.connect(str(isolated_database)) as conn:
+        row = conn.execute("SELECT COUNT(*) FROM pipeline_alert_events").fetchone()
+    assert int(row[0]) == 1
+
+
+def test_dispatch_operational_alert_records_event_when_all_channels_fail(
+    monkeypatch, isolated_database
+) -> None:
+    _clear_channel_env(monkeypatch)
+    _disable_file_sink(monkeypatch)
     monkeypatch.setenv("PIPELINE_ALERTS_ENABLED", "true")
     monkeypatch.setenv("PIPELINE_ALERT_FAILED_RUNS_STREAK", "1")
     monkeypatch.setenv("PIPELINE_ALERT_MIN_MATCHES_FOR_OPERATING_DAY", "1")
@@ -154,3 +194,7 @@ def test_dispatch_operational_alert_requires_any_channel(monkeypatch, isolated_d
     assert result["enabled"] is True
     assert result["sent"] is False
     assert result["reason"] == "no_channels_sent"
+
+    with sqlite3.connect(str(isolated_database)) as conn:
+        row = conn.execute("SELECT COUNT(*) FROM pipeline_alert_events").fetchone()
+    assert int(row[0]) == 1

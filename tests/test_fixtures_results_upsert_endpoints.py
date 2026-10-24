@@ -180,6 +180,11 @@ async def api_client(monkeypatch, isolated_database):
 async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_path, monkeypatch, api_client):
     db_path = tmp_path / "papertrade_upsert_e2e.db"
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    # M5 is in PICK_EXCLUDED_MARKET_IDS; this test uses M5 as an arbitrary
+    # signal for the upsert→pick→settle e2e flow. Restore to (31,) to preserve intent.
+    monkeypatch.setattr(
+        "scripts.papertrade_value_signals.PICK_EXCLUDED_MARKET_IDS", (31,)
+    )
     token = _register_and_login_token(monkeypatch)
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -222,7 +227,7 @@ async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_pa
 
     pick_response = await api_client.post(
         "/papertrade/pick",
-        json={"market_id": 5, "min_edge": -1, "min_ev": -1, "limit": 3},
+        json={"market_id": 5, "min_edge": 0, "min_ev": 0, "limit": 3},
         headers=headers,
     )
     assert pick_response.status_code == 200, pick_response.text
@@ -281,6 +286,11 @@ async def test_fixtures_results_upsert_allows_pick_then_settle_end_to_end(tmp_pa
         assert fixture_after[2] == 1
         assert fixture_after[3] is not None
         assert isinstance(fixture_after[4], str) and fixture_after[4].endswith("Z")
+
+    # Mark bets as executed so settlement can proceed
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE paper_bets SET execution_status = 'executed' WHERE execution_status = 'pending_execution'")
+        conn.commit()
 
     settle_response = await api_client.post("/papertrade/settle", headers=headers)
     assert settle_response.status_code == 200, settle_response.text
@@ -412,7 +422,7 @@ async def test_fixtures_results_upsert_requires_auth(monkeypatch, tmp_path, api_
 @pytest.mark.parametrize(
     ("path", "payload"),
     [
-        ("/papertrade/pick", {"market_id": 5, "min_edge": -1, "min_ev": -1, "limit": 1}),
+        ("/papertrade/pick", {"market_id": 5, "min_edge": 0, "min_ev": 0, "limit": 1}),
         ("/papertrade/settle", None),
         (
             "/papertrade/fixtures-results",

@@ -31,10 +31,8 @@ export const resolveApiBaseUrl = (
   }
 
   if (location) {
-    const hostname = location.hostname.trim().toLowerCase();
-    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") {
-      return `${location.protocol}//${location.hostname}:8000`;
-    }
+    // In production (behind Caddy), same-origin works for all hostnames.
+    // In development without Docker, set VITE_API_URL=http://localhost:8000 in .env.local
     return location.origin.replace(/\/+$/, "");
   }
 
@@ -42,6 +40,10 @@ export const resolveApiBaseUrl = (
 };
 
 const rawBaseUrl = (
+  import.meta as ImportMeta & {
+    env?: Record<string, string | undefined>;
+  }
+).env?.VITE_API_URL ?? (
   import.meta as ImportMeta & {
     env?: Record<string, string | undefined>;
   }

@@ -24,7 +24,7 @@ export interface PapertradePickResponse {
 
 export interface PapertradeSettleResponse {
   settled_count: number;
-  clv_updated: number;
+  clv_updated?: number | null;
 }
 
 export interface PapertradeSummaryByMarket {
@@ -158,9 +158,23 @@ export interface PerformanceOverall {
   beat_close_rate: number;
 }
 
+export interface PerformanceLeagueBreakdown {
+  league_id: number;
+  total_bets: number;
+  settled: number;
+  wins: number;
+  winrate: number | null;
+  roi_sum: number;
+  roi_avg: number | null;
+  avg_clv: number | null;
+  beat_close_rate: number | null;
+  clv_sample_size: number;
+}
+
 export interface PapertradePerformanceResponse {
   overall: PerformanceOverall;
   by_market: PerformanceMarketBreakdown[];
+  by_league: PerformanceLeagueBreakdown[];
 }
 
 export async function papertradePerformance(
@@ -209,6 +223,72 @@ export async function papertradeCalibrationReport(
 }
 
 // ---------------------------------------------------------------------------
+// Bankroll (EUR compounding, growth curve, progress)
+// ---------------------------------------------------------------------------
+
+export interface BankrollState {
+  current_eur: number;
+  initial_eur: number;
+  target_eur: number;
+  progress_pct: number;
+  return_pct: number;
+  is_ruined: boolean;
+  total_staked_eur: number;
+  total_profit_eur: number;
+  max_drawdown_pct: number;
+}
+
+export interface GrowthPoint {
+  ts: string;
+  balance: number;
+  event: string;
+}
+
+export interface BankrollResponse {
+  bankroll: BankrollState;
+  growth_curve: GrowthPoint[];
+}
+
+export async function papertradeBankroll(): Promise<BankrollResponse> {
+  const { data } = await apiClient.get<BankrollResponse>("/papertrade/bankroll");
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Execution confirmation (pending bets, confirm/skip)
+// ---------------------------------------------------------------------------
+
+export interface PendingBet {
+  id: number;
+  fixture_id: number;
+  market_id: number;
+  selection: string;
+  odd_exec: number;
+  stake: number;
+  stake_eur: number | null;
+  created_at_utc: string;
+  execution_status: string;
+  home_team: string | null;
+  away_team: string | null;
+  kickoff_utc: string | null;
+  odds_age_hours: number | null;
+  odds_stale: boolean;
+}
+
+export async function papertradePendingBets(): Promise<PendingBet[]> {
+  const { data } = await apiClient.get<PendingBet[]>("/papertrade/bets/pending-execution");
+  return data;
+}
+
+export async function papertradeConfirmBet(betId: number, executedOdds: number): Promise<void> {
+  await apiClient.post(`/papertrade/bets/${betId}/confirm`, null, { params: { executed_odds: executedOdds } });
+}
+
+export async function papertradeSkipBet(betId: number): Promise<void> {
+  await apiClient.post(`/papertrade/bets/${betId}/skip`);
+}
+
+// ---------------------------------------------------------------------------
 // Value report (ML probabilities, edges, fair odds per selection)
 // ---------------------------------------------------------------------------
 
@@ -234,8 +314,13 @@ export interface ValueReportItem {
 }
 
 export interface ValueReportWarning {
-  code: string;
-  message: string;
+  fixture_id: number;
+  market_id: number;
+  line: string | null;
+  reason: string;
+  required_selection_count?: number;
+  closing_selection_count?: number;
+  non_closing_selection_count?: number;
 }
 
 export interface ValueReportResponse {

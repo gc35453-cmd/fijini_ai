@@ -15,6 +15,10 @@ const MARKET_FILTERS = [
   { id: 1, label: "1X2" },
   { id: 5, label: "Totales" },
   { id: 8, label: "BTTS" },
+  { id: 10, label: "Doble Chance" },
+  { id: 31, label: "Asian Handicap" },
+  { id: 45, label: "Corners" },
+  { id: 80, label: "Tarjetas" },
 ];
 
 const RESULT_FILTERS = [

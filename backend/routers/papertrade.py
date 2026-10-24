@@ -14,6 +14,7 @@ from backend.deps.auth import get_current_user, require_admin
 from backend.config import DATA_SOURCE_MODE
 from backend.papertrade_scope import ALLOWED_SYNC_BOOKMAKER_IDS, REF_BOOKMAKER_ID, TARGET_BOOKMAKER_ID, TARGET_MARKET_IDS
 from backend.services import api_football_service
+from backend.services import odds_snapshots_service
 from backend.services import unified_data_source
 from backend.services.odds_snapshots_service import ensure_odds_snapshots_schema, sync_odds_for_fixture_ids
 from backend.services.sqlite_path import normalize_sqlite_path
@@ -21,12 +22,15 @@ from backend.services.value_report_service import build_value_report
 from scripts.papertrade_value_signals import (
     FINAL_STATUSES,
     capture_closing_odds,
+    ensure_bankroll_schema,
     ensure_fixtures_results_integrity,
     ensure_paper_bets_schema,
     fetch_overall_metrics,
+    get_current_bankroll_eur,
     get_latest_snapshot_date,
     is_final_status,
     pick_paper_bets,
+    record_bankroll_event,
     settle_pending_bets,
 )
 
@@ -157,8 +161,8 @@ def _extract_fixture_kickoff_utc(item: Dict[str, Any]) -> Optional[str]:
 class PickRequest(BaseModel):
     snapshot_date: Optional[str] = None
     market_id: Optional[int] = None
-    min_edge: float = 0.03
-    min_ev: float = 0.02
+    min_edge: float = Field(default=0.03, ge=0.0, le=0.5)
+    min_ev: float = Field(default=0.02, ge=0.0, le=0.5)
     only_complete_baseline: bool = True
     include_incomplete: bool = False
     limit: int = Field(default=10, ge=1, le=1000)
@@ -329,6 +333,7 @@ def papertrade_pick(payload: PickRequest) -> Dict[str, Any]:
         "skipped_correlated": out.get("skipped_correlated", 0),
         "picked_rows_inserted": out["picked_rows_inserted"],
         "skipped_existing": out["skipped_existing"],
+        "skipped_active_exposure": out.get("skipped_active_exposure", 0),
     }
 
 
@@ -339,8 +344,6 @@ def papertrade_settle() -> Dict[str, Any]:
         with sqlite3.connect(db_path) as conn:
             ensure_paper_bets_schema(conn)
             ensure_fixtures_results_integrity(conn)
-            # Capture closing odds before settling (CLV tracking)
-            clv_updated = capture_closing_odds(conn)
             pending_before = conn.execute(
                 "SELECT COUNT(*) FROM paper_bets WHERE result IS NULL"
             ).fetchone()[0]
@@ -356,7 +359,7 @@ def papertrade_settle() -> Dict[str, Any]:
         logger.exception("Unexpected error while settling paper bets")
         raise HTTPException(status_code=500, detail="Unexpected error while settling paper bets") from exc
 
-    return {"settled_count": int(settled_count), "clv_updated": int(clv_updated)}
+    return {"settled_count": int(settled_count)}
 
 
 @router.get("/pending")
@@ -680,10 +683,12 @@ def papertrade_sync_results(
                     """
                     SELECT DISTINCT pb.fixture_id
                     FROM paper_bets pb
-                    JOIN fixtures_results fr ON fr.fixture_id = pb.fixture_id
+                    LEFT JOIN fixtures_results fr ON fr.fixture_id = pb.fixture_id
                     WHERE pb.result IS NULL
-                      AND fr.kickoff_utc IS NOT NULL
-                      AND julianday(fr.kickoff_utc) <= julianday('now')
+                      AND (
+                          fr.fixture_id IS NULL
+                          OR (fr.kickoff_utc IS NOT NULL AND julianday(fr.kickoff_utc) <= julianday('now'))
+                      )
                     ORDER BY julianday(fr.kickoff_utc) ASC, pb.fixture_id ASC
                     """
                 ).fetchall()
@@ -1022,6 +1027,11 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
                 fixture_teams_by_id=fixture_teams_by_id,
                 allowed_bookmaker_ids=(requested_bookmaker_id,),
                 allowed_market_ids=tuple(int(market_id) for market_id in TARGET_MARKET_IDS),
+                max_fixture_id_digits=(
+                    odds_snapshots_service.API_FOOTBALL_ODDS_FIXTURE_ID_MAX_DIGITS
+                    if DATA_SOURCE_MODE == "api_football"
+                    else None
+                ),
             )
             conn.commit()
     except HTTPException:
@@ -1035,10 +1045,19 @@ def papertrade_sync_odds(payload: SyncOddsRequest) -> Dict[str, Any]:
 
     return {
         "requested": int(out["requested"]),
+        "eligible": int(out.get("eligible", out["requested"])),
         "processed": int(out["processed"]),
         "inserted": int(out["inserted"]),
         "updated": int(out["updated"]),
         "skipped": int(out["skipped"]),
+        "error_count": int(out.get("error_count", len(out["errors"]))),
+        "incompatible_fixture_ids_count": int(out.get("incompatible_fixture_ids_count", 0)),
+        "incompatible_fixture_ids": list(out.get("incompatible_fixture_ids", [])),
+        "remote_error_count": int(out.get("remote_error_count", 0)),
+        "remote_error_fixture_ids": list(out.get("remote_error_fixture_ids", [])),
+        "local_error_count": int(out.get("local_error_count", 0)),
+        "local_error_fixture_ids": list(out.get("local_error_fixture_ids", [])),
+        "provider_fixture_id_constraint": out.get("provider_fixture_id_constraint"),
         "errors": out["errors"],
         "captured_at_utc": captured_at_utc,
         "source": str(payload.source),
@@ -1306,6 +1325,7 @@ def papertrade_performance(
     indicator of long-term profitability in sports betting.
     """
     db_path = _get_database_path()
+    by_league: List[Dict[str, Any]] = []
     try:
         with sqlite3.connect(db_path) as conn:
             conn.row_factory = sqlite3.Row
@@ -1363,6 +1383,45 @@ def papertrade_performance(
                     "avg_stake": float(row["avg_stake"]) if row["avg_stake"] is not None else None,
                 })
 
+            # Per-league CLV breakdown (join with fixtures_results for league_id).
+            by_league: List[Dict[str, Any]] = []
+            try:
+                league_rows = conn.execute(
+                    """
+                    SELECT
+                        fr.league_id,
+                        COUNT(*) AS total_bets,
+                        SUM(CASE WHEN pb.result IS NOT NULL THEN 1 ELSE 0 END) AS settled,
+                        SUM(CASE WHEN pb.result = 1 THEN 1 ELSE 0 END) AS wins,
+                        AVG(CASE WHEN pb.result IS NOT NULL THEN CAST(pb.result AS REAL) END) AS winrate,
+                        SUM(pb.roi) AS roi_sum,
+                        AVG(pb.roi) AS roi_avg,
+                        AVG(pb.clv) AS avg_clv,
+                        SUM(CASE WHEN pb.clv > 0 THEN 1 ELSE 0 END) AS beat_close_count,
+                        SUM(CASE WHEN pb.clv IS NOT NULL THEN 1 ELSE 0 END) AS clv_count
+                    FROM paper_bets pb
+                    JOIN fixtures_results fr ON pb.fixture_id = fr.fixture_id
+                    GROUP BY fr.league_id
+                    ORDER BY settled DESC
+                    """,
+                ).fetchall()
+                for row in league_rows:
+                    clv_n = float(row["clv_count"] or 0)
+                    by_league.append({
+                        "league_id": int(row["league_id"]),
+                        "total_bets": int(row["total_bets"]),
+                        "settled": int(row["settled"] or 0),
+                        "wins": int(row["wins"] or 0),
+                        "winrate": float(row["winrate"]) if row["winrate"] is not None else None,
+                        "roi_sum": float(row["roi_sum"] or 0),
+                        "roi_avg": float(row["roi_avg"]) if row["roi_avg"] is not None else None,
+                        "avg_clv": float(row["avg_clv"]) if row["avg_clv"] is not None else None,
+                        "beat_close_rate": float(row["beat_close_count"] or 0) / clv_n if clv_n > 0 else None,
+                        "clv_sample_size": int(clv_n),
+                    })
+            except sqlite3.OperationalError:
+                pass  # fixtures_results table may not exist yet
+
     except sqlite3.OperationalError as exc:
         logger.exception("Database error in performance metrics")
         raise HTTPException(status_code=500, detail="Database error in performance metrics") from exc
@@ -1370,6 +1429,7 @@ def papertrade_performance(
     return {
         "overall": overall,
         "by_market": per_market,
+        "by_league": by_league,
     }
 
 
@@ -1500,3 +1560,171 @@ def papertrade_calibration_report(
         "buckets": buckets_out,
         "by_market": by_market,
     }
+
+
+# ---------------------------------------------------------------------------
+# Bankroll & execution confirmation endpoints
+# ---------------------------------------------------------------------------
+
+
+def fetch_bankroll_metrics(conn: sqlite3.Connection) -> Dict[str, Any]:
+    """Build bankroll dashboard payload from the ledger."""
+    from backend.papertrade_scope import (
+        BANKROLL_INITIAL_EUR,
+        BANKROLL_RUIN_THRESHOLD_EUR,
+        BANKROLL_TARGET_EUR,
+    )
+
+    ensure_bankroll_schema(conn)
+    current = get_current_bankroll_eur(conn)
+    initial = BANKROLL_INITIAL_EUR
+    target = BANKROLL_TARGET_EUR
+    progress = ((current - initial) / (target - initial) * 100) if target != initial else 0.0
+
+    row = conn.execute(
+        "SELECT COALESCE(SUM(stake_eur), 0), COALESCE(SUM(roi_eur), 0) FROM paper_bets WHERE stake_eur IS NOT NULL AND result IS NOT NULL"
+    ).fetchone()
+    total_staked = float(row[0])
+    total_profit = float(row[1])
+
+    curve = conn.execute(
+        "SELECT created_at_utc, balance_after_eur, event_type FROM bankroll_ledger ORDER BY id ASC"
+    ).fetchall()
+
+    peak = initial
+    max_dd = 0.0
+    for entry in curve:
+        bal = float(entry[1])
+        if bal > peak:
+            peak = bal
+        dd = (peak - bal) / peak if peak > 0 else 0.0
+        if dd > max_dd:
+            max_dd = dd
+
+    return {
+        "bankroll": {
+            "current_eur": round(current, 2),
+            "initial_eur": initial,
+            "target_eur": target,
+            "progress_pct": round(progress, 2),
+            "return_pct": round(((current - initial) / initial * 100) if initial > 0 else 0, 2),
+            "is_ruined": current < BANKROLL_RUIN_THRESHOLD_EUR,
+            "total_staked_eur": round(total_staked, 2),
+            "total_profit_eur": round(total_profit, 2),
+            "max_drawdown_pct": round(max_dd * 100, 2),
+        },
+        "growth_curve": [
+            {"ts": str(e[0]), "balance": round(float(e[1]), 2), "event": str(e[2])}
+            for e in curve
+        ],
+    }
+
+
+@router.get("/bankroll")
+def papertrade_bankroll() -> Dict[str, Any]:
+    db_path = _get_database_path()
+    with sqlite3.connect(db_path) as conn:
+        return fetch_bankroll_metrics(conn)
+
+
+@router.post("/bankroll/deposit", dependencies=[Depends(require_admin)])
+def papertrade_bankroll_deposit(amount_eur: float = Query(..., gt=0)) -> Dict[str, Any]:
+    db_path = _get_database_path()
+    with sqlite3.connect(db_path) as conn:
+        ensure_bankroll_schema(conn)
+        new_balance = record_bankroll_event(conn, "deposit", None, amount_eur, note="Manual deposit")
+        conn.commit()
+        return {"new_balance_eur": round(new_balance, 2)}
+
+
+@router.get("/bets/pending-execution")
+def papertrade_pending_execution() -> List[Dict[str, Any]]:
+    """List picks awaiting user confirmation (not yet executed or skipped)."""
+    from backend.papertrade_scope import ODDS_STALE_HOURS, TARGET_BOOKMAKER_ID
+
+    db_path = _get_database_path()
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_paper_bets_schema(conn)
+        rows = conn.execute(
+            """
+            SELECT pb.id, pb.fixture_id, pb.market_id, pb.selection, pb.odd_exec, pb.stake,
+                   pb.stake_eur, pb.picked_at_utc, pb.picked_at_utc AS created_at_utc, pb.execution_status,
+                   fr.home_team, fr.away_team, fr.kickoff_utc
+            FROM paper_bets pb
+            LEFT JOIN fixtures_results fr ON pb.fixture_id = fr.fixture_id
+            WHERE pb.execution_status = 'pending_execution' AND pb.result IS NULL
+            ORDER BY fr.kickoff_utc ASC
+            """
+        ).fetchall()
+        result_list: List[Dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            # Odds freshness check
+            odds_row = conn.execute(
+                """
+                SELECT captured_at_utc FROM odds_snapshots
+                WHERE fixture_id = ? AND market_id = ? AND bookmaker_id = ?
+                ORDER BY captured_at_utc DESC LIMIT 1
+                """,
+                (d["fixture_id"], d["market_id"], TARGET_BOOKMAKER_ID),
+            ).fetchone()
+            if odds_row and odds_row[0]:
+                captured = datetime.fromisoformat(str(odds_row[0]).replace("Z", "+00:00"))
+                age_hours = (datetime.now(timezone.utc) - captured).total_seconds() / 3600.0
+                d["odds_age_hours"] = round(age_hours, 1)
+                d["odds_stale"] = age_hours > ODDS_STALE_HOURS
+            else:
+                d["odds_age_hours"] = None
+                d["odds_stale"] = None
+            result_list.append(d)
+        return result_list
+
+
+@router.post("/bets/{bet_id}/confirm", dependencies=[Depends(require_admin)])
+def papertrade_confirm_bet(
+    bet_id: int,
+    executed_odds: float = Query(..., gt=1.0),
+) -> Dict[str, Any]:
+    """User confirms they placed the bet, recording the actual odds obtained."""
+    db_path = _get_database_path()
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_paper_bets_schema(conn)
+        bet = conn.execute("SELECT id, execution_status, result FROM paper_bets WHERE id = ?", (bet_id,)).fetchone()
+        if not bet:
+            raise HTTPException(404, f"Bet {bet_id} not found")
+        if bet["result"] is not None:
+            raise HTTPException(409, f"Bet {bet_id} already settled")
+        if bet["execution_status"] == "executed":
+            raise HTTPException(409, f"Bet {bet_id} already confirmed")
+        if bet["execution_status"] == "skipped":
+            raise HTTPException(409, f"Bet {bet_id} was skipped")
+        conn.execute(
+            "UPDATE paper_bets SET execution_status = 'executed', executed_odds = ? WHERE id = ? AND result IS NULL",
+            (executed_odds, bet_id),
+        )
+        conn.commit()
+        return {"bet_id": bet_id, "execution_status": "executed", "executed_odds": executed_odds}
+
+
+@router.post("/bets/{bet_id}/skip", dependencies=[Depends(require_admin)])
+def papertrade_skip_bet(bet_id: int) -> Dict[str, Any]:
+    """User skips a bet they chose not to place. No bankroll impact at settlement."""
+    db_path = _get_database_path()
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        ensure_paper_bets_schema(conn)
+        bet = conn.execute("SELECT id, execution_status, result FROM paper_bets WHERE id = ?", (bet_id,)).fetchone()
+        if not bet:
+            raise HTTPException(404, f"Bet {bet_id} not found")
+        if bet["result"] is not None:
+            raise HTTPException(409, f"Bet {bet_id} already settled")
+        if bet["execution_status"] in ("executed", "skipped"):
+            raise HTTPException(409, f"Bet {bet_id} already {bet['execution_status']}")
+        conn.execute(
+            "UPDATE paper_bets SET execution_status = 'skipped', executed_odds = NULL WHERE id = ? AND result IS NULL",
+            (bet_id,),
+        )
+        conn.commit()
+        return {"bet_id": bet_id, "execution_status": "skipped"}

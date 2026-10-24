@@ -73,6 +73,28 @@ def test_search_insufficient_data() -> None:
     assert result["best_params"] is None
 
 
+def test_search_filters_none_labels_for_market_45() -> None:
+    """run_search filters out rows with None labels for M45/M80 and still completes."""
+    rows = [_make_row(i) for i in range(60)]
+    # Add M45/M80 labels: some None (missing stats), some valid
+    for i, r in enumerate(rows):
+        r["label_market_45"] = ["over", "under", None][i % 3]
+        r["label_market_80"] = ["over", "under", None][i % 3]
+    result = run_search(rows, market_id=45, seed=42, n_trials=3)
+    assert result["status"] == "completed"
+    assert result["best_params"] is not None
+
+
+def test_search_skips_all_none_labels() -> None:
+    """run_search returns skipped when all labels are None."""
+    rows = [_make_row(i) for i in range(30)]
+    for r in rows:
+        r["label_market_45"] = None
+    result = run_search(rows, market_id=45, seed=42, n_trials=3)
+    assert result["status"] == "skipped"
+    assert result["reason"] == "NO_LABELED_ROWS"
+
+
 def test_search_params_within_bounds() -> None:
     """Best params should be within the defined search space."""
     rows = [_make_row(i) for i in range(30)]

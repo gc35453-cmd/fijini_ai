@@ -12,13 +12,20 @@ const LEAGUE_INFO: Record<number, { code: string; name: string; logo: string }> 
   140: { code: "LAL", name: "La Liga", logo: "https://media.api-sports.io/football/leagues/140.png" },
   135: { code: "SER", name: "Serie A", logo: "https://media.api-sports.io/football/leagues/135.png" },
   88: { code: "ERE", name: "Eredivisie", logo: "https://media.api-sports.io/football/leagues/88.png" },
+  61: { code: "L1", name: "Ligue 1", logo: "https://media.api-sports.io/football/leagues/61.png" },
+  71: { code: "BRA", name: "Brasileirão", logo: "https://media.api-sports.io/football/leagues/71.png" },
+  203: { code: "SUP", name: "Süper Lig", logo: "https://media.api-sports.io/football/leagues/203.png" },
+  94: { code: "PRI", name: "Primeira Liga", logo: "https://media.api-sports.io/football/leagues/94.png" },
 };
 
 const MARKET_SHORT: Record<number, string> = {
   1: "1X2",
   5: "TOT",
   8: "BTTS",
+  10: "DC",
+  31: "AH",
   45: "CRN",
+  80: "CRD",
 };
 
 // ---------------------------------------------------------------------------

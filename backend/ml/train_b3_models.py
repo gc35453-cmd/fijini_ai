@@ -11,8 +11,8 @@ from backend.ml.b3.constants import DEFAULT_WINDOWS, TRAINING_LEAGUE_IDS
 from backend.ml.b3.dataset import build_b3_feature_dataset
 from backend.ml.b3.training import train_all_markets
 
-# Reuse CLI utilities from b2 (JSON normalization, persistence, etc.).
-from backend.ml.train_b2_models import (
+# Shared training-CLI utilities (JSON normalization, persistence, etc.).
+from backend.ml.common.training_io import (
     _persist_training_outputs,
     ensure_existing_sqlite_db_path,
     open_readonly_sqlite,
@@ -67,6 +67,7 @@ def run_training(
     artifact_dir: str,
     league: Optional[str],
     season: Optional[int],
+    max_season: Optional[int] = None,
     windows: Tuple[int, ...],
     calibration: str,
     seed: int,
@@ -74,6 +75,7 @@ def run_training(
     ensemble_method: str = "weighted_average",
     hyperparams: Optional[Dict[str, Any]] = None,
     per_market_hyperparams: Optional[Dict[int, Dict[str, Any]]] = None,
+    per_market_features: Optional[Dict[int, List[str]]] = None,
 ) -> Dict[str, Any]:
     if str(calibration) not in ("sigmoid", "isotonic"):
         raise ValueError(f"calibration must be 'sigmoid' or 'isotonic', got: {calibration}")
@@ -88,6 +90,7 @@ def run_training(
             windows=windows,
             league_id=league_id,
             season=season,
+            max_season=max_season,
             stats_lookup=stats_lookup if stats_lookup else None,
             training_league_ids=TRAINING_LEAGUE_IDS,
         )
@@ -103,6 +106,7 @@ def run_training(
         per_market_hyperparams=per_market_hyperparams,
         use_ensemble=use_ensemble,
         ensemble_method=str(ensemble_method),
+        per_market_features=per_market_features,
     )
     manifest["dataset"] = {
         "total_candidate_rows": int(dataset["total_candidate_rows"]),
@@ -125,6 +129,7 @@ def run_hybrid_training(
     artifact_dir: str,
     league_ids: List[int],
     season: Optional[int],
+    max_season: Optional[int] = None,
     windows: Tuple[int, ...],
     calibration: str,
     seed: int,
@@ -132,6 +137,7 @@ def run_hybrid_training(
     ensemble_method: str = "weighted_average",
     hyperparams: Optional[Dict[str, Any]] = None,
     per_market_hyperparams: Optional[Dict[int, Dict[str, Any]]] = None,
+    per_market_features: Optional[Dict[int, List[str]]] = None,
 ) -> Dict[str, Any]:
     """Train a base model on all leagues combined, then fine-tune per league.
 
@@ -148,6 +154,7 @@ def run_hybrid_training(
         artifact_dir=base_dir,
         league=None,
         season=season,
+        max_season=max_season,
         windows=windows,
         calibration=calibration,
         seed=seed,
@@ -155,6 +162,7 @@ def run_hybrid_training(
         ensemble_method=ensemble_method,
         hyperparams=hyperparams,
         per_market_hyperparams=per_market_hyperparams,
+        per_market_features=per_market_features,
     )
 
     # Phase 2: Fine-tune per league
@@ -169,6 +177,7 @@ def run_hybrid_training(
                 artifact_dir=league_dir,
                 league=league_name,
                 season=season,
+                max_season=max_season,
                 windows=windows,
                 calibration=calibration,
                 seed=seed,
@@ -176,6 +185,7 @@ def run_hybrid_training(
                 ensemble_method=ensemble_method,
                 hyperparams=hyperparams,
                 per_market_hyperparams=per_market_hyperparams,
+                per_market_features=per_market_features,
             )
             per_league[lid] = league_out
         except Exception as exc:
@@ -197,6 +207,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--league", default=None)
     parser.add_argument("--season", type=int, default=None)
+    parser.add_argument("--max-season", type=int, default=None, help="Maximum season to include in training data (for OOS evaluation)")
     parser.add_argument(
         "--windows",
         default=",".join(str(w) for w in DEFAULT_WINDOWS),
@@ -230,6 +241,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Load per-market hyperparams from ml_model/tuned_params/best_params_market_*.json",
     )
+    parser.add_argument(
+        "--use-shap-features",
+        action="store_true",
+        help="Load per-market feature subsets from ml_model/shap_reports/ (top 90%% importance)",
+    )
     return parser
 
 
@@ -241,7 +257,7 @@ def _print_training_summary(out: Dict[str, Any]) -> None:
         f"excluded_kickoff_unparsable={out['excluded_kickoff_unparsable_count']} "
         f"fixture_stats={'yes' if out['dataset'].get('fixture_statistics_available') else 'no'}"
     )
-    for market_id in sorted(out["markets"].keys(), key=int):
+    for market_id in sorted(out["markets"].keys(), key=str):
         result = out["markets"][market_id]
         artifact = out["artifacts"][market_id]
         if result["status"] == "trained":
@@ -272,7 +288,7 @@ def main() -> None:
     if args.use_tuned_params:
         params_dir = Path("ml_model/tuned_params")
         per_market_hp = {}
-        for mid in (1, 5, 8):
+        for mid in (1, 5, 8, 45, 80):
             p = params_dir / f"best_params_market_{mid}.json"
             if p.exists():
                 with open(p) as f:
@@ -280,6 +296,15 @@ def main() -> None:
                 print(f"  Loaded tuned params for market {mid}: {p}")
             else:
                 print(f"  [WARN] No tuned params for market {mid} at {p}")
+
+    # Load SHAP-based per-market feature subsets if requested.
+    per_market_feat: Optional[Dict[int, List[str]]] = None
+    if args.use_shap_features:
+        from backend.ml.b3.feature_selection import load_shap_feature_subsets
+        per_market_feat = load_shap_feature_subsets()
+        for mid, feats in sorted(per_market_feat.items()):
+            if feats:
+                print(f"  Loaded SHAP feature subset for market {mid}: {len(feats)} features")
 
     if args.hybrid:
         if args.leagues:
@@ -293,12 +318,14 @@ def main() -> None:
             artifact_dir=str(args.artifact_dir),
             league_ids=league_ids,
             season=args.season,
+            max_season=args.max_season,
             windows=windows,
             calibration=str(args.calibration),
             seed=int(args.seed),
             use_ensemble=bool(args.ensemble),
             ensemble_method=str(args.ensemble_method),
             per_market_hyperparams=per_market_hp,
+            per_market_features=per_market_feat,
         )
         print(f"=== Base model (all leagues) ===")
         _print_training_summary(result["base"])
@@ -314,12 +341,14 @@ def main() -> None:
             artifact_dir=str(args.artifact_dir),
             league=args.league,
             season=args.season,
+            max_season=args.max_season,
             windows=windows,
             calibration=str(args.calibration),
             seed=int(args.seed),
             use_ensemble=bool(args.ensemble),
             ensemble_method=str(args.ensemble_method),
             per_market_hyperparams=per_market_hp,
+            per_market_features=per_market_feat,
         )
         _print_training_summary(out)
 

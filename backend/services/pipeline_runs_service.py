@@ -14,6 +14,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from backend import database
 from backend.papertrade_scope import (
     ALLOWED_SYNC_BOOKMAKER_IDS,
+    EXEC_BOOKMAKER_IDS,
     REF_BOOKMAKER_ID,
     TARGET_BOOKMAKER_ID,
     TARGET_MARKET_IDS,
@@ -30,18 +31,25 @@ from backend.services import (
 from backend.services.sqlite_path import normalize_sqlite_path
 from scripts import compute_prematch_value_signals as compute_signals
 from scripts import ingest_fixtures_results as ingest_script
-from scripts.papertrade_value_signals import ensure_paper_bets_schema, pick_paper_bets
+from scripts.papertrade_value_signals import (
+    ensure_paper_bets_schema,
+    get_fixture_ids_requiring_statistics_recovery,
+    list_pending_stats_recovery_candidates,
+    pick_paper_bets,
+)
 
 logger = logging.getLogger(__name__)
 
 RUN_STATUS_PENDING = "pending"
 RUN_STATUS_RUNNING = "running"
 RUN_STATUS_SUCCESS = "success"
+RUN_STATUS_WARNING = "warning"
 RUN_STATUS_FAILED = "failed"
 RUN_STATUSES: tuple[str, ...] = (
     RUN_STATUS_PENDING,
     RUN_STATUS_RUNNING,
     RUN_STATUS_SUCCESS,
+    RUN_STATUS_WARNING,
     RUN_STATUS_FAILED,
 )
 
@@ -109,6 +117,53 @@ def _decode_json(value: object, fallback: Any) -> Any:
         return fallback
 
 
+def _normalize_pipeline_status(value: object) -> str:
+    raw = str(value or "").strip().lower()
+    if raw == "skipped":
+        return "skipped"
+    if raw in RUN_STATUSES:
+        return raw
+    if raw in {"warn", "degraded", "success_degraded"}:
+        return RUN_STATUS_WARNING
+    raise ValueError(f"Unsupported pipeline status: {value!r}")
+
+
+def _details_has_warnings(value: Any) -> bool:
+    try:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                key_norm = str(key).strip().lower()
+                if key_norm == "status" and str(item or "").strip().lower() in {"warn", "warning", "degraded", "success_degraded"}:
+                    return True
+                if key_norm in {"error", "api_error"} and item is not None and item != "" and item != [] and item != {}:
+                    return True
+                if key_norm == "errors":
+                    if isinstance(item, list) and len(item) > 0:
+                        return True
+                    if isinstance(item, (int, float)) and float(item) > 0:
+                        return True
+                    if item is not None and item != "" and item != [] and item != {} and item != 0 and item != 0.0:
+                        return True
+                if _details_has_warnings(item):
+                    return True
+            return False
+        if isinstance(value, list):
+            return any(_details_has_warnings(item) for item in value)
+    except TypeError:
+        # Defensive: handle unhashable types or unexpected comparisons
+        logger.warning("_details_has_warnings: TypeError on value type=%s", type(value).__name__)
+    return False
+
+
+def _step_status_from_result(step_status: object, details: Dict[str, Any]) -> str:
+    normalized = _normalize_pipeline_status(step_status)
+    if normalized in {RUN_STATUS_FAILED, "skipped", RUN_STATUS_WARNING}:
+        return normalized
+    if normalized == RUN_STATUS_SUCCESS and _details_has_warnings(details):
+        return RUN_STATUS_WARNING
+    return normalized
+
+
 def _run_row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
     return {
         "id": int(row["id"]),
@@ -124,6 +179,7 @@ def _run_row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
         "error_message": str(row["error_message"]) if row["error_message"] is not None else None,
         "summary": _decode_json(row["summary_json"], {}),
         "logs": _decode_json(row["logs_json"], []),
+        "settle_only": bool(int(row["settle_only"])) if row["settle_only"] is not None else False,
     }
 
 
@@ -159,6 +215,12 @@ def ensure_pipeline_runs_schema(conn: sqlite3.Connection) -> None:
         ON pipeline_runs (created_at_utc DESC, id DESC)
         """
     )
+    # Incremental migration: settle_only column
+    try:
+        conn.execute("ALTER TABLE pipeline_runs ADD COLUMN settle_only INTEGER NOT NULL DEFAULT 0")
+    except sqlite3.OperationalError as e:
+        if "duplicate column" not in str(e).lower():
+            raise
     conn.commit()
 
 
@@ -204,9 +266,11 @@ def enqueue_pipeline_run(
     requested_by: Optional[str],
     trigger_source: str,
     force: bool = False,
+    settle_only: bool = False,
 ) -> Dict[str, Any]:
     operating_day_iso = _normalize_date_iso(operating_day_utc)
     dry_run_int = 1 if bool(dry_run) else 0
+    settle_only_int = 1 if bool(settle_only) else 0
     source = str(trigger_source or RUN_SOURCE_MANUAL).strip().lower() or RUN_SOURCE_MANUAL
     if source not in {RUN_SOURCE_MANUAL, RUN_SOURCE_SCHEDULER}:
         source = RUN_SOURCE_MANUAL
@@ -222,6 +286,7 @@ def enqueue_pipeline_run(
                 FROM pipeline_runs
                 WHERE operating_day_utc = ?
                   AND dry_run = ?
+                  AND settle_only = ?
                   AND status IN (?, ?)
                 ORDER BY id DESC
                 LIMIT 1
@@ -229,6 +294,7 @@ def enqueue_pipeline_run(
                 (
                     operating_day_iso,
                     dry_run_int,
+                    settle_only_int,
                     RUN_STATUS_PENDING,
                     RUN_STATUS_RUNNING,
                 ),
@@ -237,7 +303,6 @@ def enqueue_pipeline_run(
                 run = _run_row_to_dict(existing)
                 run["reused"] = True
                 return run
-
         cur = conn.execute(
             """
             INSERT INTO pipeline_runs (
@@ -246,12 +311,13 @@ def enqueue_pipeline_run(
                 trigger_source,
                 requested_by,
                 dry_run,
+                settle_only,
                 created_at_utc,
                 updated_at_utc,
                 summary_json,
                 logs_json
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, '{}', '[]')
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', '[]')
             """,
             (
                 operating_day_iso,
@@ -259,6 +325,7 @@ def enqueue_pipeline_run(
                 source,
                 str(requested_by).strip() if requested_by is not None else None,
                 dry_run_int,
+                settle_only_int,
                 now_z,
                 now_z,
             ),
@@ -357,12 +424,13 @@ def _claim_next_pending_run() -> Optional[Dict[str, Any]]:
 def _update_run_completion(
     *,
     run_id: int,
-    status: Literal["success", "failed"],
+    status: Literal["success", "warning", "failed"],
     summary: Dict[str, Any],
     logs: List[Dict[str, Any]],
     error_message: Optional[str],
 ) -> None:
     finished_at = _utc_now_z()
+    persisted_status = _normalize_pipeline_status(status)
     with _connect_db() as conn:
         ensure_pipeline_runs_schema(conn)
         conn.execute(
@@ -377,7 +445,7 @@ def _update_run_completion(
             WHERE id = ?
             """,
             (
-                RUN_STATUS_SUCCESS if status == "success" else RUN_STATUS_FAILED,
+                persisted_status,
                 finished_at,
                 finished_at,
                 str(error_message).strip() if error_message is not None else None,
@@ -393,6 +461,7 @@ def _process_claimed_run(run: Dict[str, Any]) -> None:
     run_id = int(run["id"])
     operating_day_utc = str(run["operating_day_utc"])
     dry_run = bool(run["dry_run"])
+    settle_only = bool(run.get("settle_only", False))
     logger.info(
         "Starting pipeline run id=%s operating_day_utc=%s dry_run=%s source=%s",
         run_id,
@@ -431,14 +500,14 @@ def _process_claimed_run(run: Dict[str, Any]) -> None:
         _append_log("info", f"{step_name}: start")
         try:
             step_status, details = fn()
-            safe_status = str(step_status).strip().lower()
-            if safe_status not in {"success", "skipped"}:
-                safe_status = "success"
-            _append_log("info", f"{step_name}: {safe_status}")
+            details_dict = details if isinstance(details, dict) else {"value": details}
+            safe_status = _step_status_from_result(step_status, details_dict)
+            log_level = "warning" if safe_status == RUN_STATUS_WARNING else "info"
+            _append_log(log_level, f"{step_name}: {safe_status}")
             return {
                 "name": step_name,
                 "status": safe_status,
-                "details": details if isinstance(details, dict) else {"value": details},
+                "details": details_dict,
                 "started_at_utc": step_started,
                 "finished_at_utc": _utc_now_z(),
                 "duration_ms": round((time.perf_counter() - perf_started) * 1000.0, 2),
@@ -456,46 +525,82 @@ def _process_claimed_run(run: Dict[str, Any]) -> None:
             steps.append(failed_step)
             raise
 
+    pipeline_error: Optional[Exception] = None
     try:
-        steps.append(_execute_step("ingest_fixtures_results", lambda: _step_ingest_fixtures_results(operating_day_utc, dry_run)))
-        steps.append(_execute_step("sync_partidos_table", _step_sync_partidos))
-        steps.append(_execute_step("sync_odds_snapshots", lambda: _step_sync_odds(operating_day_utc, dry_run)))
-        steps.append(_execute_step("prefetch_upcoming_odds", lambda: _step_prefetch_upcoming_odds(operating_day_utc, dry_run)))
-        steps.append(_execute_step("compute_value_signals", lambda: _step_compute_signals(operating_day_utc, dry_run)))
-        steps.append(_execute_step("pick_paper_bets", lambda: _step_pick_paper_bets(operating_day_utc, dry_run)))
-        steps.append(_execute_step("sync_results_dry_run", _step_sync_results_dry_run))
-        steps.append(_execute_step("sync_results_commit", lambda: _step_sync_results_commit(dry_run)))
-        steps.append(_execute_step("ingest_fixture_statistics", lambda: _step_ingest_fixture_statistics(dry_run)))
-        steps.append(_execute_step("settle_paper_bets", lambda: _step_settle_paper_bets(dry_run)))
-        steps.append(_execute_step("capture_clv", lambda: _step_capture_clv(dry_run)))
-        steps.append(_execute_step("check_calibration", lambda: _step_check_calibration(dry_run)))
-        steps.append(_execute_step("cleanup_old_data", lambda: ("success", cleanup_old_data())))
+        if settle_only:
+            # Settle-only mode: sync results + settle + CLV capture only
+            steps.append(_execute_step("sync_results_commit", lambda: _step_sync_results_commit(dry_run)))
+            steps.append(_execute_step("settle_paper_bets", lambda: _step_settle_paper_bets(dry_run)))
+            steps.append(_execute_step("capture_clv", lambda: _step_capture_clv(dry_run)))
+        else:
+            steps.append(_execute_step("ingest_fixtures_results", lambda: _step_ingest_fixtures_results(operating_day_utc, dry_run)))
+            steps.append(_execute_step("sync_partidos_table", _step_sync_partidos))
+            steps.append(_execute_step("sync_odds_snapshots", lambda: _step_sync_odds(operating_day_utc, dry_run)))
+            steps.append(_execute_step("prefetch_upcoming_odds", lambda: _step_prefetch_upcoming_odds(operating_day_utc, dry_run)))
+            steps.append(_execute_step("capture_betfair_odds", lambda: _step_capture_betfair_odds(dry_run)))
+            steps.append(_execute_step("compute_value_signals", lambda: _step_compute_signals(operating_day_utc, dry_run)))
+            steps.append(_execute_step("pick_paper_bets", lambda: _step_pick_paper_bets(operating_day_utc, dry_run)))
+            steps.append(_execute_step("sync_results_dry_run", _step_sync_results_dry_run))
+            steps.append(_execute_step("sync_results_commit", lambda: _step_sync_results_commit(dry_run)))
+            steps.append(_execute_step("ingest_fixture_statistics", lambda: _step_ingest_fixture_statistics(dry_run)))
+            steps.append(_execute_step("settle_paper_bets", lambda: _step_settle_paper_bets(dry_run)))
+            steps.append(_execute_step("capture_clv", lambda: _step_capture_clv(dry_run)))
+            steps.append(_execute_step("check_calibration", lambda: _step_check_calibration(dry_run)))
+            steps.append(_execute_step("cleanup_old_data", lambda: ("success", cleanup_old_data())))
     except Exception as exc:
-        summary["finished_at_utc"] = _utc_now_z()
-        summary["success"] = False
-        summary["error_message"] = str(exc)
-        _update_run_completion(
-            run_id=run_id,
-            status="failed",
-            summary=summary,
-            logs=logs,
-            error_message=str(exc),
-        )
-        _dispatch_operational_alert_after_run(run_id=run_id)
+        pipeline_error = exc
         logger.exception("Pipeline run failed id=%s operating_day_utc=%s", run_id, operating_day_utc)
-        return
-
-    summary["finished_at_utc"] = _utc_now_z()
-    summary["success"] = True
-    _update_run_completion(
-        run_id=run_id,
-        status="success",
-        summary=summary,
-        logs=logs,
-        error_message=None,
-    )
-    _dispatch_operational_alert_after_run(run_id=run_id)
-    logger.info("Pipeline run completed id=%s operating_day_utc=%s", run_id, operating_day_utc)
+    finally:
+        # Always mark the run as completed — prevents stuck-in-"running" state.
+        try:
+            if pipeline_error is not None:
+                summary["finished_at_utc"] = _utc_now_z()
+                summary["success"] = False
+                summary["status"] = RUN_STATUS_FAILED
+                summary["degraded"] = False
+                summary["error_message"] = str(pipeline_error)
+                _update_run_completion(
+                    run_id=run_id,
+                    status="failed",
+                    summary=summary,
+                    logs=logs,
+                    error_message=str(pipeline_error),
+                )
+            else:
+                has_warnings = any(str(step.get("status")).strip().lower() == RUN_STATUS_WARNING for step in steps)
+                final_status = RUN_STATUS_WARNING if has_warnings else RUN_STATUS_SUCCESS
+                summary["finished_at_utc"] = _utc_now_z()
+                summary["success"] = True
+                summary["status"] = final_status
+                summary["degraded"] = has_warnings
+                summary["warning_step_count"] = sum(
+                    1 for step in steps if str(step.get("status")).strip().lower() == RUN_STATUS_WARNING
+                )
+                _update_run_completion(
+                    run_id=run_id,
+                    status=final_status,
+                    summary=summary,
+                    logs=logs,
+                    error_message=None,
+                )
+        except Exception as completion_exc:
+            # Last resort: force-mark as failed directly to prevent stuck-in-running.
+            logger.critical(
+                "CRITICAL: Failed to update run completion for id=%s, forcing to failed: %s",
+                run_id, completion_exc,
+            )
+            try:
+                with _connect_db() as emergency_conn:
+                    emergency_conn.execute(
+                        "UPDATE pipeline_runs SET status = ?, finished_at_utc = ?, updated_at_utc = ?, error_message = ? WHERE id = ?",
+                        (RUN_STATUS_FAILED, _utc_now_z(), _utc_now_z(), f"completion_error: {completion_exc}", int(run_id)),
+                    )
+                    emergency_conn.commit()
+            except Exception:
+                logger.critical("CRITICAL: Emergency status update also failed for run id=%s", run_id)
+        _dispatch_operational_alert_after_run(run_id=run_id)
+        if pipeline_error is None:
+            logger.info("Pipeline run completed id=%s operating_day_utc=%s", run_id, operating_day_utc)
 
 
 def _step_ingest_fixtures_results(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[str, Any]]:
@@ -503,6 +608,7 @@ def _step_ingest_fixtures_results(operating_day_utc: str, dry_run: bool) -> Tupl
         return "skipped", {"reason": "dry_run_no_external_ingest"}
 
     from backend.config import get_pipeline_league_ids, DATA_SOURCE_MODE
+    from backend.league_registry import resolve_season
 
     api_key = os.getenv("API_FOOTBALL_KEY", "").strip()
     if not api_key:
@@ -511,16 +617,18 @@ def _step_ingest_fixtures_results(operating_day_utc: str, dry_run: bool) -> Tupl
         else:
             raise RuntimeError("API_FOOTBALL_KEY is required for ingest_fixtures_results step.")
 
-    season = int(os.getenv("SEASON", "2025"))
     past_days = int(os.getenv("PAST_DAYS", "7"))
     days_ahead = int(os.getenv("DAYS_AHEAD", "14"))
     base_url = os.getenv("API_FOOTBALL_BASE", ingest_script.BASE_URL).strip() or ingest_script.BASE_URL
+    ref_date = _normalize_date_iso(operating_day_utc)
+    ref_date_obj = date.fromisoformat(ref_date)
 
     league_ids = get_pipeline_league_ids()
     per_league: Dict[int, Dict[str, Any]] = {}
     total = {"fixtures_processed": 0, "rows_inserted": 0, "rows_updated": 0}
 
     for league_id in league_ids:
+        season = resolve_season(league_id, reference_date=ref_date_obj)
         config = ingest_script.Config(
             api_key=api_key,
             database_path=_db_path(),
@@ -528,17 +636,17 @@ def _step_ingest_fixtures_results(operating_day_utc: str, dry_run: bool) -> Tupl
             season=season,
             past_days=past_days,
             days_ahead=days_ahead,
-            reference_date=_normalize_date_iso(operating_day_utc),
+            reference_date=ref_date,
             base_url=base_url,
         )
         summary = ingest_script.ingest(config)
         per_league[league_id] = summary
+        per_league[league_id]["season"] = season
         for k in total:
             total[k] += summary.get(k, 0)
 
     return "success", {
         "league_ids": league_ids,
-        "season": season,
         **total,
         "per_league": per_league,
     }
@@ -571,6 +679,7 @@ def _fixtures_scope_for_operating_day(
         SELECT fixture_id, home_team, away_team, status
         FROM fixtures_results
         WHERE kickoff_utc LIKE ?
+          AND fixture_id < 9000000000000
         ORDER BY kickoff_utc ASC, fixture_id ASC
         """,
         (f"{_normalize_date_iso(operating_day_utc)}%",),
@@ -604,6 +713,67 @@ def _fixtures_scope_for_operating_day(
     return fixture_ids, teams, status_buckets
 
 
+def _odds_sync_max_fixture_id_digits() -> Optional[int]:
+    mode = str(getattr(unified_data_source, "DATA_SOURCE_MODE", "") or "").strip().lower()
+    if mode == "api_football":
+        return odds_snapshots_service.API_FOOTBALL_ODDS_FIXTURE_ID_MAX_DIGITS
+    return None
+
+
+def _odds_sync_bookmaker_status(result: Dict[str, Any]) -> str:
+    issue_count = (
+        int(result.get("incompatible_fixture_ids_count", 0) or 0)
+        + int(result.get("remote_error_count", 0) or 0)
+        + int(result.get("local_error_count", 0) or 0)
+    )
+    return RUN_STATUS_WARNING if issue_count > 0 else "ok"
+
+
+def _summarize_odds_sync_step(
+    fixture_ids: List[int],
+    combined_result: Dict[str, Any],
+    max_fixture_id_digits: Optional[int],
+) -> Dict[str, Any]:
+    incompatible_fixture_ids: set[int] = set()
+    remote_error_fixture_ids: set[int] = set()
+    local_error_fixture_ids: set[int] = set()
+    bookmakers_with_warnings: List[str] = []
+
+    for bookmaker_key, bookmaker_result in combined_result.items():
+        if not isinstance(bookmaker_result, dict):
+            continue
+        if str(bookmaker_result.get("status") or "").strip().lower() in {"warn", "warning", "degraded"}:
+            bookmakers_with_warnings.append(str(bookmaker_key))
+        incompatible_fixture_ids.update(
+            int(fixture_id)
+            for fixture_id in bookmaker_result.get("incompatible_fixture_ids", [])
+        )
+        remote_error_fixture_ids.update(
+            int(fixture_id)
+            for fixture_id in bookmaker_result.get("remote_error_fixture_ids", [])
+        )
+        local_error_fixture_ids.update(
+            int(fixture_id)
+            for fixture_id in bookmaker_result.get("local_error_fixture_ids", [])
+        )
+
+    summary = {
+        "eligible_fixture_ids_count": max(0, len(fixture_ids) - len(incompatible_fixture_ids)),
+        "incompatible_fixture_ids_count": len(incompatible_fixture_ids),
+        "incompatible_fixture_ids": sorted(incompatible_fixture_ids),
+        "remote_error_fixture_ids_count": len(remote_error_fixture_ids),
+        "remote_error_fixture_ids": sorted(remote_error_fixture_ids),
+        "local_error_fixture_ids_count": len(local_error_fixture_ids),
+        "local_error_fixture_ids": sorted(local_error_fixture_ids),
+        "bookmakers_with_warnings": sorted(set(bookmakers_with_warnings)),
+    }
+    if max_fixture_id_digits is not None:
+        summary["provider_fixture_id_constraint"] = (
+            f"fixture_id_digits <= {int(max_fixture_id_digits)} for odds lookup"
+        )
+    return summary
+
+
 def _step_sync_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     with _connect_db() as conn:
         ensure_pipeline_runs_schema(conn)
@@ -632,6 +802,7 @@ def _step_sync_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[st
     captured_at_utc = _utc_now_z()
     allowed_market_ids = tuple(int(m) for m in TARGET_MARKET_IDS)
     combined_result: Dict[str, Any] = {}
+    max_fixture_id_digits = _odds_sync_max_fixture_id_digits()
 
     # Sync execution bookmaker (1xBet) and reference bookmaker (Pinnacle).
     for bk_id in ALLOWED_SYNC_BOOKMAKER_IDS:
@@ -651,9 +822,21 @@ def _step_sync_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[st
                     fixture_teams_by_id=fixture_teams,
                     allowed_bookmaker_ids=(int(bk_id),),
                     allowed_market_ids=allowed_market_ids,
+                    max_fixture_id_digits=max_fixture_id_digits,
                 )
                 conn.commit()
-            combined_result[f"bookmaker_{bk_id}"] = {"status": "ok", **result}
+            bookmaker_status = _odds_sync_bookmaker_status(result)
+            if bookmaker_status == RUN_STATUS_WARNING:
+                logger.warning(
+                    "Odds sync bookmaker=%s degraded: requested=%s eligible=%s incompatible=%s remote_errors=%s local_errors=%s",
+                    bk_id,
+                    result.get("requested", 0),
+                    result.get("eligible", 0),
+                    result.get("incompatible_fixture_ids_count", 0),
+                    result.get("remote_error_count", 0),
+                    result.get("local_error_count", 0),
+                )
+            combined_result[f"bookmaker_{bk_id}"] = {"status": bookmaker_status, **result}
         except Exception as exc:  # noqa: BLE001
             if bk_id == REF_BOOKMAKER_ID:
                 # Pinnacle failure is non-fatal — pipeline continues with self-ref fallback.
@@ -662,10 +845,12 @@ def _step_sync_odds(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[st
             else:
                 raise
 
+    observability = _summarize_odds_sync_step(fixture_ids, combined_result, max_fixture_id_digits)
     return "success", {
         "fixture_ids_count": len(fixture_ids),
         "captured_at_utc": captured_at_utc,
         **scope_stats,
+        **observability,
         **combined_result,
     }
 
@@ -698,7 +883,8 @@ def _step_prefetch_upcoming_odds(operating_day_utc: str, dry_run: bool) -> Tuple
         except sqlite3.OperationalError:
             return "skipped", {"reason": "fixtures_results_missing"}
 
-        # Fetch all scheduled fixtures in the upcoming window across configured leagues
+        # Synthetic fixture_ids (>= 9_000_000_000_000) are skipped: upstream rejects them
+        # (fixture_id_digits <= 10 constraint) and they only produce noise in prefetch.
         league_placeholders = ",".join("?" * len(league_ids))
         rows = conn.execute(
             f"""
@@ -707,6 +893,7 @@ def _step_prefetch_upcoming_odds(operating_day_utc: str, dry_run: bool) -> Tuple
             WHERE kickoff_utc >= ? AND kickoff_utc < ?
               AND league_id IN ({league_placeholders})
               AND UPPER(COALESCE(status, '')) IN ('NS', 'TBD', 'SCHED')
+              AND fixture_id < 9000000000000
             ORDER BY kickoff_utc ASC
             """,
             [
@@ -734,6 +921,7 @@ def _step_prefetch_upcoming_odds(operating_day_utc: str, dry_run: bool) -> Tuple
     captured_at_utc = _utc_now_z()
     allowed_market_ids = tuple(int(m) for m in TARGET_MARKET_IDS)
     combined_result: Dict[str, Any] = {}
+    max_fixture_id_digits = _odds_sync_max_fixture_id_digits()
 
     for bk_id in ALLOWED_SYNC_BOOKMAKER_IDS:
         try:
@@ -752,19 +940,81 @@ def _step_prefetch_upcoming_odds(operating_day_utc: str, dry_run: bool) -> Tuple
                     fixture_teams_by_id=fixture_teams,
                     allowed_bookmaker_ids=(int(bk_id),),
                     allowed_market_ids=allowed_market_ids,
+                    max_fixture_id_digits=max_fixture_id_digits,
                 )
                 conn.commit()
-            combined_result[f"bookmaker_{bk_id}"] = {"status": "ok", **result}
+            bookmaker_status = _odds_sync_bookmaker_status(result)
+            if bookmaker_status == RUN_STATUS_WARNING:
+                logger.warning(
+                    "Prefetch odds bookmaker=%s degraded: requested=%s eligible=%s incompatible=%s remote_errors=%s local_errors=%s",
+                    bk_id,
+                    result.get("requested", 0),
+                    result.get("eligible", 0),
+                    result.get("incompatible_fixture_ids_count", 0),
+                    result.get("remote_error_count", 0),
+                    result.get("local_error_count", 0),
+                )
+            combined_result[f"bookmaker_{bk_id}"] = {"status": bookmaker_status, **result}
         except Exception as exc:  # noqa: BLE001
             logger.warning("Prefetch odds bookmaker %d failed (non-fatal): %s", bk_id, exc)
             combined_result[f"bookmaker_{bk_id}"] = {"status": "warn", "error": str(exc)}
 
+    observability = _summarize_odds_sync_step(fixture_ids, combined_result, max_fixture_id_digits)
     return "success", {
         "fixture_ids_count": len(fixture_ids),
         "window": f"{start_date.isoformat()} to {end_date.isoformat()}",
         "captured_at_utc": captured_at_utc,
+        **observability,
         **combined_result,
     }
+
+
+def _step_capture_betfair_odds(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
+    """Non-fatal step: capture Betfair Exchange odds for upcoming fixtures.
+
+    Requires BETFAIR_APP_KEY env var.  If not configured, skips silently.
+    Failures are non-fatal — the pipeline continues with 1xBet/Pinnacle odds.
+    """
+    if dry_run:
+        return "skipped", {"reason": "dry_run_skip_betfair"}
+
+    app_key = os.getenv("BETFAIR_APP_KEY", "").strip()
+    if not app_key:
+        return "skipped", {"reason": "betfair_not_configured"}
+
+    try:
+        from backend.services.betfair_client import (
+            discover_competition_mapping,
+            fetch_prematch_odds,
+            logout,
+            persist_betfair_odds,
+        )
+
+        from backend.config import get_pipeline_league_ids
+
+        league_ids = get_pipeline_league_ids()
+        discover_competition_mapping(league_ids=league_ids)
+
+        odds = fetch_prematch_odds(league_ids=league_ids, hours_ahead=48)
+        if not odds:
+            logout()
+            return "success", {"betfair_rows_fetched": 0, "reason": "no_odds_available"}
+
+        captured_at = _utc_now_z()
+        with _connect_db() as conn:
+            odds_snapshots_service.ensure_odds_snapshots_schema(conn)
+            result = persist_betfair_odds(conn, odds, captured_at)
+
+        logout()
+        return "success", result
+    except Exception as exc:
+        logger.warning("Betfair odds capture failed (non-fatal): %s", exc)
+        try:
+            from backend.services.betfair_client import logout
+            logout()
+        except Exception:
+            pass
+        return "warning", {"error": str(exc), "reason": "betfair_capture_failed"}
 
 
 def _step_compute_signals(operating_day_utc: str, dry_run: bool) -> Tuple[str, Dict[str, Any]]:
@@ -772,22 +1022,25 @@ def _step_compute_signals(operating_day_utc: str, dry_run: bool) -> Tuple[str, D
         return "skipped", {"reason": "dry_run_no_signal_compute"}
 
     from backend.config import get_pipeline_league_ids
+    from backend.league_registry import resolve_season
     league_ids = get_pipeline_league_ids()
-    season = int(os.getenv("SEASON", "2025"))
+    ref_date_obj = date.fromisoformat(_normalize_date_iso(operating_day_utc))
     per_league: Dict[int, Dict[str, Any]] = {}
     total_upserted = 0
 
     with _connect_db() as conn:
         for league_id in league_ids:
+            season = resolve_season(league_id, reference_date=ref_date_obj)
             summary = compute_signals.compute_and_upsert(
                 conn=conn,
                 snapshot_date=_normalize_date_iso(operating_day_utc),
                 league_id=league_id,
                 season=season,
-                exec_book_ids=(int(TARGET_BOOKMAKER_ID),),
+                exec_book_ids=tuple(int(x) for x in EXEC_BOOKMAKER_IDS),
                 source=compute_signals.SOURCE_ACTIVE,
             )
             per_league[league_id] = summary
+            per_league[league_id]["season"] = season
             total_upserted += summary.get("rows_upserted", 0)
 
     return "success", {
@@ -805,7 +1058,7 @@ def _step_pick_paper_bets(operating_day_utc: str, dry_run: bool) -> Tuple[str, D
         summary = pick_paper_bets(
             conn=conn,
             snapshot_date=_normalize_date_iso(operating_day_utc),
-            market_id=None,        # All active markets (1, 5, 8); corners excluded via PICK_EXCLUDED_MARKET_IDS
+            market_id=None,        # All active markets; M31 excluded via PICK_EXCLUDED_MARKET_IDS
             min_edge=0.03,         # 3% edge minimum
             min_ev=0.02,           # 2% EV minimum
             only_complete_baseline=True,
@@ -818,20 +1071,58 @@ def _step_pick_paper_bets(operating_day_utc: str, dry_run: bool) -> Tuple[str, D
     return "success", summary
 
 
+def _json_safe(value: Any) -> Any:
+    """Best-effort conversion of a step-summary payload to JSON-safe primitives.
+
+    ``sqlite3.Row``, ``datetime``, sets, and arbitrary objects are coerced via
+    ``str``. This guarantees that ``json.dumps`` downstream never raises and
+    the pipeline's step summaries land in ``pipeline_runs.summary_json``.
+    """
+    try:
+        return json.loads(json.dumps(value, default=str))
+    except Exception:  # noqa: BLE001
+        return {"unserializable": str(value)}
+
+
 def _step_sync_results_dry_run() -> Tuple[str, Dict[str, Any]]:
+    """Non-fatal dry-run preview: failures degrade to warning, never abort the pipeline."""
+    import traceback
+
     from backend.routers import papertrade as papertrade_router
 
-    summary = papertrade_router.papertrade_sync_results(payload=None, dry_run=True)
-    return "success", summary
+    try:
+        summary = papertrade_router.papertrade_sync_results(payload=None, dry_run=True)
+        return "success", _json_safe(summary)
+    except Exception as exc:
+        tb = traceback.format_exc()
+        logger.warning("sync_results_dry_run failed (non-fatal): %s\n%s", exc, tb)
+        return "warning", {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+            "reason": "dry_run_preview_failed",
+        }
 
 
 def _step_sync_results_commit(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     if dry_run:
         return "skipped", {"reason": "dry_run_skip_sync_results_commit"}
+    import traceback
+
     from backend.routers import papertrade as papertrade_router
 
-    summary = papertrade_router.papertrade_sync_results(payload=None, dry_run=False)
-    return "success", summary
+    try:
+        summary = papertrade_router.papertrade_sync_results(payload=None, dry_run=False)
+        return "success", _json_safe(summary)
+    except Exception as exc:
+        tb = traceback.format_exc()
+        logger.warning("sync_results_commit failed (non-fatal): %s\n%s", exc, tb)
+        return "warning", {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+            "reason": "commit_failed",
+        }
 
 
 def _step_ingest_fixture_statistics(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
@@ -844,6 +1135,7 @@ def _step_ingest_fixture_statistics(dry_run: bool) -> Tuple[str, Dict[str, Any]]
 
     with sqlite3.connect(db_path) as conn:
         fixture_statistics_service.ensure_fixture_statistics_schema(conn)
+        ensure_paper_bets_schema(conn)
         conn.commit()
 
         # Get FT fixture IDs (last 7 days only — not a full backfill).
@@ -855,8 +1147,27 @@ def _step_ingest_fixture_statistics(dry_run: bool) -> Tuple[str, Dict[str, Any]]
         ).fetchall()
         ft_ids = [int(r["fixture_id"]) for r in ft_rows]
 
+        priority_candidates = list_pending_stats_recovery_candidates(conn)
+        priority_fixture_ids = get_fixture_ids_requiring_statistics_recovery(conn)
+        priority_market_counts: Dict[str, int] = {}
+        priority_missing_corners_fixture_ids: List[int] = []
+        priority_missing_cards_fixture_ids: List[int] = []
+        for candidate in priority_candidates:
+            market_key = str(int(candidate["market_id"]))
+            priority_market_counts[market_key] = priority_market_counts.get(market_key, 0) + 1
+            blocked_reasons = {str(reason) for reason in candidate.get("blocked_reasons", [])}
+            fixture_id = int(candidate["fixture_id"])
+            if "missing_corners_stats" in blocked_reasons and fixture_id not in priority_missing_corners_fixture_ids:
+                priority_missing_corners_fixture_ids.append(fixture_id)
+            if "missing_cards_stats" in blocked_reasons and fixture_id not in priority_missing_cards_fixture_ids:
+                priority_missing_cards_fixture_ids.append(fixture_id)
+
         missing_ids = fixture_statistics_service.get_fixture_ids_missing_statistics(conn, ft_ids)
-        to_process = missing_ids[:max_api_calls]
+        priority_set = set(priority_fixture_ids)
+        ordered_candidates = [*priority_fixture_ids, *[fid for fid in missing_ids if fid not in priority_set]]
+        to_process = ordered_candidates[:max_api_calls]
+        priority_selected_fixture_ids = [fid for fid in to_process if fid in priority_set]
+        priority_deferred_fixture_ids = [fid for fid in priority_fixture_ids if fid not in priority_selected_fixture_ids]
 
         api_calls = 0
         teams_upserted = 0
@@ -892,40 +1203,77 @@ def _step_ingest_fixture_statistics(dry_run: bool) -> Tuple[str, Dict[str, Any]]
                 logger.warning("fixture_statistics ingest failed fixture_id=%s: %s", fixture_id, exc)
                 errors += 1
 
-    return "success", {
+        remaining_priority_fixture_ids = [
+            fid for fid in get_fixture_ids_requiring_statistics_recovery(conn) if fid in set(priority_fixture_ids)
+        ]
+
+    step_status = "warning" if priority_deferred_fixture_ids or remaining_priority_fixture_ids else "success"
+    return step_status, {
         "ft_fixtures": len(ft_ids),
         "missing": len(missing_ids),
         "processed": len(to_process),
         "api_calls": api_calls,
         "teams_upserted": teams_upserted,
         "errors": errors,
+        "priority_pending_stats_candidates": len(priority_candidates),
+        "priority_fixture_ids": priority_fixture_ids,
+        "priority_fixture_ids_selected": priority_selected_fixture_ids,
+        "priority_fixture_ids_deferred": priority_deferred_fixture_ids,
+        "priority_market_counts": priority_market_counts,
+        "priority_missing_corners_fixture_ids": priority_missing_corners_fixture_ids,
+        "priority_missing_cards_fixture_ids": priority_missing_cards_fixture_ids,
+        "remaining_priority_fixture_ids": remaining_priority_fixture_ids,
     }
 
 
 def _step_settle_paper_bets(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     if dry_run:
         return "skipped", {"reason": "dry_run_skip_settle"}
+    import traceback
+
     from backend.routers import papertrade as papertrade_router
 
-    summary = papertrade_router.papertrade_settle()
-    return "success", summary
+    try:
+        summary = papertrade_router.papertrade_settle()
+        return "success", _json_safe(summary)
+    except Exception as exc:
+        tb = traceback.format_exc()
+        logger.warning("settle_paper_bets failed (non-fatal): %s\n%s", exc, tb)
+        return "warning", {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+            "reason": "settle_failed",
+        }
 
 
 def _step_capture_clv(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
     """Post-settle CLV backfill: captures closing odds for any bet still missing them."""
     if dry_run:
         return "skipped", {"reason": "dry_run_skip_clv"}
+    import traceback
+
     db_path = normalize_sqlite_path(
         os.getenv("DATABASE_PATH", database.DATABASE_PATH)
     )
-    with sqlite3.connect(db_path, check_same_thread=False) as conn:
-        from scripts.papertrade_value_signals import (
-            capture_closing_odds,
-            ensure_paper_bets_schema,
-        )
-        ensure_paper_bets_schema(conn)
-        updated = capture_closing_odds(conn)
-    return "success", {"clv_backfilled": int(updated)}
+    try:
+        with sqlite3.connect(db_path, check_same_thread=False) as conn:
+            from scripts.papertrade_value_signals import (
+                capture_closing_odds,
+                ensure_paper_bets_schema,
+            )
+            ensure_paper_bets_schema(conn)
+            updated = capture_closing_odds(conn)
+        return "success", {"clv_backfilled": int(updated)}
+    except Exception as exc:
+        tb = traceback.format_exc()
+        logger.warning("capture_clv failed (non-fatal): %s\n%s", exc, tb)
+        return "warning", {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+            "reason": "clv_capture_failed",
+        }
 
 
 def _step_check_calibration(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
@@ -964,6 +1312,7 @@ def _step_check_calibration(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
                 from backend.papertrade_scope import TARGET_MARKET_IDS
                 import joblib
                 artifact_dir = os.getenv("PAPERTRADE_B3_ARTIFACT_DIR", "ml_model/artifacts/b3")
+                any_fitted = False
                 with sqlite3.connect(db_path, check_same_thread=False) as conn2:
                     for lid in get_pipeline_league_ids():
                         for mid in TARGET_MARKET_IDS:
@@ -974,10 +1323,14 @@ def _step_check_calibration(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
                                 "n_samples": result.get("n_samples", 0),
                             }
                             if result["status"] == "fitted":
+                                any_fitted = True
                                 path = os.path.join(artifact_dir, f"recalibrator_league_{lid}_market_{mid}.joblib")
                                 os.makedirs(artifact_dir, exist_ok=True)
                                 joblib.dump(result["calibrator"], path)
                                 logger.info("Saved recalibrator: %s (%d samples)", path, result["n_samples"])
+                if any_fitted:
+                    from backend.services.value_report_service import clear_recalibrator_cache
+                    clear_recalibrator_cache()
             except Exception as recal_exc:
                 logger.warning("Recalibration failed (non-fatal): %s", recal_exc)
                 recal_results["error"] = str(recal_exc)
@@ -988,8 +1341,16 @@ def _step_check_calibration(dry_run: bool) -> Tuple[str, Dict[str, Any]]:
             "recalibration": recal_results if recal_results else None,
         }
     except Exception as exc:
-        logger.warning("Calibration check failed (non-fatal): %s", exc)
-        return "success", {"calibration_drift": None, "error": str(exc)}
+        import traceback
+
+        tb = traceback.format_exc()
+        logger.warning("Calibration check failed (non-fatal): %s\n%s", exc, tb)
+        return "success", {
+            "calibration_drift": None,
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "traceback": tb.splitlines()[-10:],
+        }
 
 
 def _parse_scheduler_time_utc(value: str) -> dt_time:
@@ -1041,7 +1402,7 @@ _DEFAULT_RETENTION_DAYS = 90
 def cleanup_old_data(retention_days: int | None = None) -> Dict[str, int]:
     """Delete old pipeline_runs, pipeline_alert_events, and expired api_cache entries.
 
-    Only removes pipeline_runs with status 'success' or 'failed' (never pending/running).
+    Only removes completed pipeline_runs (never pending/running).
     Returns a dict with the number of rows deleted per table.
     """
     days = retention_days or int(os.getenv("PIPELINE_RETENTION_DAYS", str(_DEFAULT_RETENTION_DAYS)))
@@ -1059,7 +1420,7 @@ def cleanup_old_data(retention_days: int | None = None) -> Dict[str, int]:
             try:
                 where = f"{col} < ?"
                 if table == "pipeline_runs":
-                    where += " AND status IN ('success', 'failed')"
+                    where += " AND status IN ('success', 'warning', 'failed')"
                 cur = conn.execute(f'DELETE FROM "{table}" WHERE {where}', (cutoff_val,))  # noqa: S608
                 deleted[table] = cur.rowcount
             except sqlite3.OperationalError:
@@ -1116,7 +1477,9 @@ def start_pipeline_scheduler() -> None:
             return
 
         scheduler = BackgroundScheduler(timezone="UTC")
+        # First scheduled time = full pipeline, subsequent times = settle-only
         for idx, parsed_time in enumerate(scheduled_times):
+            is_settle_only = idx > 0
             job_id = f"daily_pipeline_operating_run_{idx}"
             scheduler.add_job(
                 _enqueue_scheduled_run,
@@ -1127,11 +1490,15 @@ def start_pipeline_scheduler() -> None:
                 replace_existing=True,
                 coalesce=True,
                 max_instances=1,
+                kwargs={"settle_only": is_settle_only},
             )
         scheduler.start()
         _SCHEDULER = scheduler
-    times_str = ", ".join(f"{t.hour:02d}:{t.minute:02d}" for t in scheduled_times)
-    logger.info("Pipeline scheduler started (UTC %s).", times_str)
+    modes = []
+    for idx, t in enumerate(scheduled_times):
+        mode = "settle-only" if idx > 0 else "full"
+        modes.append(f"{t.hour:02d}:{t.minute:02d} ({mode})")
+    logger.info("Pipeline scheduler started (UTC %s).", ", ".join(modes))
 
 
 def stop_pipeline_scheduler() -> None:
@@ -1146,7 +1513,7 @@ def stop_pipeline_scheduler() -> None:
             logger.exception("Failed stopping pipeline scheduler.")
 
 
-def _enqueue_scheduled_run() -> None:
+def _enqueue_scheduled_run(settle_only: bool = False) -> None:
     operating_day = _utc_now().date().isoformat()
     try:
         run = enqueue_pipeline_run(
@@ -1154,6 +1521,7 @@ def _enqueue_scheduled_run() -> None:
             dry_run=False,
             requested_by="scheduler",
             trigger_source=RUN_SOURCE_SCHEDULER,
+            settle_only=settle_only,
             force=False,
         )
         logger.info(
@@ -1288,9 +1656,12 @@ def collect_pipeline_observability(*, stale_after_minutes: int = 180) -> Dict[st
             no_matches_today = True
 
     latest_failed = bool(latest_run and latest_run.get("status") == RUN_STATUS_FAILED)
+    latest_warning = bool(latest_run and latest_run.get("status") == RUN_STATUS_WARNING)
     alerts: List[str] = []
     if latest_failed:
         alerts.append("latest_run_failed")
+    if latest_warning:
+        alerts.append("latest_run_warning")
     if stale_data:
         alerts.append("stale_fixtures_results")
     if no_matches_today:
@@ -1309,5 +1680,6 @@ def collect_pipeline_observability(*, stale_after_minutes: int = 180) -> Dict[st
         "no_matches_for_operating_day": bool(no_matches_today),
         "failed_runs_streak": int(failed_runs_streak),
         "failed_last_run": latest_failed,
+        "warning_last_run": latest_warning,
         "alerts": alerts,
     }

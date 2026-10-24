@@ -19,7 +19,10 @@ const MARKET_NAMES: Record<string, string> = {
   "1": "1X2",
   "5": "Total goles 2.5",
   "8": "Ambos marcan",
+  "10": "Doble Chance",
+  "31": "Asian Handicap",
   "45": "Corners",
+  "80": "Tarjetas",
 };
 
 function MetricBadge({

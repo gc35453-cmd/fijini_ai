@@ -18,6 +18,19 @@ BASE_URL = "https://v3.football.api-sports.io"
 REQUEST_TIMEOUT_SECONDS = 15
 API_CALL_DELAY_SECONDS = 1.2  # respect API-Football rate limits
 
+# Provider-cutover guardrail.
+#
+# The free_tier provider (football-data.org) synthesizes fixture_ids of the
+# form 9{YYMMDD}{home_id%1000:03d}{away_id%1000:03d} — i.e. >= 9e12. These
+# live in a separate namespace from real API-Football fixture_ids and cannot
+# be reconciled technically; they must be reconciled semantically by the
+# cleanup script. To prevent silent reintroduction of stale synthetic rows
+# after the 2026-03 cutover, upsert_fixture_result rejects any row with a
+# synthetic fixture_id unless DATA_SOURCE_MODE='free_tier' (the only mode
+# allowed to emit them) or the ALLOW_SYNTHETIC_FIXTURE_IDS env override is
+# set (explicit, reviewed backfill flows).
+SYNTHETIC_FIXTURE_ID_THRESHOLD = 9_000_000_000_000
+
 
 @dataclass(frozen=True)
 class Config:
@@ -117,13 +130,17 @@ def build_window(reference_date: str, past_days: int, days_ahead: int) -> Tuple[
     return start_date, end_date
 
 
-def _ensure_logo_columns(conn: sqlite3.Connection) -> None:
-    """Add home_team_logo and away_team_logo columns if missing (schema migration)."""
+def _ensure_extra_columns(conn: sqlite3.Connection) -> None:
+    """Add optional columns if missing (schema migration)."""
     cols = {row[1] for row in conn.execute("PRAGMA table_info(fixtures_results)").fetchall()}
     if "home_team_logo" not in cols:
         conn.execute("ALTER TABLE fixtures_results ADD COLUMN home_team_logo TEXT")
     if "away_team_logo" not in cols:
         conn.execute("ALTER TABLE fixtures_results ADD COLUMN away_team_logo TEXT")
+    if "referee_id" not in cols:
+        conn.execute("ALTER TABLE fixtures_results ADD COLUMN referee_id INTEGER")
+    if "referee_name" not in cols:
+        conn.execute("ALTER TABLE fixtures_results ADD COLUMN referee_name TEXT")
 
 
 def create_table_and_indexes(conn: sqlite3.Connection) -> None:
@@ -145,7 +162,7 @@ def create_table_and_indexes(conn: sqlite3.Connection) -> None:
         )
         """
     )
-    _ensure_logo_columns(conn)
+    _ensure_extra_columns(conn)
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_fixtures_results_fixture_id ON fixtures_results (fixture_id)"
     )
@@ -185,6 +202,7 @@ def _normalize_fixture_row(
 
     fixture_id = parse_int(fixture_block.get("id"))
     kickoff_utc = str(fixture_block.get("date") or "").strip()
+    referee_raw = str(fixture_block.get("referee") or "").strip()
     home_info = teams_block.get("home") or {}
     away_info = teams_block.get("away") or {}
     home_team = str(home_info.get("name") or "").strip()
@@ -218,6 +236,7 @@ def _normalize_fixture_row(
         "goals_away": goals_away,
         "home_team_logo": home_team_logo,
         "away_team_logo": away_team_logo,
+        "referee_name": referee_raw or None,
     }
 
 
@@ -240,12 +259,35 @@ def extract_fixture_rows(
     return rows
 
 
+def _synthetic_ids_allowed() -> bool:
+    """Return True iff the caller is explicitly allowed to emit synthetic ids.
+
+    Free-tier mode is the only production path that legitimately creates them.
+    ALLOW_SYNTHETIC_FIXTURE_IDS=1 is an explicit override for one-off backfills
+    of legacy free-tier archives, intentionally gated by env so it can't slip
+    in via config drift.
+    """
+    try:
+        from backend.config import DATA_SOURCE_MODE
+    except Exception:  # noqa: BLE001 — config import failure must not crash ingest tests
+        DATA_SOURCE_MODE = os.environ.get("DATA_SOURCE_MODE", "api_football").strip().lower()
+    if DATA_SOURCE_MODE == "free_tier":
+        return True
+    return os.environ.get("ALLOW_SYNTHETIC_FIXTURE_IDS", "").strip() in ("1", "true", "TRUE")
+
+
 def upsert_fixture_result(
     conn: sqlite3.Connection,
     row: Mapping[str, Any],
     updated_at_utc: str,
 ) -> str:
     fixture_id = row["fixture_id"]
+    if fixture_id >= SYNTHETIC_FIXTURE_ID_THRESHOLD and not _synthetic_ids_allowed():
+        raise ValueError(
+            f"refusing synthetic fixture_id {fixture_id} "
+            f"(>= {SYNTHETIC_FIXTURE_ID_THRESHOLD}) while DATA_SOURCE_MODE is not "
+            f"'free_tier'. Set ALLOW_SYNTHETIC_FIXTURE_IDS=1 only for reviewed backfills."
+        )
     existing = conn.execute(
         "SELECT 1 FROM fixtures_results WHERE fixture_id = ? LIMIT 1",
         (fixture_id,),
@@ -264,6 +306,7 @@ def upsert_fixture_result(
         "updated_at_utc": updated_at_utc,
         "home_team_logo": row.get("home_team_logo"),
         "away_team_logo": row.get("away_team_logo"),
+        "referee_name": row.get("referee_name"),
     }
 
     conn.execute(
@@ -280,7 +323,8 @@ def upsert_fixture_result(
             goals_away,
             updated_at_utc,
             home_team_logo,
-            away_team_logo
+            away_team_logo,
+            referee_name
         )
         VALUES (
             :fixture_id,
@@ -294,7 +338,8 @@ def upsert_fixture_result(
             :goals_away,
             :updated_at_utc,
             :home_team_logo,
-            :away_team_logo
+            :away_team_logo,
+            :referee_name
         )
         ON CONFLICT(fixture_id)
         DO UPDATE SET
@@ -308,7 +353,8 @@ def upsert_fixture_result(
             goals_away = excluded.goals_away,
             updated_at_utc = excluded.updated_at_utc,
             home_team_logo = excluded.home_team_logo,
-            away_team_logo = excluded.away_team_logo
+            away_team_logo = excluded.away_team_logo,
+            referee_name = COALESCE(excluded.referee_name, fixtures_results.referee_name)
         """,
         payload,
     )

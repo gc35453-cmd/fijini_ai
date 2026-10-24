@@ -37,7 +37,7 @@ class PipelineRunCreateRequest(BaseModel):
 class PipelineRunResponse(BaseModel):
     id: int
     operating_day_utc: str
-    status: Literal["pending", "running", "success", "failed"]
+    status: Literal["pending", "running", "success", "warning", "failed"]
     trigger_source: str
     requested_by: Optional[str] = None
     dry_run: bool
@@ -142,4 +142,3 @@ def pipeline_scheduler_stop() -> Dict[str, Any]:
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         **pipeline_runs_service.scheduler_status(),
     }
-

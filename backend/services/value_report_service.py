@@ -10,18 +10,30 @@ import os
 
 import pandas as pd
 
-from backend.ml.b2.constants import DEFAULT_LAST_N
-from backend.ml.b2.dataset import build_runtime_feature_vector as build_b2_runtime_feature_vector
-from backend.ml.b3.constants import B3_V1_SCHEMA_VERSION, DEFAULT_WINDOWS as B3_DEFAULT_WINDOWS, SCHEMA_VERSION as B3_SCHEMA_VERSION
+from backend.ml.b3.constants import (
+    DEFAULT_WINDOWS as B3_DEFAULT_WINDOWS,
+    MARKET_45_ANCHOR_LINE,
+    MARKET_80_ANCHOR_LINE,
+)
 from backend.ml.b3.dataset import build_runtime_feature_vector as build_b3_runtime_feature_vector
 from backend.papertrade_scope import TARGET_MARKET_IDS
 from backend.schemas import WarningReason
-from backend.services.papertrade_b2_model_registry import get_market_bundle
+from backend.services.model_registry import get_market_bundle
 from backend.services import recommendation_guardrails_metrics
 from backend.devig import power_devig
 from backend.utils import _to_utc_datetime
 
 _logger = logging.getLogger(__name__)
+
+# In-memory cache for loaded recalibrators (keyed by file path).
+_RECALIBRATOR_CACHE: Dict[str, Any] = {}
+_RECALIBRATOR_MISSING: set = set()  # Paths known to not exist.
+
+
+def clear_recalibrator_cache() -> None:
+    """Clear in-memory recalibrator cache so newly saved recalibrators are picked up."""
+    _RECALIBRATOR_CACHE.clear()
+    _RECALIBRATOR_MISSING.clear()
 
 
 def _try_apply_recalibrator(
@@ -35,17 +47,24 @@ def _try_apply_recalibrator(
         return model_probs
     artifact_dir = os.getenv("PAPERTRADE_B3_ARTIFACT_DIR", "ml_model/artifacts/b3")
     path = os.path.join(artifact_dir, f"recalibrator_league_{league_id}_market_{market_id}.joblib")
+    if path in _RECALIBRATOR_MISSING:
+        return model_probs
     if not os.path.isfile(path):
+        _RECALIBRATOR_MISSING.add(path)
         return model_probs
     try:
-        import joblib
-        calibrator = joblib.load(path)
+        calibrator = _RECALIBRATOR_CACHE.get(path)
+        if calibrator is None:
+            import joblib
+            calibrator = joblib.load(path)
+            _RECALIBRATOR_CACHE[path] = calibrator
         recalibrated = {}
         for sel, prob in model_probs.items():
-            recalibrated[sel] = float(calibrator.predict([prob])[0])
+            raw = float(calibrator.predict([prob])[0])
+            recalibrated[sel] = max(1e-9, min(1.0, raw))  # Clamp to valid range
         # Re-normalize to sum to 1.
         total = sum(recalibrated.values())
-        if total > 0:
+        if total > 1e-12:
             recalibrated = {k: v / total for k, v in recalibrated.items()}
         return recalibrated
     except Exception as exc:
@@ -79,12 +98,12 @@ MODEL_ADJUSTMENTS: Dict[int, Dict[str, float]] = {
     45: {"over": 0.01, "under": -0.01},
     80: {"over": 0.01, "under": -0.01},
 }
-# Markets that have dedicated B2/B3 ML models.
-B2_MODEL_MARKET_IDS: Tuple[int, ...] = (1, 5, 8)
+# Markets that have dedicated ML models.
+MODEL_MARKET_IDS: Tuple[int, ...] = (1, 5, 8, 45, 80)
 # Markets derived mathematically from Market 1 probabilities (no dedicated model).
 DERIVED_FROM_MARKET_1: Tuple[int, ...] = (10,)
-# Markets that use baseline bookmaker devig (like Market 45).
-BASELINE_DEVIG_MARKET_IDS: Tuple[int, ...] = (45, 80, 31)
+# Markets that use baseline bookmaker devig only (no ML model).
+BASELINE_DEVIG_MARKET_IDS: Tuple[int, ...] = ()
 MARKET_45_BASELINE_BOOKMAKER_ID = 4  # Pinnacle
 MARKET_45_FALLBACK_REASON = "HEURISTIC_ONLY_MARKET_45"
 DEFAULT_MAX_SNAPSHOT_AGE_MINUTES: int = 240
@@ -235,7 +254,7 @@ def _derive_asian_handicap_probs(
 
 
 def _reason_with_provenance(reason: str, *, model_source: str, fallback_reason: Optional[str] = None) -> str:
-    if model_source in ("calibrated_b2", "calibrated_b3"):
+    if model_source == "calibrated_b3":
         suffix = f"[model_source={model_source}]"
     elif model_source == "baseline_bookmaker_4":
         suffix = f"[model_source=baseline_bookmaker_4; bookmaker_id={int(MARKET_45_BASELINE_BOOKMAKER_ID)}]"
@@ -279,7 +298,7 @@ def _decode_model_probs(
         if any(key not in out for key in required):
             return {}
         return _normalize_probabilities({key: float(out[key]) for key in required})
-    if int(market_id) == 5:
+    if int(market_id) in (5, 45, 80):
         return _binary_pair_probs("over", "under", out)
     if int(market_id) == 8:
         return _binary_pair_probs("yes", "no", out)
@@ -298,44 +317,36 @@ def _resolve_fixture_league_id(conn: sqlite3.Connection, fixture_id: int) -> Opt
         return None
 
 
-def predict_b2_market_probs(
+def predict_market_probs(
     conn: sqlite3.Connection,
     *,
     fixture_id: int,
     market_id: int,
+    line: Optional[float] = None,
 ) -> Tuple[Optional[Dict[str, float]], Optional[str]]:
     league_id = _resolve_fixture_league_id(conn, fixture_id)
-    bundle, registry_error = get_market_bundle(int(market_id), league_id=league_id)
+    bundle, registry_error = get_market_bundle(int(market_id), league_id=league_id, line=line)
     if bundle is None:
-        return None, str(registry_error or "B2_MODEL_NOT_FOUND")
+        return None, str(registry_error or "MODEL_NOT_FOUND")
 
     metadata = bundle["metadata"]
     model = bundle["model"]
     feature_names = list(metadata.get("feature_names") or [])
     class_order = list(metadata.get("class_order") or [])
-    schema_version = str(metadata.get("schema_version", ""))
 
     try:
-        if schema_version in (B3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION):
-            windows = tuple(metadata.get("windows") or B3_DEFAULT_WINDOWS)
-            feature_vector = build_b3_runtime_feature_vector(
-                conn,
-                fixture_id=int(fixture_id),
-                windows=windows,
-            )
-        else:
-            last_n = int(metadata.get("last_n") or DEFAULT_LAST_N)
-            feature_vector = build_b2_runtime_feature_vector(
-                conn,
-                fixture_id=int(fixture_id),
-                last_n=int(last_n),
-            )
+        windows = tuple(metadata.get("windows") or B3_DEFAULT_WINDOWS)
+        feature_vector = build_b3_runtime_feature_vector(
+            conn,
+            fixture_id=int(fixture_id),
+            windows=windows,
+        )
     except sqlite3.OperationalError:
-        return {}, "B2_FEATURE_VECTOR_UNAVAILABLE"
+        return {}, "MODEL_FEATURE_VECTOR_UNAVAILABLE"
     except Exception:
-        return {}, "B2_FEATURE_VECTOR_BUILD_FAILED"
+        return {}, "MODEL_FEATURE_VECTOR_BUILD_FAILED"
     if feature_vector is None:
-        return {}, "B2_FEATURE_VECTOR_UNAVAILABLE"
+        return {}, "MODEL_FEATURE_VECTOR_UNAVAILABLE"
 
     try:
         X = pd.DataFrame(
@@ -344,17 +355,17 @@ def predict_b2_market_probs(
         )
         raw_proba = model.predict_proba(X)
     except Exception:
-        return None, "B2_PREDICT_FAILED"
+        return None, "MODEL_PREDICT_FAILED"
 
     if len(raw_proba) != 1:
-        return None, "B2_PROBA_INVALID"
+        return None, "MODEL_PROBA_INVALID"
     decoded = _decode_model_probs(
         int(market_id),
         class_order=class_order,
         raw_proba=list(raw_proba[0]),
     )
     if not decoded:
-        return None, "B2_PROBA_INVALID"
+        return None, "MODEL_PROBA_INVALID"
     return decoded, None
 
 
@@ -486,7 +497,7 @@ def _load_latest_rows(
               AND bookmaker_id = ?
               AND source = ?
               AND market_id IN ({market_placeholders})
-              AND (market_id <> 5 OR (line IS NOT NULL AND ABS(line - 2.5) < 1e-9))
+              AND (market_id <> 5 OR (line IS NOT NULL AND line IN (1.5, 2.5, 3.5)))
         ),
         latest AS (
             SELECT
@@ -577,6 +588,14 @@ def build_value_report(
         max_snapshot_age_minutes=int(max_snapshot_age_minutes),
     )
 
+    # Cache league_id lookups within this request to avoid redundant queries.
+    _lid_cache: Dict[int, Optional[int]] = {}
+
+    def _cached_league_id(fid: int) -> Optional[int]:
+        if fid not in _lid_cache:
+            _lid_cache[fid] = _resolve_fixture_league_id(conn, fid)
+        return _lid_cache[fid]
+
     grouped_rows: Dict[Tuple[int, int, Optional[float], int, str], List[Dict[str, Any]]] = defaultdict(list)
     for row in rows:
         grouped_rows[_market_line_key(row)].append(row)
@@ -655,31 +674,44 @@ def build_value_report(
         heuristic_probs = _compute_heuristic_model_probs(market_id, devig_by_selection) if devig_by_selection else {}
         model_probs: Dict[str, float] = {}
         model_source = "heuristic_fallback"
-        fallback_reason = "B2_MODEL_NOT_FOUND"
+        fallback_reason = "MODEL_NOT_FOUND"
 
-        if market_id in B2_MODEL_MARKET_IDS:
-            predicted_probs, prediction_error = predict_b2_market_probs(
-                conn,
-                fixture_id=int(key[0]),
-                market_id=market_id,
-            )
+        if market_id in MODEL_MARKET_IDS:
+            # For O/U markets with anchor lines, only use ML model for the anchor line.
+            # Non-anchor lines (e.g., corners 10.5 when anchor is 9.5) use heuristic.
+            # Exception: M5 has per-line models (1.5, 2.5, 3.5) — always try ML.
+            _is_non_anchor = False
+            if market_id == 45 and key[2] is not None:
+                _is_non_anchor = abs(float(key[2]) - MARKET_45_ANCHOR_LINE) > 1e-9
+            elif market_id == 80 and key[2] is not None:
+                _is_non_anchor = abs(float(key[2]) - MARKET_80_ANCHOR_LINE) > 1e-9
+
+            # For M5, pass line to load per-line model (falls back to anchor model).
+            _m5_line = float(key[2]) if market_id == 5 and key[2] is not None else None
+
+            if _is_non_anchor:
+                predicted_probs, prediction_error = None, f"NON_ANCHOR_LINE_{key[2]}"
+            else:
+                predicted_probs, prediction_error = predict_market_probs(
+                    conn,
+                    fixture_id=int(key[0]),
+                    market_id=market_id,
+                    line=_m5_line,
+                )
             if prediction_error is not None:
                 model_probs = heuristic_probs
                 model_source = "heuristic_fallback"
-                fallback_reason = str(prediction_error or "B2_MODEL_NOT_FOUND")
+                fallback_reason = str(prediction_error or "MODEL_NOT_FOUND")
             else:
                 model_probs = dict(predicted_probs or {})
                 # Apply online recalibration if available.
-                _fix_league_id = _resolve_fixture_league_id(conn, int(key[0]))
+                _fix_league_id = _cached_league_id(int(key[0]))
                 model_probs = _try_apply_recalibrator(model_probs, market_id=market_id, league_id=_fix_league_id)
-                # Determine provenance from loaded model version.
-                _bundle, _ = get_market_bundle(market_id)
-                _sv = str((_bundle or {}).get("metadata", {}).get("schema_version", ""))
-                model_source = "calibrated_b3" if _sv in (B3_SCHEMA_VERSION, B3_V1_SCHEMA_VERSION) else "calibrated_b2"
+                model_source = "calibrated_b3"
                 fallback_reason = None
         elif market_id in DERIVED_FROM_MARKET_1:
             # Double Chance: derive from Market 1 model probabilities.
-            m1_probs, m1_error = predict_b2_market_probs(
+            m1_probs, m1_error = predict_market_probs(
                 conn, fixture_id=int(key[0]), market_id=1,
             )
             if m1_error is not None:
@@ -687,7 +719,7 @@ def build_value_report(
                 model_source = "heuristic_fallback"
                 fallback_reason = f"MARKET_1_UNAVAILABLE: {m1_error}"
             else:
-                _fix_league_id = _resolve_fixture_league_id(conn, int(key[0]))
+                _fix_league_id = _cached_league_id(int(key[0]))
                 m1_calibrated = _try_apply_recalibrator(
                     dict(m1_probs or {}), market_id=1, league_id=_fix_league_id,
                 )
@@ -696,7 +728,7 @@ def build_value_report(
                 fallback_reason = None
         elif market_id == 31:
             # Asian Handicap: derive from Market 1 + handicap line.
-            m1_probs, m1_error = predict_b2_market_probs(
+            m1_probs, m1_error = predict_market_probs(
                 conn, fixture_id=int(key[0]), market_id=1,
             )
             if m1_error is not None:
@@ -704,7 +736,7 @@ def build_value_report(
                 model_source = "heuristic_fallback"
                 fallback_reason = f"MARKET_1_UNAVAILABLE: {m1_error}"
             else:
-                _fix_league_id = _resolve_fixture_league_id(conn, int(key[0]))
+                _fix_league_id = _cached_league_id(int(key[0]))
                 m1_calibrated = _try_apply_recalibrator(
                     dict(m1_probs or {}), market_id=1, league_id=_fix_league_id,
                 )
@@ -726,7 +758,7 @@ def build_value_report(
         else:
             model_probs = heuristic_probs
             model_source = "heuristic_fallback"
-            fallback_reason = "B2_MODEL_NOT_FOUND"
+            fallback_reason = "MODEL_NOT_FOUND"
 
         for row in market_line_rows:
             sel = str(row["selection_key"])
@@ -766,6 +798,7 @@ def build_value_report(
                     "overround": overround,
                     "devig_prob": devig,
                     "model_prob": model_prob,
+                    "model_source": model_source,
                     "ev": ev,
                     "decision": bool(decision),
                     "reason": reason,

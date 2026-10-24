@@ -432,8 +432,9 @@ class TestContextAgentMocked:
     def test_no_client_returns_none(self):
         """ContextAgent without GEMINI_API_KEY returns None."""
         agent = ContextAgent(client=None)
-        # Force _client_initialized so it doesn't try to create one
-        agent._client_initialized = True
+        # Force _client_initialized on the underlying GeminiContextProvider
+        # so it doesn't try to create one via GEMINI_API_KEY
+        agent._provider._client_initialized = True
 
         insight = agent.analyze(
             self._mock_conn(),

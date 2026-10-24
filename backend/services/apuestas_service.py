@@ -43,8 +43,8 @@ _SELECTION_TO_PICK: Dict[int, Dict[str, str]] = {
     8: {"Yes": "Sí", "No": "No"},
 }
 
-# B2 selection → kelly_json key mapping
-_SELECTION_TO_B2_KEY: Dict[int, Dict[str, str]] = {
+# Model selection → kelly_json key mapping
+_SELECTION_TO_MODEL_KEY: Dict[int, Dict[str, str]] = {
     1: {"Home": "home", "Draw": "draw", "Away": "away"},
     8: {"Yes": "yes", "No": "no"},
 }
@@ -163,33 +163,33 @@ def _fetch_signals_batch(
     return dict(result)
 
 
-def _get_b2_prob_for_signal(
+def _get_model_prob_for_signal(
     analisis: models.AnalisisIA,
     market_id: int,
     selection: str,
 ) -> Optional[float]:
-    """Extract B2 model probability for a specific market/selection from kelly_json."""
-    b2_markets = analisis.kelly_dict.get("b2_markets", {})
-    market_data = b2_markets.get(str(market_id))
+    """Extract the model probability for a specific market/selection from kelly_json."""
+    model_markets = analisis.kelly_dict.get("model_markets", {})
+    market_data = model_markets.get(str(market_id))
     if not market_data or not isinstance(market_data, dict):
         return None
 
-    # Map selection label → B2 key
+    # Map selection label → model key
     if market_id == 5:
         # "Over 2.5" → "over", "Under 2.5" → "under" (line-independent)
         if selection.startswith("Over"):
-            b2_key = "over"
+            model_key = "over"
         elif selection.startswith("Under"):
-            b2_key = "under"
+            model_key = "under"
         else:
             return None
     else:
-        mapping = _SELECTION_TO_B2_KEY.get(market_id, {})
-        b2_key = mapping.get(selection)
-        if b2_key is None:
+        mapping = _SELECTION_TO_MODEL_KEY.get(market_id, {})
+        model_key = mapping.get(selection)
+        if model_key is None:
             return None
 
-    prob = market_data.get(b2_key)
+    prob = market_data.get(model_key)
     if prob is not None and isinstance(prob, (int, float)) and prob > 0:
         return float(prob)
     return None
@@ -199,14 +199,14 @@ def _get_signal_confianza(
     analisis: models.AnalisisIA,
     market_id: int,
 ) -> Optional[float]:
-    """Get per-market confidence from kelly_json B2 data.
+    """Get per-market confidence from kelly_json model data.
 
     For market 1 or missing data, falls back to analisis.confianza.
     """
     if market_id == 1:
         return None  # let _aplicar_reglas_pro_apostador use analisis.confianza
-    b2_markets = analisis.kelly_dict.get("b2_markets", {})
-    market_data = b2_markets.get(str(market_id))
+    model_markets = analisis.kelly_dict.get("model_markets", {})
+    market_data = model_markets.get(str(market_id))
     if market_data and isinstance(market_data, dict):
         probs = [v for v in market_data.values() if isinstance(v, (int, float)) and v > 0]
         if probs:
@@ -547,10 +547,10 @@ def _generar_recomendaciones_desde_analisis(
                     _bump_guardrail("service_skip_signal_invalid_odds")
                     continue
 
-                # Probability: B2 from kelly_json primary, p_ref_novig fallback
-                b2_prob = _get_b2_prob_for_signal(analisis, market_id, selection)
+                # Probability: model from kelly_json primary, p_ref_novig fallback
+                model_prob = _get_model_prob_for_signal(analisis, market_id, selection)
                 p_ref = sig.get("p_ref_novig")
-                probabilidad = b2_prob or (float(p_ref) if p_ref and p_ref > 0 else None)
+                probabilidad = model_prob or (float(p_ref) if p_ref and p_ref > 0 else None)
                 if probabilidad is None or probabilidad <= 0:
                     _bump_guardrail("service_skip_signal_no_probability")
                     continue

@@ -29,7 +29,7 @@ def health_check(db: Session = Depends(get_db)):
         - status: "ok" o "degraded"
         - version: Versión del sistema
         - database: Estado de la BD
-        - analysis: Estado del servicio de análisis (modelo B2)
+        - analysis: Estado del servicio de análisis (modelo B3)
         - timestamp: Marca de tiempo ISO
 
     Example Response:

@@ -187,7 +187,7 @@ function ValueReportTab({ bet }: { bet: PapertradeBetRow }) {
               key={i}
               className="rounded-lg border border-amber-400/10 bg-amber-400/[0.02] px-3 py-2 text-[10px] text-amber-400/70"
             >
-              [{w.code}] {w.message}
+              [M{w.market_id}] {w.reason}
             </div>
           ))}
         </div>

@@ -1,0 +1,594 @@
+{
+  "generated_at_utc": "2026-05-15T02:06:24Z",
+  "db_path": "database/avenor.db",
+  "since": "2026-04-01",
+  "scope": {
+    "markets": [
+      1,
+      5
+    ],
+    "mode": "v1 pre-match"
+  },
+  "sources": [
+    {
+      "source": "pinnacle_fdc_close",
+      "rows": 107224,
+      "fixtures": 15336,
+      "first_captured": "2020-01-01T00:00:00Z",
+      "last_captured": "2020-01-01T00:00:00Z"
+    },
+    {
+      "source": "pinnacle_fdc",
+      "rows": 107051,
+      "fixtures": 15316,
+      "first_captured": "2020-01-01T00:00:00Z",
+      "last_captured": "2020-01-01T00:00:00Z"
+    },
+    {
+      "source": "api_football",
+      "rows": 51211,
+      "fixtures": 698,
+      "first_captured": "2026-02-14T03:46:16.366571Z",
+      "last_captured": "2026-05-09T17:05:00Z"
+    },
+    {
+      "source": "betfair_exchange",
+      "rows": 22201,
+      "fixtures": 288,
+      "first_captured": "2026-04-06T18:12:58.385905Z",
+      "last_captured": "2026-05-09T16:19:22Z"
+    },
+    {
+      "source": "free_tier",
+      "rows": 150,
+      "fixtures": 26,
+      "first_captured": "2026-03-06T19:21:48Z",
+      "last_captured": "2026-03-07T23:26:40.693282Z"
+    }
+  ],
+  "bookmakers": [
+    {
+      "source": "api_football",
+      "bookmaker_id": 11,
+      "bookmaker_name": "1xBet",
+      "rows": 34046,
+      "fixtures": 590
+    },
+    {
+      "source": "betfair_exchange",
+      "bookmaker_id": 100,
+      "bookmaker_name": "Betfair Exchange",
+      "rows": 22201,
+      "fixtures": 288
+    },
+    {
+      "source": "api_football",
+      "bookmaker_id": 4,
+      "bookmaker_name": "Pinnacle",
+      "rows": 10637,
+      "fixtures": 569
+    }
+  ],
+  "markets": [
+    {
+      "source": "api_football",
+      "market_id": 1,
+      "market_key": "match_1x2",
+      "rows": 3477,
+      "fixtures": 590
+    },
+    {
+      "source": "api_football",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "rows": 6514,
+      "fixtures": 583
+    },
+    {
+      "source": "api_football",
+      "market_id": 8,
+      "market_key": "btts",
+      "rows": 1166,
+      "fixtures": 583
+    },
+    {
+      "source": "api_football",
+      "market_id": 45,
+      "market_key": "corners_ou",
+      "rows": 32444,
+      "fixtures": 546
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 1,
+      "market_key": "match_1x2",
+      "rows": 864,
+      "fixtures": 288
+    },
+    {
+      "source": "api_football",
+      "market_id": 80,
+      "market_key": "cards_ou",
+      "rows": 1082,
+      "fixtures": 287
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "rows": 4223,
+      "fixtures": 279
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 8,
+      "market_key": "btts",
+      "rows": 554,
+      "fixtures": 277
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 31,
+      "market_key": "asian_handicap",
+      "rows": 14992,
+      "fixtures": 277
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 10,
+      "market_key": "double_chance",
+      "rows": 756,
+      "fixtures": 252
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 45,
+      "market_key": "corners_ou",
+      "rows": 648,
+      "fixtures": 161
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 80,
+      "market_key": "cards_ou",
+      "rows": 164,
+      "fixtures": 41
+    }
+  ],
+  "lines": [
+    {
+      "source": "api_football",
+      "market_id": 1,
+      "market_key": "match_1x2",
+      "selection_key": "away",
+      "line": null,
+      "rows": 1159,
+      "fixtures": 590
+    },
+    {
+      "source": "api_football",
+      "market_id": 1,
+      "market_key": "match_1x2",
+      "selection_key": "draw",
+      "line": null,
+      "rows": 1159,
+      "fixtures": 590
+    },
+    {
+      "source": "api_football",
+      "market_id": 1,
+      "market_key": "match_1x2",
+      "selection_key": "home",
+      "line": null,
+      "rows": 1159,
+      "fixtures": 590
+    },
+    {
+      "source": "api_football",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 2.5,
+      "rows": 1147,
+      "fixtures": 583
+    },
+    {
+      "source": "api_football",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 3.5,
+      "rows": 1099,
+      "fixtures": 583
+    },
+    {
+      "source": "api_football",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 2.5,
+      "rows": 1147,
+      "fixtures": 583
+    },
+    {
+      "source": "api_football",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 3.5,
+      "rows": 1099,
+      "fixtures": 583
+    },
+    {
+      "source": "api_football",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 1.5,
+      "rows": 1011,
+      "fixtures": 582
+    },
+    {
+      "source": "api_football",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 1.5,
+      "rows": 1011,
+      "fixtures": 582
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 1,
+      "market_key": "match_1x2",
+      "selection_key": "away",
+      "line": null,
+      "rows": 288,
+      "fixtures": 288
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 1,
+      "market_key": "match_1x2",
+      "selection_key": "draw",
+      "line": null,
+      "rows": 288,
+      "fixtures": 288
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 1,
+      "market_key": "match_1x2",
+      "selection_key": "home",
+      "line": null,
+      "rows": 288,
+      "fixtures": 288
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 2.5,
+      "rows": 279,
+      "fixtures": 279
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 2.5,
+      "rows": 279,
+      "fixtures": 279
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 0.5,
+      "rows": 277,
+      "fixtures": 277
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 0.5,
+      "rows": 277,
+      "fixtures": 277
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 1.5,
+      "rows": 265,
+      "fixtures": 265
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 1.5,
+      "rows": 265,
+      "fixtures": 265
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 3.5,
+      "rows": 253,
+      "fixtures": 253
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 4.5,
+      "rows": 253,
+      "fixtures": 253
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 5.5,
+      "rows": 253,
+      "fixtures": 253
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 3.5,
+      "rows": 253,
+      "fixtures": 253
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 4.5,
+      "rows": 253,
+      "fixtures": 253
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 5.5,
+      "rows": 253,
+      "fixtures": 253
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 6.5,
+      "rows": 250,
+      "fixtures": 250
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 7.5,
+      "rows": 249,
+      "fixtures": 249
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "over",
+      "line": 8.5,
+      "rows": 249,
+      "fixtures": 249
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 6.5,
+      "rows": 235,
+      "fixtures": 235
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 7.5,
+      "rows": 70,
+      "fixtures": 70
+    },
+    {
+      "source": "betfair_exchange",
+      "market_id": 5,
+      "market_key": "ou_2_5",
+      "selection_key": "under",
+      "line": 8.5,
+      "rows": 10,
+      "fixtures": 10
+    }
+  ],
+  "league_coverage": [
+    {
+      "league_id": 39,
+      "source": "api_football",
+      "fixtures": 52
+    },
+    {
+      "league_id": 39,
+      "source": "betfair_exchange",
+      "fixtures": 32
+    },
+    {
+      "league_id": 61,
+      "source": "api_football",
+      "fixtures": 55
+    },
+    {
+      "league_id": 61,
+      "source": "betfair_exchange",
+      "fixtures": 36
+    },
+    {
+      "league_id": 71,
+      "source": "api_football",
+      "fixtures": 53
+    },
+    {
+      "league_id": 71,
+      "source": "betfair_exchange",
+      "fixtures": 29
+    },
+    {
+      "league_id": 78,
+      "source": "api_football",
+      "fixtures": 63
+    },
+    {
+      "league_id": 78,
+      "source": "betfair_exchange",
+      "fixtures": 29
+    },
+    {
+      "league_id": 88,
+      "source": "api_football",
+      "fixtures": 49
+    },
+    {
+      "league_id": 88,
+      "source": "betfair_exchange",
+      "fixtures": 36
+    },
+    {
+      "league_id": 94,
+      "source": "api_football",
+      "fixtures": 52
+    },
+    {
+      "league_id": 94,
+      "source": "betfair_exchange",
+      "fixtures": 35
+    },
+    {
+      "league_id": 135,
+      "source": "api_football",
+      "fixtures": 60
+    },
+    {
+      "league_id": 135,
+      "source": "betfair_exchange",
+      "fixtures": 46
+    },
+    {
+      "league_id": 140,
+      "source": "api_football",
+      "fixtures": 70
+    },
+    {
+      "league_id": 140,
+      "source": "betfair_exchange",
+      "fixtures": 45
+    },
+    {
+      "league_id": 144,
+      "source": "api_football",
+      "fixtures": 53
+    },
+    {
+      "league_id": 179,
+      "source": "api_football",
+      "fixtures": 31
+    },
+    {
+      "league_id": 203,
+      "source": "api_football",
+      "fixtures": 52
+    }
+  ],
+  "mapping_completeness": {
+    "total_rows_m1_m5": 15078,
+    "missing_selection_key": 0,
+    "m5_missing_line": 0,
+    "missing_bookmaker_id": 0,
+    "mapping_confidence_pct": 100.0
+  },
+  "reference_executable_overlap_apif_pinnacle": [
+    {
+      "bookmaker_id": 11,
+      "bookmaker_name": "1xBet",
+      "market_id": 1,
+      "overlapping_fixtures": 569
+    },
+    {
+      "bookmaker_id": 11,
+      "bookmaker_name": "1xBet",
+      "market_id": 5,
+      "overlapping_fixtures": 569
+    }
+  ],
+  "reference_executable_overlap_betfair_ex": [
+    {
+      "bookmaker_id": 4,
+      "bookmaker_name": "Pinnacle",
+      "market_id": 1,
+      "overlapping_fixtures": 281
+    },
+    {
+      "bookmaker_id": 11,
+      "bookmaker_name": "1xBet",
+      "market_id": 1,
+      "overlapping_fixtures": 281
+    },
+    {
+      "bookmaker_id": 11,
+      "bookmaker_name": "1xBet",
+      "market_id": 5,
+      "overlapping_fixtures": 272
+    },
+    {
+      "bookmaker_id": 4,
+      "bookmaker_name": "Pinnacle",
+      "market_id": 5,
+      "overlapping_fixtures": 271
+    }
+  ],
+  "tier_recommendation": [
+    {
+      "bookmaker_id": 11,
+      "bookmaker_name": "1xBet",
+      "fixtures": 590,
+      "tier": "TIER_2_SHADOW_ONLY",
+      "reason": "flagged unsafe para dinero real (feedback_1xbet_exchanges)"
+    },
+    {
+      "bookmaker_id": 4,
+      "bookmaker_name": "Pinnacle",
+      "fixtures": 569,
+      "tier": "REFERENCE_ONLY",
+      "reason": "sharp reference, no se apuesta contra ella en v1"
+    }
+  ],
+  "go_decision": {
+    "decision": "GO_IMPLEMENT_SHADOW_SCANNER",
+    "reason": "Hay sharp ref + mapping OK pero ningún bookmaker ejecutable alcanza TIER_1. Recomendado iniciar en SHADOW para calibrar antes de SEMI_AUTO."
+  }
+}

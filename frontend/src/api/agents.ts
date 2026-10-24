@@ -4,10 +4,10 @@ import apiClient from "../lib/apiClient";
 // Types matching backend/agents/schemas.py
 // ---------------------------------------------------------------------------
 
-export type AgentRole = "form" | "tactical" | "market" | "historical" | "context";
+export type AgentRole = "FormAgent" | "TacticalAgent" | "MarketAgent" | "HistoricalAgent" | "CalibrationAgent" | "ContextAgent";
 
 export interface ContextInsight {
-  summary: string;
+  rationale: string;
   probability_adjustment: number;
   confidence: number;
   sources: string[];
