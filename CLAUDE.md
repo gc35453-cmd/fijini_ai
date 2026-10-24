@@ -30,9 +30,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 # Install dependencies (development — includes pytest, black, isort, etc.)
 .venv/bin/pip install -r requirements-dev.txt
-
-# Install Merv local LLM provider (optional — only if using CONTEXT_PROVIDER=local)
-.venv/bin/pip install -r requirements-merv.txt
 ```
 
 ### Frontend
@@ -98,13 +95,11 @@ PAPERTRADE_B3_ARTIFACT_DIR=ml_model/artifacts/b3_oos_v8 .venv/bin/python scripts
 - **Architecture**: `docs/architecture.md` — backend layers, pipeline steps, ML models, agents, Docker, frontend
 - **Conventions**: `docs/conventions.md` — coding rules, test gotchas, schema versioning, backtest patterns
 - **Data coverage**: `docs/data_backfill.md` — backfill status, odds gaps, OOS results, pick filters
-- **Merv architecture**: `docs/merv_architecture.md` — local LLM context provider
 
 ## Architecture Summary
 - **Two-layer backend**: FastAPI + SQLAlchemy (CRUD) / raw sqlite3 (papertrade). Same SQLite file.
 - **14-step pipeline**: ingest → odds sync/prefetch → Betfair capture → compute_signals → pick → sync_results → stats → settle → CLV → calibration → cleanup. See `docs/architecture.md`.
 - **ML**: B3 v9, 143 features, XGBoost, SHAP-pruned. Per-line M5 models. ELO ratings retained from v8 (#1 SHAP family for M1).
-- **Agents**: 4 parallel agents → EscalationGate → ContextAgent (Gemini) → ConsensusEngine.
 - **Bankroll**: EUR compounding, adaptive Kelly tiers, drawdown pause, execution confirmation.
 - **11 leagues**: Bundesliga (78), PL (39), La Liga (140), Serie A (135), Eredivisie (88), Ligue 1 (61), Brasileirão (71), Süper Lig (203), Primeira Liga (94), Jupiler Pro League (144), Premiership (179).
 - **Frontend**: React 18 + Vite + Tailwind + TanStack Query + Zustand. Pages: Dashboard, Picks, Performance.
@@ -128,10 +123,7 @@ PAPERTRADE_B3_ARTIFACT_DIR=ml_model/artifacts/b3_oos_v8 .venv/bin/python scripts
 | `LEAGUE_ID` | Default league ID for scripts | `78` |
 | `SEASON` | Default season for scripts | `2025` |
 | `PAPERTRADE_B3_ARTIFACT_DIR` | B3 model artifacts path | `ml_model/artifacts/b3` |
-| `REDIS_URL` | Redis connection for agent cache | — (optional) |
-| `GEMINI_API_KEY` | Google Gemini API key for ContextAgent | — (optional) |
-| `CONTEXT_PROVIDER` | Context provider: `gemini` or `local` (Merv) | `gemini` |
-| `MERV_MODEL_PATH` | Absolute path to GGUF model file | — |
+| `REDIS_URL` | Redis connection for API-Football response cache | — (optional) |
 | `SITE_ADDRESS` | Caddy TLS: domain / `localhost` / `:80` | `localhost` |
 | `DATA_DIR` | Host path for **logs** bind mount (DB always uses `./database`) | `./data` |
 | `HTTP_PORT` | Host port for Caddy HTTP | `80` |

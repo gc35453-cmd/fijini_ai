@@ -14,7 +14,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend import database
 from backend.config import is_scheduler_enabled, parse_allowed_origins, validate_runtime_config
 from backend.routers import (
-    agents,
     analisis,
     apuestas,
     market,
@@ -110,7 +109,6 @@ app.add_middleware(
 )
 
 # Registrar routers principales
-app.include_router(agents.router)
 app.include_router(usuarios.router)
 app.include_router(partidos.router)
 app.include_router(apuestas.router)

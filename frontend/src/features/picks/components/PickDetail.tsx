@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { X, Loader2, BarChart3, Zap } from "lucide-react";
+import { X, Loader2 } from "lucide-react";
 import type { PapertradeBetRow, ValueReportItem, ValueReportResponse } from "../../../api/papertrade";
 import { papertradeValueReport } from "../../../api/papertrade";
-import { AgentWarRoom } from "./AgentWarRoom";
 
 // ---------------------------------------------------------------------------
 // Value Report tab
@@ -200,29 +199,16 @@ function ValueReportTab({ bet }: { bet: PapertradeBetRow }) {
 // Main Side Panel
 // ---------------------------------------------------------------------------
 
-type Tab = "value" | "agents";
-
 interface PickDetailProps {
   bet: PapertradeBetRow;
   onClose: () => void;
 }
 
 export const PickDetail: React.FC<PickDetailProps> = ({ bet, onClose }) => {
-  const [activeTab, setActiveTab] = useState<Tab>("value");
-
-  useEffect(() => {
-    setActiveTab("value");
-  }, [bet.id]);
-
   const fixture =
     bet.home_team && bet.away_team
       ? `${bet.home_team} vs ${bet.away_team}`
       : `Fixture #${bet.fixture_id}`;
-
-  const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: "value", label: "Lectura", icon: <BarChart3 className="h-3 w-3" /> },
-    { id: "agents", label: "Agentes", icon: <Zap className="h-3 w-3" /> },
-  ];
 
   return (
     <div className="flex h-full flex-col">
@@ -243,33 +229,8 @@ export const PickDetail: React.FC<PickDetailProps> = ({ bet, onClose }) => {
         </button>
       </div>
 
-      <div className="flex border-b border-border/15 px-5">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
-              activeTab === tab.id
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground/40 hover:text-muted-foreground"
-            }`}
-          >
-            {tab.icon}
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
       <div className="flex-1 overflow-y-auto px-5 py-4">
-        {activeTab === "value" && <ValueReportTab bet={bet} />}
-        {activeTab === "agents" && (
-          <AgentWarRoom
-            fixtureId={bet.fixture_id}
-            marketId={bet.market_id}
-            decimalOdds={bet.odd_exec}
-          />
-        )}
+        <ValueReportTab bet={bet} />
       </div>
     </div>
   );
