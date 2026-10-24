@@ -3,7 +3,7 @@
 Validates:
 - capture_closing_odds computes CLV correctly for unsettled bets
 - capture_closing_odds backfills CLV for already-settled bets
-- CLV formula: ln(closing_odds / pick_odds) — positive = beat the close
+- CLV formula: ln(pick_odds / closing_odds) — positive = beat the close
 - fetch_overall_metrics returns correct CLV aggregates
 - Pipeline step capture_clv is wired and functional
 """
@@ -114,8 +114,8 @@ class TestCaptureClosingOdds:
                 "SELECT closing_odds, clv, closing_captured_at_utc FROM paper_bets WHERE id = 1"
             ).fetchone()
             assert row[0] == pytest.approx(1.85)
-            # CLV = ln(1.85 / 2.00) ≈ -0.0770
-            expected_clv = math.log(1.85 / 2.00)
+            # CLV = ln(2.00 / 1.85) ≈ +0.0780 (we got a better price than the close)
+            expected_clv = math.log(2.00 / 1.85)
             assert row[1] == pytest.approx(expected_clv, abs=1e-6)
             assert row[2] is not None  # timestamp captured
 
@@ -136,12 +136,12 @@ class TestCaptureClosingOdds:
                 "SELECT closing_odds, clv FROM paper_bets WHERE id = 1"
             ).fetchone()
             assert row[0] == pytest.approx(2.20)
-            # CLV = ln(2.20 / 2.50) ≈ -0.1278 (closing odds dropped → we bet too high)
-            expected_clv = math.log(2.20 / 2.50)
+            # CLV = ln(2.50 / 2.20) ≈ +0.1278 (closing odds dropped → we beat the close)
+            expected_clv = math.log(2.50 / 2.20)
             assert row[1] == pytest.approx(expected_clv, abs=1e-6)
 
-    def test_positive_clv_when_closing_higher(self, isolated_database):
-        """Positive CLV means closing odds rose — we got better value than close."""
+    def test_negative_clv_when_closing_higher(self, isolated_database):
+        """Negative CLV means closing odds rose above our price — the close was a better price."""
         with sqlite3.connect(str(isolated_database)) as conn:
             _setup_tables(conn)
             _insert_paper_bet(conn, fixture_id=300, odd_exec=1.80, result=None)
@@ -152,9 +152,9 @@ class TestCaptureClosingOdds:
             row = conn.execute(
                 "SELECT clv FROM paper_bets WHERE id = 1"
             ).fetchone()
-            # CLV = ln(2.10 / 1.80) ≈ +0.1542 (positive = beat the close)
-            assert row[0] > 0
-            assert row[0] == pytest.approx(math.log(2.10 / 1.80), abs=1e-6)
+            # CLV = ln(1.80 / 2.10) ≈ -0.1542 (negative = worse price than the close)
+            assert row[0] < 0
+            assert row[0] == pytest.approx(math.log(1.80 / 2.10), abs=1e-6)
 
     def test_skips_bet_without_matching_snapshot(self, isolated_database):
         """Bets without matching odds_snapshots should be skipped, not errored."""
@@ -248,9 +248,10 @@ class TestCaptureClosingOdds:
             clvs = conn.execute(
                 "SELECT id, clv FROM paper_bets ORDER BY id"
             ).fetchall()
-            assert clvs[0][1] == pytest.approx(math.log(1.95 / 2.00), abs=1e-6)
-            assert clvs[1][1] == pytest.approx(math.log(3.50 / 3.00), abs=1e-6)
-            assert clvs[1][1] > 0  # bet_id=2 beat the close
+            assert clvs[0][1] == pytest.approx(math.log(2.00 / 1.95), abs=1e-6)
+            assert clvs[1][1] == pytest.approx(math.log(3.00 / 3.50), abs=1e-6)
+            assert clvs[0][1] > 0  # bet_id=1 beat the close
+            assert clvs[1][1] < 0  # bet_id=2 got a worse price than the close
 
 
 class TestFetchOverallMetrics:
@@ -311,11 +312,11 @@ class TestCLVDeterminism:
         assert clv == pytest.approx(0.0)
 
     def test_clv_positive_means_beat_close(self):
-        """Positive CLV = closing odds higher than pick odds (got value)."""
+        """Positive CLV = pick odds higher than closing odds (beat the close)."""
         clv = math.log(2.20 / 2.00)
         assert clv > 0
 
     def test_clv_negative_means_worse_than_close(self):
-        """Negative CLV = closing odds lower than pick odds (overpaid)."""
+        """Negative CLV = pick odds lower than closing odds (worse than the close)."""
         clv = math.log(1.80 / 2.00)
         assert clv < 0

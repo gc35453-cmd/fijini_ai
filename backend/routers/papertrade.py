@@ -1320,7 +1320,7 @@ def papertrade_performance(
     """Performance metrics: ROI, win rate, CLV, beat-the-close rate.
 
     Returns overall metrics and per-market breakdown with CLV tracking.
-    CLV (Closing Line Value) = ln(closing_odds / pick_odds).
+    CLV (Closing Line Value) = ln(pick_odds / closing_odds).
     Positive CLV means we consistently beat the closing line — the #1
     indicator of long-term profitability in sports betting.
     """

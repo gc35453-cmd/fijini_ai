@@ -400,7 +400,7 @@ def backtest_fixture_market(
         if closing_odds and sel in closing_odds:
             close_val = closing_odds[sel]
             if close_val > 0 and exec_odds > 0:
-                clv = math.log(close_val / exec_odds)
+                clv = math.log(exec_odds / close_val)
 
         results.append({
             "fixture_id": fixture["fixture_id"],
@@ -509,7 +509,7 @@ def _backtest_m31(
         if closing_odds and sel in closing_odds:
             close_val = closing_odds[sel]
             if close_val > 0 and exec_odds > 0:
-                clv = math.log(close_val / exec_odds)
+                clv = math.log(exec_odds / close_val)
 
         results.append({
             "fixture_id": fid,
