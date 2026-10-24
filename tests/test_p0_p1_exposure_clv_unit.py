@@ -422,7 +422,7 @@ class TestP1CLVSourceFilter:
             ).fetchone()
             # Must use api_football (1.85), NOT free_tier (1.50)
             assert row[0] == pytest.approx(1.85)
-            assert row[1] == pytest.approx(math.log(1.85 / 2.00), abs=1e-6)
+            assert row[1] == pytest.approx(math.log(2.00 / 1.85), abs=1e-6)
 
     def test_ignores_different_source(self, tmp_path: Path) -> None:
         """If only a different source has snapshots, CLV is not computed."""

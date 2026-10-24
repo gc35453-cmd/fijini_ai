@@ -1462,8 +1462,8 @@ def capture_closing_odds(conn: sqlite3.Connection) -> int:
 
             closing = float(row["odds"])
             odd_exec = b["odd_exec"]
-            # CLV = ln(closing / pick) — positive means we beat the close
-            clv = math.log(closing / odd_exec) if closing > 0 and odd_exec > 0 else 0.0
+            # CLV = ln(pick / closing) — positive means we beat the close
+            clv = math.log(odd_exec / closing) if closing > 0 and odd_exec > 0 else 0.0
 
             conn.execute(
                 """

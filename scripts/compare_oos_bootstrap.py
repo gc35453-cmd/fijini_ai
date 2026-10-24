@@ -2,7 +2,7 @@
 """Bootstrap + permutation test comparing b3_v7 vs b3_v8 OOS backtests.
 
 CLV for a given (fixture, market, selection) is identical across models because
-CLV = ln(closing_odds / opening_odds). The model only changes WHICH bets are
+CLV = ln(opening_odds / closing_odds). The model only changes WHICH bets are
 selected and HOW MUCH is staked. The correct comparison is portfolio-level:
   - Do the bets v8 added have better CLV than the bets v7 had?
   - Is the overall portfolio CLV improvement real or noise?
