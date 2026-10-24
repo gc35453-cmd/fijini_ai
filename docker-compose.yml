@@ -48,7 +48,7 @@ services:
           memory: 512M
 
   # ===========================================================================
-  # Redis (agent debate cache + API response cache)
+  # Redis (API response cache)
   # ===========================================================================
   redis:
     image: redis:7-alpine

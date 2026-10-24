@@ -3,7 +3,6 @@
 Tests:
 - P2-1: Recalibrator output clamped to [1e-9, 1.0]
 - P2-2: Power devig k<=0 falls back to proportional
-- P2-3: is_bet uses epsilon threshold
 - P1-5: Settlement debug logging for skipped bets
 """
 import math
@@ -93,47 +92,6 @@ def test_power_devig_negative_prob_falls_back() -> None:
 def test_power_devig_empty() -> None:
     """Empty input returns empty."""
     assert power_devig({}) == {}
-
-
-# ---------------------------------------------------------------------------
-# P2-3: is_bet epsilon threshold
-# ---------------------------------------------------------------------------
-from backend.agents.consensus import build_consensus  # noqa: E402
-from backend.agents.schemas import (  # noqa: E402
-    AgentAnalysis,
-    AgentRole,
-    AgentTrackRecord,
-    ConsensusResult,
-    MarketType,
-)
-
-
-def test_marginal_edge_not_recommended() -> None:
-    """Edge of 1e-15 (floating-point noise) should NOT trigger a bet."""
-    # Create analysis where consensus_prob * odds ≈ 1.0 (edge ≈ 0)
-    analyses = [
-        AgentAnalysis(
-            agent_id=AgentRole.FORM,
-            match_id="test_1",
-            market_id=MarketType.MATCH_WINNER,
-            prediction=0.50,  # p=0.50, odds=2.0 → edge=0
-            confidence=0.8,
-            reasoning="test",
-        ),
-    ]
-    track_records = {
-        AgentRole.FORM: AgentTrackRecord(
-            agent_id=AgentRole.FORM, league_id=78, ema_ev_brier=0.5,
-        ),
-    }
-    result = build_consensus(
-        analyses, track_records,
-        match_id="test_1", market_id=MarketType.MATCH_WINNER, decimal_odds=2.0,
-    )
-    assert isinstance(result, ConsensusResult)
-    assert result.is_bet_recommended is False, (
-        f"Edge={result.consensus_probability * 2.0 - 1} should not trigger bet"
-    )
 
 
 # ---------------------------------------------------------------------------

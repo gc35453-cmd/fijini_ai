@@ -3,7 +3,7 @@
 
 Drop-in replacement for api_cache_sqlite. Keys are SHA-256 hashes of
 provider|path|params — identical to the SQLite variant — prefixed with
-``apicache:`` for easy namespace separation from the debate cache.
+``apicache:`` for easy namespace separation.
 
 Graceful degradation: when ``redis_client`` is ``None`` every function
 becomes a no-op (cache miss / silent set), so callers never need to

@@ -21,7 +21,6 @@
 		path /papertrade/*
 		path /pipeline/*
 		path /system/*
-		path /agents/*
 		path /docs
 		path /docs/*
 		path /redoc
